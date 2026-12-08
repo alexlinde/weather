@@ -1,6 +1,7 @@
 ## Stage 1: build the Expo web export (react-native-web) into a static bundle
 FROM node:26-slim AS web
-RUN corepack enable
+# Node 25+ no longer bundles corepack; install the pnpm pinned in package.json#packageManager.
+RUN npm install -g pnpm@11.29.0
 WORKDIR /build
 
 # Install workspace deps (manifests first for layer caching).
