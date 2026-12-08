@@ -1,27 +1,47 @@
 # Weather — Agent Constitution
 
-A single repo with one Python backend and one Expo React Native app.
+One repo: a Python (FastAPI) backend and one Expo React Native app (iOS + web), in a pnpm
+workspace driven by Turbo. Single deployable: the Docker image serves the API and the web export.
 
 ## Structure
 
 ```
 weather/
   backend/                 # FastAPI: MRMS radar pipeline + Weather Company proxy
-    main.py                # endpoints + static web export mount
+    main.py                # endpoints, startup seeding/refresh, static web export mount
     pipeline.py, mrms.py, cache.py, disk_cache.py, tiles.py, motion.py, render.py
-    grib2/                 # custom pure-Python GRIB2 decoder
-    weather/               # ported Weather Company proxy (service, routes, cache, schemas)
-  apps/mobile/             # Expo RN app (iOS + web)
-    features/weather/      # dashboard feature
-    features/radar/        # native GL radar map (three.js + expo-gl)
-  packages/shared/         # shared TS contract (Zod + generated OpenAPI types)
+    grib2/                 # custom pure-Python GRIB2 decoder (see GRIB2.md)
+    weather/               # Weather Company proxy (routes, service, cache, schemas)
+  apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
+    app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), +html.tsx
+    features/weather/      # dashboard + per-location weather store
+    features/locations/    # saved locations, search, switcher
+    features/radar/        # GL radar map (three.js + expo-gl)
+    shared/lib/            # api-client, constants, persist-storage
+  packages/shared/         # shared TS contract (Zod schemas + generated OpenAPI types)
+  tests/                   # backend pytest suite
+  scripts/                 # gen_openapi.py, test_fetch.py
+  Dockerfile, docker-compose*.yml, Caddyfile, deploy.sh   # deployment (see CLOUD.md)
 ```
+
+Other docs: `README.md` (overview), `MRMS.md` (radar pipeline — source of truth for
+levels, endpoints, caching), `GRIB2.md` (decoder), `CLOUD.md` (deploy/ops), `SPEC.md`
+(original dashboard spec), `GR2Analyst.md` (feature wishlist, not implemented).
+
+## Stack
+
+Expo SDK 58, React Native 0.88, React 19.3, expo-router 58, NativeWind v4, Zustand 5,
+zod 4, three.js + expo-gl, Jest 30 (`jest-expo`), pnpm 11 (pinned in `packageManager`),
+Turbo. Backend: Python 3.15 in Docker (`python:3.15-slim`), FastAPI, numpy/scipy, Pillow.
+Docker web-build stage is `node:26-slim` with pnpm installed via `npm i -g` (no corepack).
 
 ## Conventions (frontend)
 
 - Components: `PascalCase.tsx`. Feature files: `featureName.store.ts`, `.api.ts`, `.utils.ts`.
-- Co-locate tests as `Name.test.tsx`. Add `testID` to interactive/assertable elements.
-- Nativewind classes for styling. Zustand for shared state (no `useState` for shared state).
+- Co-locate tests as `Name.test.tsx` / `name.store.test.ts`. Add `testID` to interactive/assertable elements.
+- NativeWind classes for styling. Zustand for shared state (no `useState` for shared state).
+  Persisted stores use `persist` with `getPersistStorage()` from `shared/lib/persist-storage.ts`
+  (AsyncStorage; localStorage on web; no-op during static export).
 - No `any`. The mobile app never calls the Weather Company API directly — only via the backend.
 - Platform splits use Metro extensions: `*.native.tsx` (iOS/Android) vs `*.tsx`/`*.web.tsx` (web).
 
@@ -29,29 +49,67 @@ weather/
 
 - Radar scientific code (`grib2/`, `pipeline.py`, `tiles.py`, `motion.py`) is battle-tested — change with care.
 - Weather proxy lives in `backend/weather/`; response shapes mirror `packages/shared`.
+  After changing a response model run `pnpm gen:types` (regenerates `openapi.json` and `packages/shared/src/api-types.ts`).
 - Heavy CPU work is offloaded with `asyncio.to_thread` / `ThreadPoolExecutor`.
+
+## Weather Company API (important limits)
+
+The key is a PWS-contributor key. Only these upstream calls are authorized: 5-day daily
+forecast (`/v3/wx/forecast/daily/5day`), PWS current/daily-summary (`/v2/pws/*`), and
+location search/point/near (`/v3/location/*`). 7-day/10-day/hourly forecasts and v3
+observations return 401 — do not try them.
+
+Backend endpoints (`/api/weather/*`): `current` takes `stationId` OR `lat`+`lon` (never both);
+by coordinates it picks the nearest QC-passing PWS that reported within 30 min (up to 3
+tried) and returns `distanceMi`. Also `locations/search`, `forecast`, `history`.
+Home station is `KCATRUCK306` (`WU_DEFAULT_STATION`).
+
+## Multi-location
+
+`features/locations/` holds the persisted store (home + added locations, selection), search
+API and UI (`LocationSwitcher`, `LocationSourceLine`, `LocationsScreen`, shown by the
+`app/locations.tsx` modal). The weather store is keyed per location (`byLocation`);
+components read the selected one through `useSelectedLocationWeather`.
 
 ## Radar GL component
 
 - Renders its own Web-Mercator camera, raster basemap tiles, and ported GLSL shaders
   (composite / 3D stacked / volume). No MapLibre, no WebView.
-- GL host: `expo-gl` `GLView` on native, a WebGL2 `<canvas>` on web (platform-split host).
-- Atlas tiles are fetched as raw single-channel bytes (`/api/radar/atlas-raw/...`) on native
-  and uploaded directly to an R8 `DataTexture`; PNG is used on web.
+- GL host: `expo-gl` `GLView` on native, a WebGL2 `<canvas>` on web (platform-split `GLHost`).
+- Radar tiles and motion fields are fetched as raw bytes (`.bin`) on both web and native and
+  uploaded straight into `DataTexture`s — no PNG decode anywhere (`features/radar/decode.ts`).
+  Data format, levels, endpoints: see `MRMS.md`, not here.
+- Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
+  dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is
+  origin-restricted: native iOS tile requests send no Origin header and get 403 (unresolved).
 
-## Run
+## Run and test
 
 ```bash
-# backend
-pnpm dev:backend          # uvicorn :8000  (DEV_MODE=1 to skip S3 seeding)
-# mobile
+pnpm install
+pnpm dev:backend          # uvicorn :8000  (DEV_MODE=1 skips S3 seeding, warms from disk cache)
 pnpm dev:mobile           # expo start (w = web, i = iOS)
-pnpm build:web            # export web into backend/web (served at /)
-# types
-pnpm gen:types            # regenerate packages/shared from the backend OpenAPI
+pnpm build:web            # export web into backend/web (git-ignored; served at /)
+pnpm gen:types            # regenerate openapi.json + packages/shared types from the backend
+pnpm test                 # all workspaces; pnpm test:mobile for the app only
 ```
+
+Backend tests: there is no committed venv. Create one from `backend/requirements-dev.txt`,
+then `python -m pytest tests` from the repo root. Decoder tests need a fixture: run
+`python scripts/test_fetch.py` once to download an MRMS file into git-ignored
+`tests/fixtures/` (tests skip without it).
+
+## Gotchas
+
+- `apps/mobile/babel.config.js` sets `unstable_transformImportMeta: true`; zustand `persist`'s ESM build uses `import.meta`, which otherwise blanks the web bundle.
+- `tailwind.config.js` must keep `darkMode: 'class'` — `media` throws on web with expo-router 58 async routes.
+- expo-router 58: `app/+html.tsx` must render via `useServerDocumentContext()` or the exported page has no scripts.
+- `backend/main.py` `ExpoStaticFiles` maps extensionless routes to `<route>.html`, so deep links like `/locations` work in the production build. New routes need no backend change.
+- Expo web started with `CI=1` disables file watching; restart after edits.
+- `deploy.sh` without a service-account key runs git on the VM without sudo and fails; use the SA key (which adds sudo) or run the commands via `./deploy.sh ssh` with sudo. See `CLOUD.md`.
 
 ## Environment
 
-- Backend: `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY` (optional). See `.env.example`.
-- Mobile: `EXPO_PUBLIC_API_URL` (unified backend base URL). See `apps/mobile/.env.example`.
+- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `TILT_CACHE_SIZE`, `TILE_CACHE_SIZE`, `GCP_SA_KEY` (deploy only).
+- Mobile (`apps/mobile/.env`): `EXPO_PUBLIC_API_URL` (backend base URL; web defaults to same origin, native to `http://localhost:8000`), `EXPO_PUBLIC_DEFAULT_STATION`.
+- Production: `.env` lives at `/opt/weather/.env` on GCE VM `weather-radar` (project `weather-radar-prod`, zone `us-east4-c`), behind Caddy (domain in `Caddyfile`). Never commit or paste secrets.

@@ -1,6 +1,8 @@
 # Custom GRIB2 Decoder
 
-**Do not use eccodes, cfgrib, pygrib, or wgrib2.** These all depend on the eccodes C library, which is ~100MB+, has painful cross-platform installation, and is massive overkill for our use case. We only need to decode one product family (MRMS reflectivity) which uses a narrow, predictable subset of the GRIB2 spec.
+Code: `backend/grib2/` (`decoder.py` entry `decode_grib2(raw_bytes)`, `sections.py`, `packing.py`, `bitstream.py`). Tests: `tests/test_decoder.py` (needs a fixture from `scripts/test_fetch.py`). Input is the *decompressed* message; `.grib2.gz` files from S3 are gunzipped by the caller (`pipeline.py`; `mrms.fetch_raw` returns the compressed bytes).
+
+**Do not use eccodes, cfgrib, pygrib, or wgrib2.** These all depend on the eccodes C library, which is ~100MB+, has painful cross-platform installation, and is massive overkill for our use case. We only need to decode one product family (MRMS merged reflectivity) which uses a narrow, predictable subset of the GRIB2 spec.
 
 ## GRIB2 structure (what we parse)
 
@@ -8,11 +10,11 @@
 |---------|------|-----------------|
 | 0 | Indicator | Magic bytes `GRIB`, edition (must be 2), total message length |
 | 1 | Identification | Reference time (year, month, day, hour, minute, second) |
-| 2 | Local Use | Skip (optional, MRMS may not include it) |
+| 2 | Local Use | Skipped (as are any unknown sections) |
 | 3 | Grid Definition | Grid template, Ni (cols), Nj (rows), lat/lon of first and last grid point, resolution |
-| 4 | Product Definition | Parameter category, parameter number, level type, level value (tilt angle) |
+| 4 | Product Definition | Parameter category, parameter number, first fixed surface type and scaled value (returned as `level_type` / `level_value`; how MRMS levels are interpreted is described in `MRMS.md`) |
 | 5 | Data Representation | Packing template number, reference value, binary scale, decimal scale, bits per value |
-| 6 | Bitmap | Bitmap presence indicator — if present, a bitmask of valid data points |
+| 6 | Bitmap | Indicator 255 (none) or 0 (bitmap follows); other indicators raise `NotImplementedError` |
 | 7 | Data | Packed data values |
 | 8 | End | Magic bytes `7777` |
 
@@ -56,7 +58,7 @@ Bitmap indicator byte 5 of Section 6:
 - 255 = no bitmap, all grid points have data
 - 0 = bitmap follows (1 bit per grid point, 1 = data present, 0 = missing)
 
-When a bitmap is present, the packed values in Section 7 are sparse — only grid points where the bitmap bit is 1 have corresponding values. Expand back to the full grid with NaN fill.
+When a bitmap is present, the packed values in Section 7 are sparse — only grid points where the bitmap bit is 1 have corresponding values. Expand back to the full grid with NaN fill (`packing._expand_bitmap`).
 
 ## Section 3 byte offsets (Template 3.0)
 
@@ -85,10 +87,14 @@ All offsets from section start, 0-based:
 | +17..18 | D | Decimal scale factor (GRIB2 signed 16-bit) |
 | +19 | bits | Number of bits per packed value |
 
+## Output
+
+`decode_grib2` returns `(metadata, grid)`: a float32 `Nj x Ni` array normalised to north-to-south, west-to-east order (scan flags are applied), plus metadata with `timestamp` (ISO, from Section 1), `north/south/east/west` (longitudes normalised to [-180, 180]), `Ni/Nj/Di/Dj`, `packing_template`, `level_type`, `level_value`. Sentinel "no data" values are masked afterwards by `mrms.mask_sentinel_values`, not by the decoder.
+
 ## What we do NOT need to handle
 - Grid templates other than 3.0
 - Packing templates other than 5.0, 5.40, 5.41
-- Multiple messages per file
+- Multiple messages per file (parsing stops at the first `7777`)
 - Complex/second-order packing (Template 5.2, 5.3)
 - Spectral data, ensemble metadata, or any exotic GRIB2 features
 

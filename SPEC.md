@@ -1,7 +1,14 @@
+# Dashboard product spec
+
+Original product spec, kept as design intent. Added since: multiple saved locations (home PWS
+plus searched places, each showing the nearest reporting PWS — see `apps/mobile/CLAUDE.md`).
+The data source is limited to what the PWS-contributor Weather Company key allows (5-day
+forecast, PWS observations/history); see the root `CLAUDE.md`.
+
 this is an at-a-glance app for a pro user
 
 hero module with:
-- location name
+- location name (and, for non-home locations, which station the data comes from)
 - observation time
 - current temperature
 - feels like temperature
@@ -14,6 +21,7 @@ compact measurement cluster:
 - pressure
 - precipitation rate
 - precipitation total for today
+- solar radiation
 - wind speed, direction and gust
 - UV index
 - dawn / sunrise / sunset / dusk times as a diagram showing the sun at its current position (https://en.wikipedia.org/wiki/Twilight#/media/File:Twilight_description_full_day.svg)
@@ -21,7 +29,7 @@ compact measurement cluster:
 
 radar module:
 - map
-- scrubbable timeline (last 2 hours)
+- scrubbable timeline (recent radar frames; retention is set by the backend, see MRMS.md)
 - play / stop toggle
 
 
