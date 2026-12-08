@@ -2,11 +2,14 @@
 On-disk cache with per-tilt-level folder organisation:
 
 1. Raw cache       — stores .grib2.gz bytes from S3 (avoids re-downloading).
-2. Tilt grid cache — stores sparse CSR matrices per tilt per timestamp (avoids re-decoding).
+2. Frame cache    — per frame: sparse CSR grids for the 8 display levels, the
+                     precomputed 33-level composite, metadata and motion field.
 
 Layout:
-    data/raw/{tilt}/MRMS_...grib2.gz
-    data/tilt_grids/{YYYYMMDD-HHMMSS}/{tilt}.npz  + meta.json
+    data/raw/{level}/MRMS_...grib2.gz                (all 33 levels, short retention)
+    data/tilt_grids/{YYYYMMDD-HHMMSS}/{level}.npz    (8 display levels)
+    data/tilt_grids/{YYYYMMDD-HHMMSS}/composite.npz  (33-level composite)
+    data/tilt_grids/{YYYYMMDD-HHMMSS}/meta.json      (+ motion.npz / motion.png)
 """
 
 from __future__ import annotations
@@ -37,6 +40,9 @@ _LEGACY_COMPOSITES_DIR = _DATA_DIR / "composites"
 
 _TILT_RE = re.compile(r"MergedReflectivityQC(?!Composite)_(\d{2}\.\d{2})")
 
+# .npz stems inside a frame directory that are not display-level grids.
+_NON_LEVEL_STEMS = {"motion", "composite"}
+
 
 def _key_to_path(s3_key: str) -> Path:
     """Extract tilt subfolder and filename from an S3 key."""
@@ -62,7 +68,27 @@ def put(s3_key: str, data: bytes) -> None:
     """Write raw gzipped bytes to disk cache."""
     path = RAW_DIR / _key_to_path(s3_key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def list_raw_keys(level: str) -> list[str]:
+    """Return pseudo S3 keys for every raw file cached on disk for *level*.
+
+    The date folder is reconstructed from the filename so the keys round-trip
+    through :func:`get` (used for offline DEV_MODE rebuilds).
+    """
+    level_dir = RAW_DIR / level
+    if not level_dir.exists():
+        return []
+    keys: list[str] = []
+    for path in sorted(level_dir.glob("MRMS_*.grib2.gz")):
+        m = re.search(r"_(\d{8})-\d{6}\.grib2\.gz$", path.name)
+        if not m:
+            continue
+        keys.append(f"CONUS/MergedReflectivityQC_{level}/{m.group(1)}/{path.name}")
+    return keys
 
 
 # ── Tilt grid cache (scipy.sparse CSR) ───────────────────────────────────────
@@ -94,25 +120,71 @@ def _serialise_meta(metadata: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _save_npz_atomic(path: Path, matrix: sp.csr_matrix) -> None:
+    tmp = path.with_name(path.stem + ".tmp.npz")
+    sp.save_npz(tmp, matrix)
+    os.replace(tmp, path)
+
+
+def _write_meta_atomic(ts_dir: Path, meta: dict[str, Any]) -> None:
+    tmp = ts_dir / "meta.json.tmp"
+    with open(tmp, "w") as f:
+        json.dump(meta, f)
+    os.replace(tmp, ts_dir / "meta.json")
+
+
 def put_tilt_grids(
     timestamp: str,
     sparse_grids: dict[str, sp.csr_matrix],
     metadata: dict[str, Any],
+    composite: sp.csr_matrix | None = None,
 ) -> None:
-    """Save all tilt grids for one timestamp as individual sparse .npz files."""
+    """Save a frame: display-level grids (+ composite) as sparse .npz, then meta.json.
+
+    Files are written atomically (temp + rename) and meta.json last, so a frame
+    being rebuilt in place never exposes a half-written grid. Display-level
+    files not present in *sparse_grids* are removed.
+    """
     stem = _ts_to_stem(timestamp)
     ts_dir = TILT_GRIDS_DIR / stem
     ts_dir.mkdir(parents=True, exist_ok=True)
 
     for tilt, matrix in sparse_grids.items():
-        sp.save_npz(ts_dir / f"{tilt}.npz", matrix)
+        _save_npz_atomic(ts_dir / f"{tilt}.npz", matrix)
+    for path in ts_dir.glob("*.npz"):
+        if path.stem not in _NON_LEVEL_STEMS and path.stem not in sparse_grids:
+            path.unlink(missing_ok=True)
 
     meta = _serialise_meta(metadata)
     meta["timestamp"] = timestamp
-    with open(ts_dir / "meta.json", "w") as f:
-        json.dump(meta, f)
+    if composite is not None:
+        _save_npz_atomic(ts_dir / "composite.npz", composite)
+        meta["has_composite"] = True
+    _write_meta_atomic(ts_dir, meta)
 
     _notify_ts_list(meta)
+
+
+def get_composite(timestamp: str) -> sp.csr_matrix | None:
+    """Load the precomputed 33-level composite for *timestamp* (None for legacy frames)."""
+    path = TILT_GRIDS_DIR / _ts_to_stem(timestamp) / "composite.npz"
+    if not path.exists():
+        return None
+    return sp.load_npz(path)
+
+
+def update_meta(timestamp: str, **fields: Any) -> dict[str, Any] | None:
+    """Merge *fields* into a frame's meta.json (atomic) and refresh the ts list."""
+    ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
+    meta_path = ts_dir / "meta.json"
+    if not meta_path.exists():
+        return None
+    with open(meta_path) as f:
+        meta = json.load(f)
+    meta.update(_serialise_meta(fields))
+    _write_meta_atomic(ts_dir, meta)
+    _notify_ts_list(meta)
+    return meta
 
 
 def get_tilt_grids(timestamp: str) -> tuple[dict[str, sp.csr_matrix], dict[str, Any]] | None:
@@ -129,7 +201,7 @@ def get_tilt_grids(timestamp: str) -> tuple[dict[str, sp.csr_matrix], dict[str, 
 
     grids: dict[str, sp.csr_matrix] = {}
     for npz_path in sorted(ts_dir.glob("*.npz")):
-        if npz_path.stem == "motion":
+        if npz_path.stem in _NON_LEVEL_STEMS or ".tmp" in npz_path.name:
             continue
         tilt = npz_path.stem  # e.g. "00.50"
         grids[tilt] = sp.load_npz(npz_path)
@@ -162,7 +234,10 @@ def list_available_tilts(timestamp: str) -> list[str]:
     ts_dir = TILT_GRIDS_DIR / stem
     if not ts_dir.exists():
         return []
-    return [p.stem for p in ts_dir.glob("*.npz") if p.stem != "motion"]
+    return [
+        p.stem for p in ts_dir.glob("*.npz")
+        if p.stem not in _NON_LEVEL_STEMS and ".tmp" not in p.name
+    ]
 
 
 def get_single_tilt(timestamp: str, tilt: str) -> sp.csr_matrix | None:
@@ -184,7 +259,11 @@ def put_motion(
     confidence: np.ndarray,
     png_bytes: bytes,
 ) -> None:
-    """Save motion field for *timestamp* (displacement toward next frame)."""
+    """Save motion field for *timestamp* (displacement toward next frame).
+
+    Stamps a fresh ``motion_rev`` into meta.json so clients re-fetch the
+    (immutable-cached) motion URL when a motion field is recomputed.
+    """
     stem = _ts_to_stem(timestamp)
     ts_dir = TILT_GRIDS_DIR / stem
     ts_dir.mkdir(parents=True, exist_ok=True)
@@ -192,7 +271,18 @@ def put_motion(
     np.savez_compressed(
         ts_dir / "motion.npz", u=u, v=v, confidence=confidence,
     )
-    (ts_dir / "motion.png").write_bytes(png_bytes)
+    tmp = ts_dir / "motion.png.tmp"
+    tmp.write_bytes(png_bytes)
+    os.replace(tmp, ts_dir / "motion.png")
+    update_meta(timestamp, motion_rev=time.time_ns() // 1_000_000)
+
+
+def delete_motion(timestamp: str) -> None:
+    """Remove the motion field for *timestamp* (e.g. after a frame rebuild)."""
+    ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
+    (ts_dir / "motion.png").unlink(missing_ok=True)
+    (ts_dir / "motion.npz").unlink(missing_ok=True)
+    update_meta(timestamp, motion_rev=None)
 
 
 def get_motion_png(timestamp: str) -> bytes | None:
@@ -240,6 +330,20 @@ def _meta_to_entry(meta: dict[str, Any]) -> dict[str, Any]:
     }
     if ts:
         entry["has_motion"] = has_motion(ts)
+
+    # Frame revision: bumped every time the frame is (re)built. Tile URLs carry
+    # it so immutable browser caches never serve a superseded frame.
+    entry["has_composite"] = bool(meta.get("has_composite"))
+    entry["rev"] = int(meta.get("rev") or 0)
+    entry["motion_rev"] = int(meta.get("motion_rev") or 0)
+    level_keys = meta.get("level_keys")
+    if level_keys is not None:
+        entry["native_levels"] = len(level_keys)
+        entry["total_levels"] = int(meta.get("total_levels") or 0)
+        csrc = meta.get("composite_sources") or {}
+        entry["composite_levels"] = len(level_keys) + sum(
+            1 for v in csrc.values() if v.get("origin") != "missing"
+        )
 
     tilt_sources = meta.get("tilt_sources")
     if tilt_sources:
@@ -320,15 +424,21 @@ def evict_timestamp(timestamp: str) -> bool:
     return False
 
 
-def evict_older_than(hours: float = 24.0) -> int:
-    """Remove cached files older than `hours`."""
+def evict_older_than(hours: float = 24.0, raw_hours: float | None = None) -> int:
+    """Remove cached files older than `hours` (raw GRIB2 older than `raw_hours`).
+
+    Raw files for all 33 levels are ~11 MB per frame, but are only needed for a
+    short while (late-level rebuilds, composite carry-forward), so they can be
+    given a shorter retention than the frame grids.
+    """
     cutoff = time.time() - hours * 3600
+    raw_cutoff = time.time() - (raw_hours if raw_hours is not None else hours) * 3600
     removed = 0
 
     # Raw cache: walk tilt subdirectories
     if RAW_DIR.exists():
         for path in RAW_DIR.rglob("*"):
-            if path.is_file() and path.stat().st_mtime < cutoff:
+            if path.is_file() and path.stat().st_mtime < raw_cutoff:
                 path.unlink()
                 removed += 1
 

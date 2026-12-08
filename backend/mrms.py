@@ -62,19 +62,57 @@ def list_latest_files(product: str, count: int = 10) -> list[str]:
     return all_keys[:count]
 
 
+def list_keys_since(product: str, since) -> list[str]:
+    """List GRIB2 keys for *product* whose stamp is strictly after *since*.
+
+    *since* is a timezone-aware UTC datetime. Uses ``StartAfter`` so each call
+    only returns the recent tail of the day's listing (a handful of keys) rather
+    than the whole day. Walks every UTC date from *since* to now. Returns keys
+    sorted oldest-first.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    s3 = _s3_client()
+    paginator = s3.get_paginator("list_objects_v2")
+    now = datetime.now(timezone.utc)
+    name = product.split("/")[-1]
+    since_stamp = since.strftime("%Y%m%d-%H%M%S")
+
+    keys: list[str] = []
+    day = since.date()
+    while day <= now.date():
+        date_str = day.strftime("%Y%m%d")
+        prefix = f"{product}/{date_str}/"
+        kwargs = {"Bucket": BUCKET, "Prefix": prefix}
+        if day == since.date():
+            kwargs["StartAfter"] = f"{prefix}MRMS_{name}_{since_stamp}"
+        for page in paginator.paginate(**kwargs):
+            for obj in page.get("Contents", []):
+                key = obj["Key"]
+                if key.endswith(".grib2.gz"):
+                    keys.append(key)
+        day += timedelta(days=1)
+
+    keys.sort()
+    return keys
+
+
 class S3KeyNotFound(Exception):
-    """Raised when an S3 key does not exist (yet)."""
+    """Raised when an S3 key does not exist (yet), or is not cached offline."""
 
 
-def fetch_raw(s3_key: str) -> bytes:
+def fetch_raw(s3_key: str, allow_download: bool = True) -> bytes:
     """
     Get raw compressed .grib2.gz bytes for a key.
-    Checks disk cache first, falls back to S3 download.
+    Checks disk cache first, falls back to S3 download (unless
+    *allow_download* is False, e.g. DEV_MODE offline rebuilds).
     Raises S3KeyNotFound if the key doesn't exist in the bucket.
     """
     cached = disk_cache.get(s3_key)
     if cached is not None:
         return cached
+    if not allow_download:
+        raise S3KeyNotFound(s3_key)
 
     logger.info("Downloading s3://%s/%s", BUCKET, s3_key)
     s3 = _s3_client()

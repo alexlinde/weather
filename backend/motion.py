@@ -2,6 +2,7 @@
 Motion field computation for frame interpolation.
 
 Computes 2D displacement fields between consecutive radar composites
+(the precomputed 33-level composite stored with each frame)
 using FFT-based block matching. Motion vectors are encoded as RGB PNG
 for efficient GPU-side semi-Lagrangian advection.
 
@@ -21,39 +22,12 @@ from PIL import Image
 
 logger = logging.getLogger(__name__)
 
-TILT_ORDER = [
-    "00.50", "01.00", "01.50", "02.50",
-    "04.00", "07.00", "10.00", "19.00",
-]
-
 DOWNSAMPLE = 8
 BLOCK_SIZE = 32
 BLOCK_STRIDE = 16
 SEARCH_RANGE = 12
 MIN_DATA_FRACTION = 0.05
 MAX_DISP_DEG = 0.5
-
-
-def compute_composite(sparse_grids: dict[str, sp.csr_matrix]) -> np.ndarray:
-    """Compute 2D composite reflectivity via fmax across all tilt levels.
-
-    Returns dense float32 array; NaN = no echo.
-    """
-    result = None
-    for tilt in TILT_ORDER:
-        sgrid = sparse_grids.get(tilt)
-        if sgrid is None:
-            continue
-        dense = sgrid.toarray()
-        dense[dense == 0] = np.nan
-        if result is None:
-            result = dense
-        else:
-            np.fmax(result, dense, out=result)
-
-    if result is None:
-        raise ValueError("No tilt grids available for composite")
-    return result
 
 
 def compute_motion_field(

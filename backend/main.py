@@ -2,9 +2,11 @@
 FastAPI backend for the Weather Radar viewer.
 
 Endpoints:
-    GET /api/radar/atlas/{timestamp}/{z}/{x}/{y}.png — atlas tile (8 tilts, grayscale PNG)
-    GET /api/radar/motion/{timestamp}.png            — motion vector field (RGB PNG)
-    GET /api/radar/timestamps                        — available timestamps
+    GET /api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin — 33-level composite (256×256 uint8)
+    GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8)
+    GET /api/radar/motion-raw/{timestamp}.bin                — motion field (raw RGB)
+    GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
+    GET /api/radar/timestamps                                — available timestamps (+ revs)
     GET /api/radar/refresh                           — force re-seed
     GET /api/config                                  — frontend map config
     GET /health                                      — cache status
@@ -25,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logging.basicConfig(
@@ -46,7 +49,7 @@ except ImportError:
 DEV_MODE = os.getenv("DEV_MODE", "").lower() in ("1", "true", "yes")
 
 
-REFRESH_INTERVAL_S = 60
+REFRESH_INTERVAL_S = 30
 PURGE_MAX_AGE_H = 3.0
 PURGE_MAX_FRAMES = 60
 
@@ -74,13 +77,13 @@ async def lifespan(app: FastAPI):
             if _refresh_stop.is_set():
                 break
             try:
-                fetched = await asyncio.to_thread(pipeline.refresh_new_frames, 20)
+                fetched = await asyncio.to_thread(pipeline.refresh_new_frames)
                 purged = await asyncio.to_thread(
                     pipeline.purge_stale_data, PURGE_MAX_AGE_H, PURGE_MAX_FRAMES,
                 )
                 if fetched or purged:
                     logger.info(
-                        "Periodic refresh: %d new frames, %d stale entries purged",
+                        "Periodic refresh: %d frames built/rebuilt, %d stale entries purged",
                         fetched, purged,
                     )
             except Exception:
@@ -131,74 +134,73 @@ from .weather import weather_router  # noqa: E402
 app.include_router(weather_router)
 
 
-# ── Atlas tiles (8 tilts packed into one grayscale PNG) ───────────────────────
+# ── Raw tiles (single-channel uint8, uploaded straight to an R8 DataTexture) ──
+#
+# Tile URLs are immutable-cached. They are keyed by timestamp, and clients add
+# ``?v={rev}`` (the frame revision from /timestamps) so a rebuilt frame gets new
+# URLs. The server ignores the query string and always serves the current rev.
 
 
 MAX_FRAMES = 30
+_TILE_HEADERS = {"Cache-Control": "public, max-age=3600, immutable"}
 
 
-@app.get("/api/radar/atlas/{timestamp}/{z}/{x}/{y}.png")
-def radar_atlas_tile(timestamp: str, z: int, x: int, y: int):
-    """Serve a 256×2048 grayscale PNG atlas tile with 8 tilt bands."""
+def _frame_entry(timestamp: str, z: int) -> dict:
     from .cache import tilt_cache
-    from .tiles import (
-        MAX_ZOOM, MIN_ZOOM,
-        atlas_tile_cache, render_atlas_tile,
-    )
+    from .tiles import MAX_ZOOM, MIN_ZOOM
 
     if z < MIN_ZOOM or z > MAX_ZOOM:
         raise HTTPException(status_code=400, detail=f"Zoom must be {MIN_ZOOM}–{MAX_ZOOM}")
-
-    tilt_entry = tilt_cache.get(timestamp)
-    if tilt_entry is None:
+    entry = tilt_cache.get(timestamp)
+    if entry is None:
         raise HTTPException(status_code=404, detail="Timestamp not found")
+    return entry
 
-    cache_key = (timestamp, z, x, y)
-    cached = atlas_tile_cache.get(cache_key)
+
+@app.get("/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin")
+def radar_composite_tile_raw(timestamp: str, z: int, x: int, y: int):
+    """Serve a 256×256 single-channel uint8 composite tile as raw bytes.
+
+    Composite = fmax over all 33 MRMS levels (precomputed per frame).
+    Encoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.
+    """
+    from .tiles import composite_tile_cache, render_composite_raw
+
+    entry = _frame_entry(timestamp, z)
+    composite = entry.get("composite")
+    if composite is None:
+        # Legacy frame (pre-33-level): never serve an 8-level stand-in.
+        raise HTTPException(status_code=404, detail="Composite not available")
+
+    cache_key = (timestamp, entry["meta"].get("rev"), z, x, y)
+    cached = composite_tile_cache.get(cache_key)
     if cached is None:
-        cached = render_atlas_tile(
-            tilt_entry["grids"], tilt_entry["meta"], z, x, y,
-        )
-        atlas_tile_cache.put(cache_key, cached)
+        cached = render_composite_raw(composite, entry["meta"], z, x, y)
+        composite_tile_cache.put(cache_key, cached)
 
     return Response(
-        content=cached,
-        media_type="image/png",
-        headers={"Cache-Control": "public, max-age=3600, immutable"},
+        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
     )
-
-
-# ── Raw atlas tiles (single-channel uint8 — for native DataTexture upload) ────
 
 
 @app.get("/api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin")
 def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
     """Serve a 256×2048 single-channel uint8 atlas tile as raw bytes.
 
-    Identical payload to the ``.png`` endpoint but undecoded, so React Native
-    (which lacks ``createImageBitmap``/canvas) can upload it straight to an R8
-    ``DataTexture`` without a client-side PNG decode.
+    8 vertically-stacked 256×256 bands, one per display level (0.5, 1, 1.5,
+    2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.
     """
-    from .cache import tilt_cache
-    from .tiles import MAX_ZOOM, MIN_ZOOM, raw_tile_cache, render_atlas_raw
+    from .tiles import raw_tile_cache, render_atlas_raw
 
-    if z < MIN_ZOOM or z > MAX_ZOOM:
-        raise HTTPException(status_code=400, detail=f"Zoom must be {MIN_ZOOM}–{MAX_ZOOM}")
-
-    tilt_entry = tilt_cache.get(timestamp)
-    if tilt_entry is None:
-        raise HTTPException(status_code=404, detail="Timestamp not found")
-
-    cache_key = (timestamp, z, x, y)
+    entry = _frame_entry(timestamp, z)
+    cache_key = (timestamp, entry["meta"].get("rev"), z, x, y)
     cached = raw_tile_cache.get(cache_key)
     if cached is None:
-        cached = render_atlas_raw(tilt_entry["grids"], tilt_entry["meta"], z, x, y)
+        cached = render_atlas_raw(entry["grids"], entry["meta"], z, x, y)
         raw_tile_cache.put(cache_key, cached)
 
     return Response(
-        content=cached,
-        media_type="application/octet-stream",
-        headers={"Cache-Control": "public, max-age=3600, immutable"},
+        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
     )
 
 
@@ -296,13 +298,55 @@ def _annotate_gaps(entries: list[dict]) -> tuple[list[dict], dict]:
     return entries, gap_info
 
 
-@app.get("/api/radar/timestamps")
+class RadarBounds(BaseModel):
+    north: float | None = None
+    south: float | None = None
+    east: float | None = None
+    west: float | None = None
+
+
+class RadarTimestampEntry(BaseModel):
+    timestamp: str
+    bounds: RadarBounds
+    has_motion: bool = False
+    has_composite: bool = False
+    rev: int = Field(0, description="Frame revision (ms epoch of last build); tile URLs carry it as ?v=")
+    motion_rev: int = Field(0, description="Motion-field revision; motion URLs carry it as ?v=")
+    native_levels: int | None = Field(None, description="MRMS levels NOAA published for this frame")
+    total_levels: int | None = Field(None, description="MRMS levels in the product (33)")
+    composite_levels: int | None = Field(None, description="Levels in the composite: native + carried forward")
+    native_tilts: int | None = Field(None, description="Display levels (of 8) native for 3D/volume")
+    total_tilts: int | None = Field(None, description="Display levels present incl. carry-forward")
+    gap_before_s: float | None = None
+    is_gap: bool = False
+
+
+class RadarMotionConfig(BaseModel):
+    max_disp_deg: float
+
+
+class RadarGapInfo(BaseModel):
+    expected_cadence_s: float
+    gap_count: int
+    max_gap_s: float
+
+
+class RadarTimestampsResponse(BaseModel):
+    timestamps: list[RadarTimestampEntry]
+    count: int
+    motion: RadarMotionConfig
+    gap_info: RadarGapInfo
+
+
+@app.get("/api/radar/timestamps", response_model=RadarTimestampsResponse)
 def radar_timestamps():
     """Return the list of available radar timestamps with motion availability."""
     from . import disk_cache
     from .motion import MAX_DISP_DEG
 
-    raw_entries = disk_cache.list_tilt_grid_timestamps()
+    # Only frames built by the 33-level pipeline (with a composite) are servable;
+    # frames are only written once final (complete or timed out).
+    raw_entries = [e for e in disk_cache.list_tilt_grid_timestamps() if e.get("has_composite")]
     if not raw_entries:
         raise HTTPException(
             status_code=503,
@@ -358,7 +402,7 @@ async def ready():
     """Readiness probe: returns 200 once frames are available, 503 during seeding."""
     from . import disk_cache
 
-    entries = disk_cache.list_tilt_grid_timestamps()
+    entries = [e for e in disk_cache.list_tilt_grid_timestamps() if e.get("has_composite")]
     if not entries:
         raise HTTPException(status_code=503, detail="Seeding in progress")
     return {"status": "ready", "frames": len(entries)}

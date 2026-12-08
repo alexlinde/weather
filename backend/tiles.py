@@ -1,27 +1,30 @@
 """
-TMS atlas tile rendering for CONUS radar data.
+TMS tile rendering for CONUS radar data (raw single-channel uint8 payloads).
 
-Atlas tiles are 256×2048 grayscale PNGs packing 8 tilt levels vertically.
-Pixel encoding: uint8 = round((dBZ + 30) * 2), 0 = no echo.
-Used by the custom WebGL radar layer for GPU-side colorisation.
+Two tile kinds are derived on demand from the sparse grids of a frame:
+
+* **atlas** — 256×2048: 8 vertically-stacked 256×256 bands, one per display
+  level (3D / volume modes).
+* **composite** — 256×256: the precomputed 33-level composite (2D mode).
+
+Pixel encoding (both): uint8 = round((dBZ + 30) * 2), 0 = no echo.
+Colorisation, compositing and smoothing happen on the GPU.
 """
 
 from __future__ import annotations
 
-import io
 import math
 import os
 import threading
 from collections import OrderedDict
-from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
-from PIL import Image
 
 MIN_ZOOM = 3
 MAX_ZOOM = 8
 _TILE_CACHE_MAX = int(os.environ.get("TILE_CACHE_SIZE", "2000"))
+_COMPOSITE_TILE_CACHE_MAX = int(os.environ.get("COMPOSITE_TILE_CACHE_SIZE", "3000"))
 
 
 # ── Tile math ────────────────────────────────────────────────────────────────
@@ -42,7 +45,11 @@ def tile_bounds(z: int, x: int, y: int) -> dict[str, float]:
 
 
 class TileCache:
-    """Thread-safe LRU cache for rendered tile data (PNG bytes)."""
+    """Thread-safe LRU cache for rendered tile bytes.
+
+    Keys are tuples whose first element is the frame timestamp, so a rebuilt
+    frame's tiles can be dropped with :meth:`drop_timestamp`.
+    """
 
     def __init__(self, max_size: int = _TILE_CACHE_MAX) -> None:
         self._max = max_size
@@ -65,30 +72,33 @@ class TileCache:
                 self._data.popitem(last=False)
             self._data[key] = value
 
+    def drop_timestamp(self, timestamp: str) -> int:
+        """Remove every entry whose key starts with *timestamp*."""
+        with self._lock:
+            stale = [k for k in self._data if k and k[0] == timestamp]
+            for k in stale:
+                del self._data[k]
+            return len(stale)
+
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
 
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
 
-# ── Atlas tile renderer ───────────────────────────────────────────────────────
+
+# ── Tile renderers ────────────────────────────────────────────────────────────
 
 ATLAS_BAND_SIZE = 256
 ATLAS_NUM_BANDS = 8
 
+# Display levels packed into atlas bands, bottom → top (km MSL).
 TILT_ORDER = ["00.50", "01.00", "01.50", "02.50", "04.00", "07.00", "10.00", "19.00"]
 
-_EMPTY_ATLAS: bytes | None = None
-
-
-def _get_empty_atlas() -> bytes:
-    """Return a cached all-zero 256×2048 grayscale PNG (no echo)."""
-    global _EMPTY_ATLAS
-    if _EMPTY_ATLAS is None:
-        arr = np.zeros((ATLAS_BAND_SIZE * ATLAS_NUM_BANDS, ATLAS_BAND_SIZE), dtype=np.uint8)
-        buf = io.BytesIO()
-        Image.fromarray(arr, mode="L").save(buf, format="PNG", compress_level=1)
-        _EMPTY_ATLAS = buf.getvalue()
-    return _EMPTY_ATLAS
+COMPOSITE_RAW_LEN = ATLAS_BAND_SIZE * ATLAS_BAND_SIZE
+ATLAS_RAW_LEN = COMPOSITE_RAW_LEN * ATLAS_NUM_BANDS
 
 
 def _dbz_to_uint8(grid: np.ndarray) -> np.ndarray:
@@ -99,6 +109,77 @@ def _dbz_to_uint8(grid: np.ndarray) -> np.ndarray:
     return encoded.astype(np.uint8)
 
 
+class _TileSampler:
+    """Nearest-neighbour Mercator sampling of the MRMS grid for one tile.
+
+    Pixel positions span [0, 1] inclusive so boundary pixels of adjacent tiles
+    sample the exact same lat/lon (no seams).
+    """
+
+    __slots__ = ("r_min", "r_max", "c_min", "c_max", "local_row", "local_col", "invalid_mask")
+
+    @classmethod
+    def build(cls, metadata: dict, z: int, x: int, y: int) -> "_TileSampler | None":
+        """Return a sampler, or ``None`` when the tile lies entirely outside the grid."""
+        tb = tile_bounds(z, x, y)
+
+        grid_n = metadata["north"]
+        grid_s = metadata["south"]
+        grid_w = metadata["west"]
+        grid_e = metadata["east"]
+
+        if tb["south"] >= grid_n or tb["north"] <= grid_s:
+            return None
+        if tb["east"] <= grid_w or tb["west"] >= grid_e:
+            return None
+
+        Dj = metadata["Dj"]
+        Di = metadata["Di"]
+        Nj = int(metadata["Nj"])
+        Ni = int(metadata["Ni"])
+        n_pow = 2.0 ** z
+
+        t = np.linspace(0.0, 1.0, ATLAS_BAND_SIZE)
+
+        # Longitude per pixel column (linear in Mercator X = linear in lon)
+        lons = tb["west"] + t * (tb["east"] - tb["west"])
+
+        # Latitude per pixel row (via Mercator Y → latitude)
+        merc_y0 = y / n_pow
+        merc_y1 = (y + 1) / n_pow
+        merc_ys = merc_y0 + t * (merc_y1 - merc_y0)
+        lats = np.degrees(np.arctan(np.sinh(np.pi * (1.0 - 2.0 * merc_ys))))
+
+        col_idx = np.round((lons - grid_w) / Di).astype(int)
+        row_idx = np.round((grid_n - lats) / Dj).astype(int)
+
+        col_ok = (col_idx >= 0) & (col_idx < Ni)
+        row_ok = (row_idx >= 0) & (row_idx < Nj)
+
+        if not np.any(row_ok) or not np.any(col_ok):
+            return None
+
+        col_safe = np.clip(col_idx, 0, Ni - 1)
+        row_safe = np.clip(row_idx, 0, Nj - 1)
+
+        self = cls()
+        self.r_min = int(row_safe[row_ok].min())
+        self.r_max = int(row_safe[row_ok].max()) + 1
+        self.c_min = int(col_safe[col_ok].min())
+        self.c_max = int(col_safe[col_ok].max()) + 1
+        self.local_row = np.clip(row_safe - self.r_min, 0, self.r_max - self.r_min - 1)
+        self.local_col = np.clip(col_safe - self.c_min, 0, self.c_max - self.c_min - 1)
+        self.invalid_mask = ~(row_ok[:, np.newaxis] & col_ok[np.newaxis, :])
+        return self
+
+    def sample(self, sgrid: sp.csr_matrix) -> np.ndarray:
+        """Return the 256×256 uint8-encoded band for one sparse grid."""
+        sub = sgrid[self.r_min:self.r_max, self.c_min:self.c_max].toarray().astype(np.float32)
+        sub[sub == 0] = np.nan
+        band = sub[self.local_row][:, self.local_col]
+        band[self.invalid_mask] = np.nan
+        return _dbz_to_uint8(band)
+
 
 def _compute_atlas_array(
     sparse_grids: dict[str, sp.csr_matrix],
@@ -107,118 +188,47 @@ def _compute_atlas_array(
     x: int,
     y: int,
 ) -> np.ndarray | None:
-    """Build the 2048×256 uint8 atlas array (8 stacked 256×256 tilt bands).
+    """Build the 2048×256 uint8 atlas array (8 stacked 256×256 level bands).
 
     Returns ``None`` when the tile is entirely outside the grid or has no echo,
     so callers can short-circuit to a shared empty result.
     """
-    tb = tile_bounds(z, x, y)
-
-    grid_n = metadata["north"]
-    grid_s = metadata["south"]
-    grid_w = metadata["west"]
-    grid_e = metadata["east"]
-
-    if tb["south"] >= grid_n or tb["north"] <= grid_s:
+    sampler = _TileSampler.build(metadata, z, x, y)
+    if sampler is None:
         return None
-    if tb["east"] <= grid_w or tb["west"] >= grid_e:
-        return None
-
-    Dj = metadata["Dj"]
-    Di = metadata["Di"]
-    Nj = int(metadata["Nj"])
-    Ni = int(metadata["Ni"])
-    n_pow = 2.0 ** z
-
-    # Pixel positions spanning [0, 1] inclusive — ensures boundary pixels
-    # from adjacent tiles sample the exact same lat/lon, preventing seams.
-    t = np.linspace(0.0, 1.0, ATLAS_BAND_SIZE)
-
-    # Longitude per pixel column (linear in Mercator X = linear in lon)
-    lons = tb["west"] + t * (tb["east"] - tb["west"])
-
-    # Latitude per pixel row (via Mercator Y → latitude)
-    merc_y0 = y / n_pow
-    merc_y1 = (y + 1) / n_pow
-    merc_ys = merc_y0 + t * (merc_y1 - merc_y0)
-    lats = np.degrees(np.arctan(np.sinh(np.pi * (1.0 - 2.0 * merc_ys))))
-
-    # Nearest-neighbour grid indices
-    col_idx = np.round((lons - grid_w) / Di).astype(int)
-    row_idx = np.round((grid_n - lats) / Dj).astype(int)
-
-    col_ok = (col_idx >= 0) & (col_idx < Ni)
-    row_ok = (row_idx >= 0) & (row_idx < Nj)
-
-    if not np.any(row_ok) or not np.any(col_ok):
-        return None
-
-    col_safe = np.clip(col_idx, 0, Ni - 1)
-    row_safe = np.clip(row_idx, 0, Nj - 1)
-
-    r_min = int(row_safe[row_ok].min())
-    r_max = int(row_safe[row_ok].max()) + 1
-    c_min = int(col_safe[col_ok].min())
-    c_max = int(col_safe[col_ok].max()) + 1
-
-    local_row = np.clip(row_safe - r_min, 0, r_max - r_min - 1)
-    local_col = np.clip(col_safe - c_min, 0, c_max - c_min - 1)
-    invalid_mask = ~(row_ok[:, np.newaxis] & col_ok[np.newaxis, :])
 
     atlas = np.zeros((ATLAS_BAND_SIZE * ATLAS_NUM_BANDS, ATLAS_BAND_SIZE), dtype=np.uint8)
-
     for band_idx, tilt in enumerate(TILT_ORDER):
         sgrid = sparse_grids.get(tilt)
         if sgrid is None:
             continue
-
-        sub = sgrid[r_min:r_max, c_min:c_max].toarray().astype(np.float32)
-        sub[sub == 0] = np.nan
-
-        band = sub[local_row][:, local_col]
-        band[invalid_mask] = np.nan
-
-        encoded = _dbz_to_uint8(band)
         y_off = band_idx * ATLAS_BAND_SIZE
-        atlas[y_off : y_off + ATLAS_BAND_SIZE] = encoded
+        atlas[y_off : y_off + ATLAS_BAND_SIZE] = sampler.sample(sgrid)
 
     if not atlas.any():
         return None
-
     return atlas
 
 
-def render_atlas_tile(
-    sparse_grids: dict[str, sp.csr_matrix],
+def _compute_composite_array(
+    composite: sp.csr_matrix,
     metadata: dict,
     z: int,
     x: int,
     y: int,
-) -> bytes:
-    """Render an atlas tile: 256×2048 grayscale PNG with 8 tilt bands.
-
-    Each 256×256 band holds dBZ data for one tilt level, encoded as uint8.
-    Uses Mercator-correct per-pixel sampling so adjacent tiles produce identical
-    values at their shared boundary. Returns PNG bytes.
-    """
-    atlas = _compute_atlas_array(sparse_grids, metadata, z, x, y)
-    if atlas is None:
-        return _get_empty_atlas()
-
-    buf = io.BytesIO()
-    Image.fromarray(atlas, mode="L").save(buf, format="PNG", compress_level=1)
-    return buf.getvalue()
+) -> np.ndarray | None:
+    """Build the 256×256 uint8 composite band, or ``None`` if empty/outside."""
+    sampler = _TileSampler.build(metadata, z, x, y)
+    if sampler is None:
+        return None
+    band = sampler.sample(composite)
+    if not band.any():
+        return None
+    return band
 
 
-_EMPTY_RAW: bytes | None = None
-
-
-def _get_empty_raw() -> bytes:
-    """Cached all-zero raw atlas buffer (256×2048 bytes, single channel)."""
-    global _EMPTY_RAW
-    if _EMPTY_RAW is None:
-        _EMPTY_RAW = bytes(ATLAS_BAND_SIZE * ATLAS_BAND_SIZE * ATLAS_NUM_BANDS)
-    return _EMPTY_RAW
+_EMPTY_ATLAS_RAW = bytes(ATLAS_RAW_LEN)
+_EMPTY_COMPOSITE_RAW = bytes(COMPOSITE_RAW_LEN)
 
 
 def render_atlas_raw(
@@ -230,15 +240,32 @@ def render_atlas_raw(
 ) -> bytes:
     """Render an atlas tile as raw single-channel uint8 bytes (256×2048).
 
-    Row-major: 8 vertically-stacked 256×256 bands. Intended for direct upload to
-    a GPU ``DataTexture`` on platforms without a PNG/canvas decode path (native
-    React Native). Always returns exactly 256*2048 bytes.
+    Row-major, north-first: 8 vertically-stacked 256×256 bands. Uploaded straight
+    into a GPU ``DataTexture``. Always returns exactly 256*2048 bytes.
     """
     atlas = _compute_atlas_array(sparse_grids, metadata, z, x, y)
     if atlas is None:
-        return _get_empty_raw()
+        return _EMPTY_ATLAS_RAW
     return atlas.tobytes()
 
 
-atlas_tile_cache = TileCache(max_size=_TILE_CACHE_MAX)
+def render_composite_raw(
+    composite: sp.csr_matrix,
+    metadata: dict,
+    z: int,
+    x: int,
+    y: int,
+) -> bytes:
+    """Render a composite tile as raw single-channel uint8 bytes (256×256).
+
+    Same encoding and orientation as one atlas band. Always returns exactly
+    256*256 bytes.
+    """
+    band = _compute_composite_array(composite, metadata, z, x, y)
+    if band is None:
+        return _EMPTY_COMPOSITE_RAW
+    return band.tobytes()
+
+
 raw_tile_cache = TileCache(max_size=_TILE_CACHE_MAX)
+composite_tile_cache = TileCache(max_size=_COMPOSITE_TILE_CACHE_MAX)
