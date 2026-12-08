@@ -1,3 +1,14 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+peerDependencyRules:
+  allowedVersions:
+    # openapi-typescript 7.x declares typescript ^5 but works with the
+    # Expo-pinned TypeScript 6 (verified via `pnpm gen:types`).
+    openapi-typescript>typescript: '6'
+
+allowBuilds:
+  # Optional jest-haste-map dependency; ships prebuilt platform binaries, so its
+  # install script is not needed (pnpm 11 errors on unreviewed build scripts).
+  '@parcel/watcher': false

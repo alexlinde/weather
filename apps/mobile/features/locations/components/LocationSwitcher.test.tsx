@@ -39,8 +39,8 @@ beforeEach(() => {
 });
 
 describe('LocationSwitcher', () => {
-  it('renders a chip per location with rounded temp or placeholder', () => {
-    render(<LocationSwitcher />);
+  it('renders a chip per location with rounded temp or placeholder', async () => {
+    await render(<LocationSwitcher />);
     expect(screen.getByText('Home')).toBeTruthy();
     expect(screen.getByText('Brooklyn')).toBeTruthy();
     expect(screen.getByTestId('location-chip-temp-home').props.children).toBe('68°');
@@ -48,7 +48,7 @@ describe('LocationSwitcher', () => {
   });
 
   it('hides a temp measured in other units and refetches after a units change', async () => {
-    render(<LocationSwitcher />);
+    await render(<LocationSwitcher />);
     expect(fetchLocation).toHaveBeenCalledTimes(1);
     await act(async () => {
       useWeatherStore.setState({ units: 'm' });
@@ -57,27 +57,27 @@ describe('LocationSwitcher', () => {
     expect(fetchLocation).toHaveBeenCalledTimes(2);
   });
 
-  it('waits for the weather store to hydrate before fetching', () => {
+  it('waits for the weather store to hydrate before fetching', async () => {
     useWeatherStore.setState({ hasHydrated: false });
-    render(<LocationSwitcher />);
+    await render(<LocationSwitcher />);
     expect(fetchLocation).not.toHaveBeenCalled();
   });
 
-  it('selects a location on tap', () => {
-    render(<LocationSwitcher />);
-    fireEvent.press(screen.getByTestId('location-chip-a'));
+  it('selects a location on tap', async () => {
+    await render(<LocationSwitcher />);
+    await fireEvent.press(screen.getByTestId('location-chip-a'));
     expect(useLocationsStore.getState().selectedId).toBe('a');
   });
 
-  it('fetches only non-selected locations', () => {
-    render(<LocationSwitcher />);
+  it('fetches only non-selected locations', async () => {
+    await render(<LocationSwitcher />);
     expect(fetchLocation).toHaveBeenCalledTimes(1);
     expect(fetchLocation.mock.calls[0][0]).toMatchObject({ id: 'a' });
   });
 
-  it('edit chip navigates to the locations screen', () => {
-    render(<LocationSwitcher />);
-    fireEvent.press(screen.getByTestId('location-chip-edit'));
+  it('edit chip navigates to the locations screen', async () => {
+    await render(<LocationSwitcher />);
+    await fireEvent.press(screen.getByTestId('location-chip-edit'));
     expect(mockPush).toHaveBeenCalledWith('/locations');
   });
 });

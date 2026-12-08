@@ -31,42 +31,42 @@ const mockCurrent: CurrentObservation = {
 };
 
 describe('HeroModule', () => {
-  it('displays rounded temperature', () => {
-    render(<HeroModule current={mockCurrent} units="e" testID="hero" />);
+  it('displays rounded temperature', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" testID="hero" />);
     expect(screen.getByTestId('hero-temp')).toBeTruthy();
     expect(screen.getByText('68')).toBeTruthy();
   });
 
-  it('displays neighborhood name', () => {
-    render(<HeroModule current={mockCurrent} units="e" />);
+  it('displays neighborhood name', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.getByText('Denver Tech Center')).toBeTruthy();
   });
 
-  it('prefers the saved location title over the neighborhood', () => {
-    render(<HeroModule current={mockCurrent} units="e" title="Brooklyn" />);
+  it('prefers the saved location title over the neighborhood', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" title="Brooklyn" />);
     expect(screen.getByTestId('hero-title').props.children).toBe('Brooklyn');
     expect(screen.queryByText('Denver Tech Center')).toBeNull();
   });
 
-  it('displays feels-like when available', () => {
-    render(<HeroModule current={mockCurrent} units="e" />);
+  it('displays feels-like when available', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.getByTestId('hero-feels-like')).toBeTruthy();
   });
 
-  it('does not show feels-like when null', () => {
+  it('does not show feels-like when null', async () => {
     const current = { ...mockCurrent, feelsLike: null };
-    render(<HeroModule current={current} units="e" />);
+    await render(<HeroModule current={current} units="e" />);
     expect(screen.queryByTestId('hero-feels-like')).toBeNull();
   });
 
-  it('shows unit toggle button', () => {
-    render(<HeroModule current={mockCurrent} units="e" />);
+  it('shows unit toggle button', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.getByTestId('unit-toggle')).toBeTruthy();
     expect(screen.getByText('°F')).toBeTruthy();
   });
 
-  it('shows metric unit label when units=m', () => {
-    render(<HeroModule current={{ ...mockCurrent, units: 'm' }} units="m" />);
+  it('shows metric unit label when units=m', async () => {
+    await render(<HeroModule current={{ ...mockCurrent, units: 'm' }} units="m" />);
     expect(screen.getByText('°C')).toBeTruthy();
   });
 });

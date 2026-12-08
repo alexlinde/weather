@@ -12,9 +12,9 @@
     "gen:types": "python3 ../../scripts/gen_openapi.py ../../openapi.json && openapi-typescript ../../openapi.json -o ./src/api-types.ts"
   },
   "dependencies": {
-    "zod": "^3.22.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "openapi-typescript": "^7.4.0"
+    "openapi-typescript": "^7.13.0"
   }
 }

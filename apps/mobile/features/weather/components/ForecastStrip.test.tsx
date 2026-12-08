@@ -52,33 +52,33 @@ const mockForecast: ForecastDay[] = [
 ];
 
 describe('ForecastStrip', () => {
-  it('renders the section header', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" />);
+  it('renders the section header', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" />);
     expect(screen.getByText('5-Day Forecast')).toBeTruthy();
   });
 
-  it('shows Today for the first card', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" />);
+  it('shows Today for the first card', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" />);
     expect(screen.getByText('Today')).toBeTruthy();
   });
 
-  it('shows abbreviated day name for subsequent cards', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" />);
+  it('shows abbreviated day name for subsequent cards', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" />);
     expect(screen.getByText('Mon')).toBeTruthy();
   });
 
-  it('renders high temperature for the first day', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" />);
+  it('renders high temperature for the first day', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" />);
     expect(screen.getByText('72°F')).toBeTruthy();
   });
 
-  it('renders precipitation chance', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" />);
+  it('renders precipitation chance', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" />);
     expect(screen.getByText('10%')).toBeTruthy();
   });
 
-  it('renders both forecast cards', () => {
-    render(<ForecastStrip forecast={mockForecast} units="e" testID="strip" />);
+  it('renders both forecast cards', async () => {
+    await render(<ForecastStrip forecast={mockForecast} units="e" testID="strip" />);
     expect(screen.getByTestId('forecast-card-2026-04-05')).toBeTruthy();
     expect(screen.getByTestId('forecast-card-2026-04-06')).toBeTruthy();
   });
