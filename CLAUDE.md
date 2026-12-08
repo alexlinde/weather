@@ -10,7 +10,7 @@ weather/
   backend/                 # FastAPI: MRMS radar pipeline + Weather Company proxy
     main.py                # endpoints, startup seeding/refresh, static web export mount
     pipeline.py, mrms.py, cache.py, disk_cache.py, tiles.py, motion.py, render.py
-    grib2/                 # custom pure-Python GRIB2 decoder (see GRIB2.md)
+    grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
     weather/               # Weather Company proxy (routes, service, cache, schemas)
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
     app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), +html.tsx
@@ -21,12 +21,12 @@ weather/
   packages/shared/         # shared TS contract (Zod schemas + generated OpenAPI types)
   tests/                   # backend pytest suite
   scripts/                 # gen_openapi.py, test_fetch.py
-  Dockerfile, docker-compose*.yml, Caddyfile, deploy.sh   # deployment (see CLOUD.md)
+  Dockerfile, docker-compose*.yml, Caddyfile, deploy.sh   # deployment (see docs/CLOUD.md)
 ```
 
-Other docs: `README.md` (overview), `MRMS.md` (radar pipeline — source of truth for
-levels, endpoints, caching), `GRIB2.md` (decoder), `CLOUD.md` (deploy/ops), `SPEC.md`
-(original dashboard spec), `GR2Analyst.md` (feature wishlist, not implemented).
+Other docs: `README.md` (overview), `docs/MRMS.md` (radar pipeline — source of truth for
+levels, endpoints, caching), `docs/GRIB2.md` (decoder), `docs/CLOUD.md` (deploy/ops),
+`docs/GR2Analyst.md` (feature wishlist, not implemented).
 
 ## Stack
 
@@ -78,7 +78,7 @@ components read the selected one through `useSelectedLocationWeather`.
 - GL host: `expo-gl` `GLView` on native, a WebGL2 `<canvas>` on web (platform-split `GLHost`).
 - Radar tiles and motion fields are fetched as raw bytes (`.bin`) on both web and native and
   uploaded straight into `DataTexture`s — no PNG decode anywhere (`features/radar/decode.ts`).
-  Data format, levels, endpoints: see `MRMS.md`, not here.
+  Data format, levels, endpoints: see `docs/MRMS.md`, not here.
 - Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
   dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is
   origin-restricted: native iOS tile requests send no Origin header and get 403 (unresolved).
@@ -106,7 +106,7 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 - expo-router 58: `app/+html.tsx` must render via `useServerDocumentContext()` or the exported page has no scripts.
 - `backend/main.py` `ExpoStaticFiles` maps extensionless routes to `<route>.html`, so deep links like `/locations` work in the production build. New routes need no backend change.
 - Expo web started with `CI=1` disables file watching; restart after edits.
-- `deploy.sh` without a service-account key runs git on the VM without sudo and fails; use the SA key (which adds sudo) or run the commands via `./deploy.sh ssh` with sudo. See `CLOUD.md`.
+- `deploy.sh` without a service-account key runs git on the VM without sudo and fails; use the SA key (which adds sudo) or run the commands via `./deploy.sh ssh` with sudo. See `docs/CLOUD.md`.
 
 ## Environment
 

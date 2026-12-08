@@ -15,7 +15,7 @@ weather/
 │           └── radar/     # GL radar map (three.js + expo-gl / WebGL2)
 ├── backend/             # Python FastAPI: MRMS radar pipeline + Weather Company proxy
 │   ├── main.py          # app, radar endpoints, startup seeding, static web export
-│   ├── pipeline.py …    # radar S3 → GRIB2 → sparse grids → tiles/motion (see MRMS.md)
+│   ├── pipeline.py …    # radar S3 → GRIB2 → sparse grids → tiles/motion (see docs/MRMS.md)
 │   ├── grib2/           # custom pure-Python GRIB2 decoder
 │   └── weather/         # Weather Company (Weather Underground) proxy
 ├── packages/
@@ -29,7 +29,7 @@ weather/
 
 The backend is a single FastAPI service:
 
-- `/api/radar/*` — MRMS radar tiles, motion fields, timestamps (details in [`MRMS.md`](MRMS.md)).
+- `/api/radar/*` — MRMS radar tiles, motion fields, timestamps (details in [`docs/MRMS.md`](docs/MRMS.md)).
 - `/api/weather/{current,forecast,history,locations/search}` — proxy to the Weather Company API.
   `current` takes a PWS `stationId` or `lat`+`lon` (nearest reporting PWS, with `distanceMi`).
 - `/api/config` — basemap keys and default station for the radar/app.
@@ -40,6 +40,16 @@ The radar map is a true native GL component (three.js running on `expo-gl` on iO
 WebGL2 canvas on web) — there is no MapLibre and no WebView. It renders its own
 Web-Mercator camera, raster basemap tiles, and the ported GLSL radar shaders
 (composite, 3D stacked, and volumetric ray-march).
+
+## What the app shows
+
+An at-a-glance dashboard for a power user, per saved location (home PWS plus searched places):
+
+- **Hero:** location (and source station for non-home locations), observation time, temperature, feels-like, condition, °F/°C toggle.
+- **Measurements:** humidity, dew point, pressure, precip rate and today's total, solar radiation, UV, wind speed/direction/gust, and a twilight diagram (dawn, sunrise, sunset, dusk) with the sun's current position.
+- **Radar:** map with a scrubbable timeline of recent frames and play/stop.
+- **5-day forecast:** per day, day and night icon, precipitation chance and temperature.
+- **7-day history:** daily high/low chart with today's current temperature.
 
 ## Development
 
@@ -66,13 +76,12 @@ pnpm build:web
 ## Deploy
 
 Single Docker image (Expo web export built on Node 26 + FastAPI on Python 3.15) on a GCE VM behind Caddy. See
-[`deploy.sh`](deploy.sh) and [`CLOUD.md`](CLOUD.md).
+[`deploy.sh`](deploy.sh) and [`docs/CLOUD.md`](docs/CLOUD.md).
 
 ## Docs
 
-- [`MRMS.md`](MRMS.md) — radar data pipeline deep dive
-- [`GRIB2.md`](GRIB2.md) — custom GRIB2 decoder
-- [`SPEC.md`](SPEC.md) — original weather dashboard product spec
-- [`CLOUD.md`](CLOUD.md) — GCE deployment and operations
-- [`GR2Analyst.md`](GR2Analyst.md) — radar interpretation feature wishlist (not implemented)
+- [`docs/MRMS.md`](docs/MRMS.md) — radar data pipeline deep dive
+- [`docs/GRIB2.md`](docs/GRIB2.md) — custom GRIB2 decoder
+- [`docs/CLOUD.md`](docs/CLOUD.md) — GCE deployment and operations
+- [`docs/GR2Analyst.md`](docs/GR2Analyst.md) — radar interpretation feature wishlist (not implemented)
 - [`CLAUDE.md`](CLAUDE.md) — agent/contributor conventions
