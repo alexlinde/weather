@@ -19,6 +19,19 @@ export interface TimestampEntry {
   has_motion?: boolean;
   gap_before_s?: number | null;
   is_gap?: boolean;
+  /** Frame revision; bumped when the server rebuilds the frame (tile URLs carry it). */
+  rev?: number;
+  /** Motion-field revision; bumped when the motion field is (re)computed. */
+  motion_rev?: number;
+  has_composite?: boolean;
+  /** MRMS levels (of `total_levels`, 33) natively published by NOAA for this frame. */
+  native_levels?: number;
+  total_levels?: number;
+  /** Levels contributing to the composite: native + carried forward. */
+  composite_levels?: number;
+  /** Display levels (of 8) native / present incl. carry-forward — 3D/volume. */
+  native_tilts?: number;
+  total_tilts?: number;
 }
 
 export interface GapInfo {

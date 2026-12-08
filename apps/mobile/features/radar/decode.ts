@@ -1,13 +1,18 @@
 /**
- * Atlas / motion fetch + decode.
+ * Composite / atlas / motion fetch + decode.
  *
  * Both web and native consume the backend's *raw byte* endpoints
- * (`/api/radar/atlas-raw/...bin`, `/api/radar/motion-raw/...bin`) so there is no
- * PNG/canvas decode anywhere — the bytes upload straight into a DataTexture.
+ * (`/api/radar/composite-raw/...bin`, `/api/radar/atlas-raw/...bin`,
+ * `/api/radar/motion-raw/...bin`) so there is no PNG/canvas decode anywhere —
+ * the bytes upload straight into a DataTexture. URLs carry the frame rev
+ * (`?v=`) so rebuilt frames never hit a stale immutable cache entry.
  */
+import { atlasTileUrl, compositeTileUrl, motionUrl, type FrameRef } from './radar.utils';
 
+export const TILE_SIZE_PX = 256;
 export const ATLAS_WIDTH = 256;
 export const ATLAS_HEIGHT = 2048; // 8 bands × 256
+export const COMPOSITE_HEIGHT = 256; // single band
 
 export interface MotionTexels {
   data: Uint8Array<ArrayBuffer>; // RGB, row-major
@@ -15,40 +20,59 @@ export interface MotionTexels {
   height: number;
 }
 
-/** Fetch a single-channel 256×2048 atlas tile as raw uint8. */
-export async function loadAtlasTexels(
-  apiBase: string,
-  ts: string,
-  z: number,
-  x: number,
-  y: number,
+async function loadBytes(
+  url: string,
+  minBytes: number,
+  label: string,
   signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  const url = `${apiBase}/api/radar/atlas-raw/${encodeURIComponent(ts)}/${z}/${x}/${y}.bin`;
   try {
     const res = await fetch(url, { signal });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
-    if (buf.byteLength < ATLAS_WIDTH * ATLAS_HEIGHT) return null;
+    if (buf.byteLength < minBytes) return null;
     return new Uint8Array(buf);
   } catch (err) {
     if ((err as Error)?.name !== 'AbortError') {
       // eslint-disable-next-line no-console
-      console.warn('atlas load failed', ts, z, x, y, err);
+      console.warn(`${label} load failed`, url, err);
     }
     return null;
   }
 }
 
-/** Fetch the RGB motion field for a timestamp as raw uint8 + dimensions. */
+/** Fetch a single-channel 256×256 composite tile (33-level fmax) as raw uint8. */
+export function loadCompositeTexels(
+  apiBase: string,
+  frame: FrameRef,
+  z: number,
+  x: number,
+  y: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  return loadBytes(compositeTileUrl(apiBase, frame, z, x, y), ATLAS_WIDTH * COMPOSITE_HEIGHT, 'composite', signal);
+}
+
+/** Fetch a single-channel 256×2048 atlas tile (8 display levels) as raw uint8. */
+export function loadAtlasTexels(
+  apiBase: string,
+  frame: FrameRef,
+  z: number,
+  x: number,
+  y: number,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  return loadBytes(atlasTileUrl(apiBase, frame, z, x, y), ATLAS_WIDTH * ATLAS_HEIGHT, 'atlas', signal);
+}
+
+/** Fetch the RGB motion field for a frame as raw uint8 + dimensions. */
 export async function loadMotionTexels(
   apiBase: string,
-  ts: string,
+  frame: FrameRef,
   signal?: AbortSignal,
 ): Promise<MotionTexels | null> {
-  const url = `${apiBase}/api/radar/motion-raw/${encodeURIComponent(ts)}.bin`;
   try {
-    const res = await fetch(url, { signal });
+    const res = await fetch(motionUrl(apiBase, frame), { signal });
     if (!res.ok) return null;
     const width = parseInt(res.headers.get('X-Width') ?? '0', 10);
     const height = parseInt(res.headers.get('X-Height') ?? '0', 10);
@@ -58,7 +82,7 @@ export async function loadMotionTexels(
   } catch (err) {
     if ((err as Error)?.name !== 'AbortError') {
       // eslint-disable-next-line no-console
-      console.warn('motion load failed', ts, err);
+      console.warn('motion load failed', frame.timestamp, err);
     }
     return null;
   }

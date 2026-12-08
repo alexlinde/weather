@@ -333,6 +333,8 @@ export class RadarEngine {
     this.viewMode = mode;
     this._scene?.setMode(mode);
     this.showFrame();
+    // Composite and 3D/volume render from different tile kinds: load them.
+    void this.loadAndShowFrame();
     this._emit('viewmode', { mode });
   }
 

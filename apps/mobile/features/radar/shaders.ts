@@ -57,7 +57,9 @@ export const RADAR_FRAG = `
 
   #define M_PI 3.14159265359
 
+  // band < 0: single-band composite tile (256×256); else one of 8 atlas bands.
   float sampleBand(sampler2D tex, vec2 uv, int band) {
+    if (band < 0) return texture2D(tex, vec2(uv.x, 1.0 - uv.y)).r;
     float bandF = float(band);
     float bandStart = bandF / 8.0;
     float halfTexel = 0.5 / 2048.0;
@@ -105,22 +107,14 @@ export const RADAR_FRAG = `
     return mix(sampleBand(u_tex0, uv, band), sampleBand(u_tex1, uv, band), alpha);
   }
 
-  float getComposite(vec2 uv, vec2 uvDisp, float conf) {
-    float maxVal = 0.0;
-    for (int i = 0; i < 8; i++) {
-      maxVal = max(maxVal, sampleInterp(uv, i, uvDisp, conf));
-    }
-    return maxVal;
-  }
-
   void main() {
     vec2 uvDisp;
     float conf;
     getMotion(v_uv, uvDisp, conf);
 
-    float encoded = u_tiltIndex < 0
-      ? getComposite(v_uv, uvDisp, conf)
-      : sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
+    // Composite mode (u_tiltIndex < 0) samples the precomputed 33-level
+    // composite tile; 3D mode samples its level's atlas band.
+    float encoded = sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
     vec4 col = colorize(encoded);
     if (col.a < 0.01) discard;
     if (u_tiltIndex < 0) {
@@ -157,6 +151,8 @@ export const VOLUME_FRAG = `
   uniform vec2  u_tileOrigin;
   uniform vec2  u_tileCount;
   uniform float u_numAtlasCols;
+  // Display-level altitudes as fractions of the box top (bands 0..7).
+  uniform float u_levelFrac[8];
 
   varying vec3 v_origin;
   varying vec3 v_direction;
@@ -189,11 +185,23 @@ export const VOLUME_FRAG = `
                sampleAtlasBand(u_tex1, worldXY, band), u_timeMix);
   }
 
+  // Fractional band index for a normalised altitude: piecewise-linear between
+  // the real (non-uniform) level heights; below the lowest level uses band 0.
+  float bandPosition(float h) {
+    if (h <= u_levelFrac[0]) return 0.0;
+    for (int i = 0; i < 7; i++) {
+      float h0 = u_levelFrac[i];
+      float h1 = u_levelFrac[i + 1];
+      if (h <= h1) return float(i) + (h - h0) / max(h1 - h0, 1e-6);
+    }
+    return 7.0;
+  }
+
   float sampleVolume(vec3 worldPos) {
     vec3 boxSize = u_boxMax - u_boxMin;
     vec3 tc = (worldPos - u_boxMin) / boxSize;
     if (any(lessThan(tc, vec3(0.0))) || any(greaterThan(tc, vec3(1.0)))) return 0.0;
-    float zSlice = tc.z * 7.0;
+    float zSlice = bandPosition(tc.z);
     float lower = floor(zSlice);
     float upper = min(7.0, lower + 1.0);
     return mix(sampleInterp(worldPos.xy, lower),
