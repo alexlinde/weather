@@ -6,10 +6,12 @@ import { useWeatherStore } from '../weather.store';
 interface HeroModuleProps {
   current: CurrentObservation;
   units: Units;
+  /** Saved location name; shown instead of the station neighborhood when given. */
+  title?: string;
   testID?: string;
 }
 
-export function HeroModule({ current, units, testID }: HeroModuleProps) {
+export function HeroModule({ current, units, title, testID }: HeroModuleProps) {
   const toggleUnits = useWeatherStore((s) => s.toggleUnits);
   const labels = UNIT_LABELS[units];
   const obsTime = formatTime(current.observationTime);
@@ -21,8 +23,11 @@ export function HeroModule({ current, units, testID }: HeroModuleProps) {
     <View className="px-4 pt-6 pb-4" testID={testID}>
       {/* Station + time */}
       <View className="flex-row items-center justify-between mb-1">
-        <Text className="text-text-secondary font-mono text-xs tracking-widest uppercase">
-          {current.neighborhood ?? current.stationId}
+        <Text
+          className="text-text-secondary font-mono text-xs tracking-widest uppercase"
+          testID="hero-title"
+        >
+          {title ?? current.neighborhood ?? current.stationId}
         </Text>
         <Text className="text-text-muted font-mono text-xs">obs {obsTime}</Text>
       </View>

@@ -8,6 +8,7 @@ export const CurrentObservationSchema = z.object({
   stationId: z.string(),
   neighborhood: z.string().nullable(),
   observationTime: z.string(),
+  observationEpoch: z.number().int().nullable().optional(),
   lat: z.number(),
   lon: z.number(),
   // Temperature
@@ -29,6 +30,8 @@ export const CurrentObservationSchema = z.object({
   solarRadiation: z.number().nullable(),
   // Units indicator
   units: z.enum(['e', 'm']),
+  // Set only when resolved from lat/lon (distance to the chosen station)
+  distanceMi: z.number().nullable().optional(),
 });
 
 export type CurrentObservation = z.infer<typeof CurrentObservationSchema>;
@@ -36,6 +39,27 @@ export type CurrentObservation = z.infer<typeof CurrentObservationSchema>;
 export const CurrentObservationResponseSchema = z.object({
   data: CurrentObservationSchema,
 });
+
+// ---------------------------------------------------------------------------
+// Location search
+// ---------------------------------------------------------------------------
+
+export const LocationResultSchema = z.object({
+  name: z.string(),
+  context: z.string().nullable(),
+  lat: z.number(),
+  lon: z.number(),
+  timezone: z.string().nullable(),
+  placeId: z.string().nullable(),
+});
+
+export type LocationResult = z.infer<typeof LocationResultSchema>;
+
+export const LocationSearchResponseSchema = z.object({
+  data: z.array(LocationResultSchema),
+});
+
+export type LocationSearchResponse = z.infer<typeof LocationSearchResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // 5-Day Forecast

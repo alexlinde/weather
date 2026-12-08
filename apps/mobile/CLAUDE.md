@@ -1,10 +1,10 @@
 # Weather Cloud Mobile — Frontend
 
-Expo SDK 54, React Native, Expo Router v4 (single screen), Nativewind, Zustand.
+Expo SDK 54, React Native, Expo Router v4, Nativewind, Zustand.
 
 ## Screen Structure
 
-Single screen (`app/index.tsx`) with vertical ScrollView composing:
+Dashboard (`app/index.tsx`) with vertical ScrollView composing (`LocationSwitcher` chip row on top):
 1. `HeroModule` — large temp, feels-like, condition, unit toggle
 2. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc
 3. `RadarMap` — RainViewer tile overlay with scrub/play controls
@@ -14,7 +14,11 @@ Single screen (`app/index.tsx`) with vertical ScrollView composing:
 ## Key Files
 
 - `app/index.tsx` — main screen
-- `features/weather/weather.store.ts` — Zustand store (current, forecast, history, units)
+- `app/locations.tsx` — Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: search, add, rename, delete)
+- `features/weather/weather.store.ts` — Zustand store: per-location weather (`byLocation`), global persisted `units`
+- `features/weather/useSelectedLocationWeather.ts` — hook: selected location + its weather + render units
+- `features/locations/locations.store.ts` — Zustand store: saved locations (home + added), selection; persisted
+- `features/locations/locations.api.ts` — location search via backend
 - `features/weather/weather.api.ts` — typed API calls to backend
 - `features/weather/weather.utils.ts` — icon codes, unit labels, formatting helpers
 - `features/weather/components/` — all UI components
@@ -25,6 +29,10 @@ Single screen (`app/index.tsx`) with vertical ScrollView composing:
 pnpm start    # expo start
 pnpm test     # jest --watchAll=false
 ```
+
+## Gotchas
+
+- `babel.config.js` sets `unstable_transformImportMeta: true`: zustand's `persist` middleware ESM build uses `import.meta`, which crashes the web bundle without it (blank "Loading weather…").
 
 ## Styling
 

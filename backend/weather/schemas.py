@@ -21,6 +21,8 @@ class CurrentObservation(BaseModel):
     stationId: str
     neighborhood: Optional[str] = None
     observationTime: str
+    # Unix epoch seconds of the observation (UTC); lets clients show age.
+    observationEpoch: Optional[int] = None
     lat: float
     lon: float
     # Temperature
@@ -41,10 +43,28 @@ class CurrentObservation(BaseModel):
     uv: Optional[float] = None
     solarRadiation: Optional[float] = None
     units: Units
+    # Set only when resolved from lat/lon (distance to the chosen station).
+    distanceMi: Optional[float] = None
 
 
 class CurrentObservationResponse(BaseModel):
     data: CurrentObservation
+
+
+# ── Location search ──────────────────────────────────────────────────────────
+
+
+class LocationResult(BaseModel):
+    name: str
+    context: Optional[str] = None
+    lat: float
+    lon: float
+    timezone: Optional[str] = None
+    placeId: Optional[str] = None
+
+
+class LocationSearchResponse(BaseModel):
+    data: list[LocationResult]
 
 
 # ── 5-day forecast ───────────────────────────────────────────────────────────

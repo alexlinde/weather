@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/weather/locations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Locations */
+        get: operations["search_locations_api_weather_locations_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/weather/forecast": {
         parameters: {
             query?: never;
@@ -268,6 +285,8 @@ export interface components {
             neighborhood?: string | null;
             /** Observationtime */
             observationTime: string;
+            /** Observationepoch */
+            observationEpoch?: number | null;
             /** Lat */
             lat: number;
             /** Lon */
@@ -301,6 +320,8 @@ export interface components {
              * @enum {string}
              */
             units: "e" | "m";
+            /** Distancemi */
+            distanceMi?: number | null;
         };
         /** CurrentObservationResponse */
         CurrentObservationResponse: {
@@ -391,6 +412,26 @@ export interface components {
             /** Data */
             data: components["schemas"]["HistoryDay"][];
         };
+        /** LocationResult */
+        LocationResult: {
+            /** Name */
+            name: string;
+            /** Context */
+            context?: string | null;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Timezone */
+            timezone?: string | null;
+            /** Placeid */
+            placeId?: string | null;
+        };
+        /** LocationSearchResponse */
+        LocationSearchResponse: {
+            /** Data */
+            data: components["schemas"]["LocationResult"][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -415,8 +456,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     current_api_weather_current_get: {
         parameters: {
-            query: {
-                stationId: string;
+            query?: {
+                stationId?: string | null;
+                lat?: number | null;
+                lon?: number | null;
                 units?: "e" | "m";
             };
             header?: never;
@@ -432,6 +475,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentObservationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_locations_api_weather_locations_search_get: {
+        parameters: {
+            query: {
+                query: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationSearchResponse"];
                 };
             };
             /** @description Validation Error */

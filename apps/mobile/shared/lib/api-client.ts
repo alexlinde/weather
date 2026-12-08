@@ -27,8 +27,11 @@ export async function apiFetch<T>(path: string, params?: Record<string, string>)
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {
-      const json = (await res.json()) as { error?: string };
-      if (json.error) message = json.error;
+      // Backend (FastAPI) reports errors as {detail: string}; keep {error} for
+      // compatibility with older proxy responses.
+      const json = (await res.json()) as { error?: unknown; detail?: unknown };
+      if (typeof json.detail === 'string' && json.detail) message = json.detail;
+      else if (typeof json.error === 'string' && json.error) message = json.error;
     } catch {
       // ignore
     }
