@@ -1,6 +1,6 @@
 # Weather Cloud Mobile — Frontend
 
-Expo SDK 55, React Native, Expo Router, Nativewind, Zustand.
+Expo SDK 56, React Native, Expo Router, Nativewind, Zustand.
 
 ## Screen Structure
 
