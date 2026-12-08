@@ -30,6 +30,10 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
+        <Stack.Screen
+          name="locations"
+          options={{ presentation: 'modal', headerShown: false, title: 'Locations' }}
+        />
       </Stack>
     </GestureHandlerRootView>
   );

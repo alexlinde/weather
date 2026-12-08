@@ -1,0 +1,146 @@
+import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { render, screen, fireEvent, act } from '@testing-library/react-native';
+import type { LocationResult } from '@weather-cloud/shared';
+import { LocationsScreen } from './LocationsScreen';
+import { useLocationsStore, makeHomeLocation } from '../locations.store';
+import { searchLocations } from '../locations.api';
+
+const mockBack = jest.fn();
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+}));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('../locations.api', () => ({
+  MIN_SEARCH_QUERY_LENGTH: 2,
+  searchLocations: jest.fn(),
+}));
+
+const search = searchLocations as jest.MockedFunction<typeof searchLocations>;
+
+function res(name: string, lat = 40): LocationResult {
+  return { name, context: 'Ctx', lat, lon: -74, timezone: null, placeId: name };
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  search.mockReset();
+  mockBack.mockClear();
+  useLocationsStore.setState({
+    hasHydrated: true,
+    selectedId: 'home',
+    locations: [
+      makeHomeLocation(),
+      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false },
+    ],
+  });
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+async function type(text: string) {
+  fireEvent.changeText(screen.getByTestId('location-search-input'), text);
+  await act(async () => {
+    jest.advanceTimersByTime(300);
+  });
+}
+
+describe('LocationsScreen', () => {
+  it('lists saved locations; no delete for home', () => {
+    render(<LocationsScreen />);
+    expect(screen.getByTestId('saved-location-home')).toBeTruthy();
+    expect(screen.getByText('Your station · KCATRUCK306')).toBeTruthy();
+    expect(screen.queryByTestId('delete-location-home')).toBeNull();
+    expect(screen.getByTestId('delete-location-a')).toBeTruthy();
+  });
+
+  it('deletes a saved location', () => {
+    render(<LocationsScreen />);
+    fireEvent.press(screen.getByTestId('delete-location-a'));
+    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home']);
+  });
+
+  it('selecting a saved row goes back', () => {
+    render(<LocationsScreen />);
+    fireEvent.press(screen.getByTestId('saved-location-a'));
+    expect(useLocationsStore.getState().selectedId).toBe('a');
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('debounces search and only searches at min length', async () => {
+    search.mockResolvedValue([res('Denver')]);
+    render(<LocationsScreen />);
+    await type('d');
+    expect(search).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByTestId('location-search-input'), 'den');
+    fireEvent.changeText(screen.getByTestId('location-search-input'), 'denv');
+    await act(async () => {
+      jest.advanceTimersByTime(299);
+    });
+    expect(search).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith('denv');
+    expect(screen.getByTestId('location-result-0')).toBeTruthy();
+  });
+
+  it('shows empty state', async () => {
+    search.mockResolvedValue([]);
+    render(<LocationsScreen />);
+    await type('zzz');
+    expect(screen.getByTestId('location-search-empty')).toBeTruthy();
+  });
+
+  it('ignores out-of-order responses', async () => {
+    let resolveFirst!: (r: LocationResult[]) => void;
+    search
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce([res('Second')]);
+    render(<LocationsScreen />);
+    await type('first');
+    await type('second');
+    await act(async () => resolveFirst([res('First')]));
+    expect(screen.queryByText('First')).toBeNull();
+    expect(screen.getByText('Second')).toBeTruthy();
+  });
+
+  it('adding a result saves it and goes back', async () => {
+    search.mockResolvedValue([res('Reno', 39.5)]);
+    render(<LocationsScreen />);
+    await type('reno');
+    fireEvent.press(screen.getByTestId('location-result-0'));
+    const s = useLocationsStore.getState();
+    expect(s.locations.some((l) => l.name === 'Reno')).toBe(true);
+    expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('rename flow saves, and stays open on empty name', () => {
+    render(<LocationsScreen />);
+    fireEvent.press(screen.getByTestId('rename-location-a'));
+    fireEvent.changeText(screen.getByTestId('rename-input-a'), '  ');
+    fireEvent.press(screen.getByTestId('rename-save-a'));
+    expect(screen.getByTestId('rename-input-a')).toBeTruthy();
+    fireEvent.changeText(screen.getByTestId('rename-input-a'), 'BK');
+    fireEvent.press(screen.getByTestId('rename-save-a'));
+    expect(screen.queryByTestId('rename-input-a')).toBeNull();
+    expect(useLocationsStore.getState().locations[1].name).toBe('BK');
+  });
+
+  it('rename cancel keeps the old name', () => {
+    render(<LocationsScreen />);
+    fireEvent.press(screen.getByTestId('rename-location-a'));
+    fireEvent.changeText(screen.getByTestId('rename-input-a'), 'X');
+    fireEvent.press(screen.getByTestId('rename-cancel-a'));
+    expect(useLocationsStore.getState().locations[1].name).toBe('Brooklyn');
+  });
+
+  it('done goes back', () => {
+    render(<LocationsScreen />);
+    fireEvent.press(screen.getByTestId('locations-done'));
+    expect(mockBack).toHaveBeenCalled();
+  });
+});

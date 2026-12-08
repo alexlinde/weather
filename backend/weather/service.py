@@ -6,12 +6,20 @@ sub-objects (imperial/metric) into the flat shapes defined in ``schemas.py``.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 
-from .schemas import CurrentObservation, ForecastDay, HistoryDay, Units
+from . import cache
+from .schemas import (
+    CurrentObservation,
+    ForecastDay,
+    HistoryDay,
+    LocationResult,
+    Units,
+)
 
 BASE_URL = "https://api.weather.com"
 
@@ -79,6 +87,7 @@ async def fetch_current_pws(
         neighborhood=flat.get("neighborhood"),
         observationTime=flat.get("obsTimeLocal")
         or datetime.now(timezone.utc).isoformat(),
+        observationEpoch=flat.get("epoch"),
         lat=flat.get("lat"),
         lon=flat.get("lon"),
         temp=flat.get("temp"),
@@ -95,6 +104,164 @@ async def fetch_current_pws(
         solarRadiation=flat.get("solarRadiation"),
         units=units,
     )
+
+
+# ── Nearby PWS stations (lat/lon → current conditions) ───────────────────────
+
+MAX_STATION_AGE_S = 30 * 60
+# Freshness limit applied to /v3/location/near ``updateTimeUtc`` when selecting
+# candidates. Disabled (None): verified live that ``updateTimeUtc`` in the near
+# list lags hours behind stations whose current observation is seconds old.
+# Freshness is instead enforced on the observation's own ``epoch`` (see
+# ``fetch_current_by_location``).
+NEAR_MAX_AGE_S: Optional[float] = None
+MAX_STATION_ATTEMPTS = 3
+
+
+async def fetch_near_stations(lat: float, lon: float, api_key: str) -> dict[str, Any]:
+    """Raw ``location`` object of /v3/location/near (parallel arrays)."""
+    raw = await _weather_fetch(
+        f"{BASE_URL}/v3/location/near",
+        {
+            "geocode": f"{lat},{lon}",
+            "product": "pws",
+            "format": "json",
+            "apiKey": api_key,
+        },
+    )
+    loc = raw.get("location") if isinstance(raw, dict) else None
+    return loc if isinstance(loc, dict) else {}
+
+
+def select_candidate_stations(
+    near_raw: dict[str, Any],
+    now_epoch: float,
+    max_age_s: Optional[float] = MAX_STATION_AGE_S,
+) -> list[tuple[str, Optional[float]]]:
+    """Pick usable stations from a /v3/location/near ``location`` object.
+
+    Keeps upstream (distance) order; requires qcStatus == 1 and, unless
+    ``max_age_s`` is None, an update within ``max_age_s``. Tolerates missing or short parallel arrays.
+    Returns ``[(stationId, distanceMi)]``.
+    """
+
+    def col(field: str) -> list[Any]:
+        arr = near_raw.get(field) if isinstance(near_raw, dict) else None
+        return arr if isinstance(arr, list) else []
+
+    ids = col("stationId")
+    qc = col("qcStatus")
+    updated = col("updateTimeUtc")
+    dist = col("distanceMi")
+
+    out: list[tuple[str, Optional[float]]] = []
+    for i, sid in enumerate(ids):
+        if not sid or i >= len(qc) or qc[i] != 1:
+            continue
+        if max_age_s is not None:
+            ts = updated[i] if i < len(updated) else None
+            if not isinstance(ts, (int, float)) or now_epoch - ts > max_age_s:
+                continue
+        d = dist[i] if i < len(dist) else None
+        out.append((sid, float(d) if isinstance(d, (int, float)) else None))
+    return out
+
+
+async def fetch_current_by_location(
+    lat: float, lon: float, units: Units, api_key: str
+) -> CurrentObservation:
+    # Cache the raw list (24h); freshness is evaluated per request below.
+    near = await cache.with_cache(
+        f"near:{lat:.3f}:{lon:.3f}",
+        86400,
+        lambda: fetch_near_stations(lat, lon, api_key),
+    )
+    candidates = select_candidate_stations(near, time.time(), NEAR_MAX_AGE_S)[
+        :MAX_STATION_ATTEMPTS
+    ]
+    for station_id, distance_mi in candidates:
+        try:
+            obs = await cache.with_cache(
+                f"current:{station_id}:{units}",
+                300,
+                lambda sid=station_id: fetch_current_pws(sid, units, api_key),
+            )
+        except WeatherAPIError:
+            continue
+        epoch = obs.observationEpoch
+        if epoch is None or time.time() - epoch > MAX_STATION_AGE_S:
+            continue  # station is reporting stale data; try the next one
+        return obs.model_copy(update={"distanceMi": distance_mi})
+    raise WeatherAPIError("No fresh nearby weather station found for this location.", 404)
+
+
+# ── Location search ──────────────────────────────────────────────────────────
+
+MAX_SEARCH_RESULTS = 10
+
+
+async def search_locations(query: str, api_key: str) -> list[LocationResult]:
+    # No ``locationType`` filter: verified live that omitting it returns a mix of
+    # city / locality / neighborhood / postal results. ``locationType=city``
+    # misses postal codes ("11215" -> 404) and neighborhoods ("Park Slope").
+    try:
+        raw = await _weather_fetch(
+            f"{BASE_URL}/v3/location/search",
+            {
+                "query": query,
+                "format": "json",
+                "language": "en-US",
+                "apiKey": api_key,
+            },
+        )
+    except WeatherAPIError as exc:
+        if exc.status_code == 404:  # upstream 404 == no results
+            return []
+        raise
+    return _reshape_locations(raw if isinstance(raw, dict) else {})
+
+
+def _reshape_locations(raw: dict[str, Any]) -> list[LocationResult]:
+    loc = raw.get("location")
+    if not isinstance(loc, dict):
+        return []
+
+    def get(field: str, i: int) -> Any:
+        arr = loc.get(field)
+        return arr[i] if isinstance(arr, list) and i < len(arr) else None
+
+    n = len(loc.get("latitude") or [])
+    out: list[LocationResult] = []
+    for i in range(n):
+        lat, lon = get("latitude", i), get("longitude", i)
+        display = get("displayName", i)
+        neighborhood = get("neighborhood", i)
+        name = neighborhood or display
+        if lat is None or lon is None or not name:
+            continue
+        # For neighborhoods displayName is the parent city ("Brooklyn"); keep
+        # it as context: "Brooklyn, New York, United States".
+        parts: list[str] = []
+        for part in (
+            display if neighborhood else None,
+            get("adminDistrict", i),
+            get("country", i),
+        ):
+            if part and part != name and part not in parts:
+                parts.append(part)
+        out.append(
+            LocationResult(
+                name=name,
+                context=", ".join(parts) or None,
+                lat=lat,
+                lon=lon,
+                timezone=get("ianaTimeZone", i),
+                placeId=get("placeId", i),
+            )
+        )
+        if len(out) >= MAX_SEARCH_RESULTS:
+            break
+    return out
 
 
 # ── 5-day forecast ───────────────────────────────────────────────────────────

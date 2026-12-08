@@ -3,25 +3,43 @@ import { ScrollView, RefreshControl, View, Text, ActivityIndicator } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useWeatherStore } from '../features/weather/weather.store';
+import { useLocationsStore } from '../features/locations/locations.store';
+import { useSelectedLocationWeather } from '../features/weather/useSelectedLocationWeather';
 import { HeroModule } from '../features/weather/components/HeroModule';
 import { MeasurementGrid } from '../features/weather/components/MeasurementGrid';
+import { LocationSwitcher } from '../features/locations/components/LocationSwitcher';
+import { LocationSourceLine } from '../features/locations/components/LocationSourceLine';
 import { RadarMap } from '../features/radar/RadarMap';
 import { ForecastStrip } from '../features/weather/components/ForecastStrip';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
 
 export default function WeatherScreen() {
-  const { current, forecast, history, units, loading, error, refresh, fetchAll } =
-    useWeatherStore();
+  // Wait for both persisted stores: fetching before `units` hydrates would
+  // fetch in the wrong units and have the result discarded.
+  const locationsHydrated = useLocationsStore((s) => s.hasHydrated);
+  const unitsHydrated = useWeatherStore((s) => s.hasHydrated);
+  const hasHydrated = locationsHydrated && unitsHydrated;
+  const fetchLocation = useWeatherStore((s) => s.fetchLocation);
+  const refreshSelected = useWeatherStore((s) => s.refreshSelected);
+  const { location, weather, units } = useSelectedLocationWeather();
+  const { current, forecast, history, loading, error } = weather;
 
+  // Fetch the selected location once storage has hydrated, and whenever the
+  // selection changes (fresh data within 5 min is reused by the store).
+  // `location` is deliberately read at selection time only: its coordinates
+  // being filled in from the first observation must not trigger a refetch.
   useEffect(() => {
-    fetchAll();
-  }, []);
+    if (!hasHydrated) return;
+    void fetchLocation(location);
+  }, [hasHydrated, location.id, fetchLocation]);
 
   const onRefresh = useCallback(async () => {
-    await refresh();
-  }, [refresh]);
+    await refreshSelected();
+  }, [refreshSelected]);
 
-  if (!current && loading) {
+  const hasData = current !== null || forecast.length > 0;
+
+  if (!hasData && (loading || !error)) {
     return (
       <View className="flex-1 bg-bg items-center justify-center">
         <StatusBar style="light" />
@@ -31,7 +49,7 @@ export default function WeatherScreen() {
     );
   }
 
-  if (!current && error) {
+  if (!hasData && error) {
     return (
       <View className="flex-1 bg-bg items-center justify-center px-8">
         <StatusBar style="light" />
@@ -40,7 +58,7 @@ export default function WeatherScreen() {
         </Text>
         <Text
           className="text-accent text-base"
-          onPress={fetchAll}
+          onPress={() => void refreshSelected()}
           testID="retry-button"
         >
           Retry
@@ -65,15 +83,32 @@ export default function WeatherScreen() {
         }
         testID="weather-scroll"
       >
-        {current && (
-          <HeroModule current={current} units={units} testID="hero-module" />
+        <LocationSwitcher testID="location-switcher" />
+        {error && (
+          <View
+            className="mx-4 mt-3 rounded border border-red-400 px-3 py-2"
+            testID="location-error-banner"
+          >
+            <Text className="text-red-400 font-mono text-xs">{error}</Text>
+          </View>
         )}
         {current && (
-          <MeasurementGrid current={current} units={units} testID="measurement-grid" />
+          <HeroModule current={current} units={units} title={location.name} testID="hero-module" />
+        )}
+        {current && (
+          <LocationSourceLine location={location} current={current} testID="location-source-line" />
+        )}
+        {current && (
+          <MeasurementGrid
+            current={current}
+            forecast={forecast}
+            units={units}
+            testID="measurement-grid"
+          />
         )}
         <RadarMap
-          lat={current?.lat ?? 39.7}
-          lon={current?.lon ?? -104.9}
+          lat={location.lat ?? current?.lat ?? 39.7}
+          lon={location.lon ?? current?.lon ?? -104.9}
           testID="radar-map"
         />
         {forecast.length > 0 && (

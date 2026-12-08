@@ -1,70 +1,244 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import { getPersistStorage } from '../../shared/lib/persist-storage';
 import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
-import { getCurrentObservation, getForecast, getHistory } from './weather.api';
-import { DEFAULT_STATION_ID } from '../../shared/lib/constants';
+import { getCurrentObservation, getForecast, getHistory, type CurrentQuery } from './weather.api';
+import type { Units } from './weather.utils';
+import {
+  useLocationsStore,
+  selectSelectedLocation,
+  type SavedLocation,
+} from '../locations/locations.store';
 
-type Units = 'e' | 'm';
+/** Data younger than this is not refetched unless forced. */
+export const FRESH_MS = 5 * 60 * 1000;
 
-interface WeatherState {
+export const WEATHER_STORAGE_KEY = 'weather.prefs';
+
+export interface LocationWeather {
   current: CurrentObservation | null;
   forecast: ForecastDay[];
   history: HistoryDay[];
-  units: Units;
-  stationId: string;
+  /** Units the stored data is expressed in (null until something has loaded). */
+  units: Units | null;
   loading: boolean;
+  /** Set when the current observation could not be loaded. Prior data is kept. */
   error: string | null;
-  lastUpdated: Date | null;
-
-  fetchAll: () => Promise<void>;
-  toggleUnits: () => void;
-  refresh: () => Promise<void>;
+  /** Epoch ms of the last successful current-observation load; null = never / stale. */
+  lastUpdated: number | null;
 }
 
-export const useWeatherStore = create<WeatherState>((set, get) => ({
+export const EMPTY_LOCATION_WEATHER: LocationWeather = {
   current: null,
   forecast: [],
   history: [],
-  units: 'e',
-  stationId: DEFAULT_STATION_ID,
-  loading: true,
+  units: null,
+  loading: false,
   error: null,
   lastUpdated: null,
+};
 
-  fetchAll: async () => {
-    const { units, stationId } = get();
-    set({ loading: true, error: null });
+export interface FetchLocationOptions {
+  /** Ignore freshness and any in-flight request (the newer request wins). */
+  force?: boolean;
+}
 
-    try {
-      // Fetch current and history in parallel
-      const [current, history] = await Promise.all([
-        getCurrentObservation(stationId, units),
-        getHistory(stationId, units),
-      ]);
+export interface WeatherState {
+  /** Global display units; persisted. */
+  units: Units;
+  /** True once the persisted `units` preference has been loaded (or loading failed). */
+  hasHydrated: boolean;
+  byLocation: Record<string, LocationWeather>;
 
-      // Use lat/lon from current obs to fetch forecast
-      const forecast = await getForecast(current.lat, current.lon, units);
+  fetchLocation: (location: SavedLocation, opts?: FetchLocationOptions) => Promise<void>;
+  /** Force-refetch the currently selected location. */
+  refreshSelected: () => Promise<void>;
+  /** Flip units, mark every location stale, and force-refetch the selected one. */
+  toggleUnits: () => void;
+}
 
-      set({
-        current,
-        forecast,
-        history,
-        loading: false,
-        lastUpdated: new Date(),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch weather data';
-      set({ loading: false, error: message });
-    }
-  },
+// Per-location request bookkeeping (not state: never rendered).
+// `latestRequest[id]` is the sequence number of the newest request for `id`;
+// a result is applied only if it is still the newest and units are unchanged.
+let requestCounter = 0;
+const latestRequest = new Map<string, number>();
+/** id → units of the in-flight request for that location. */
+const inFlight = new Map<string, Units>();
 
-  toggleUnits: () => {
-    const { units } = get();
-    set({ units: units === 'e' ? 'm' : 'e' });
-    // Re-fetch with new units
-    get().fetchAll();
-  },
+/** Test helper: reset module-level request bookkeeping. */
+export function __resetWeatherRequestsForTests(): void {
+  requestCounter = 0;
+  latestRequest.clear();
+  inFlight.clear();
+}
 
-  refresh: async () => {
-    await get().fetchAll();
-  },
-}));
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+export const useWeatherStore = create<WeatherState>()(
+  persist(
+    (set, get) => {
+      const patch = (id: string, partial: Partial<LocationWeather>) =>
+        set((s) => ({
+          byLocation: {
+            ...s.byLocation,
+            [id]: { ...(s.byLocation[id] ?? EMPTY_LOCATION_WEATHER), ...partial },
+          },
+        }));
+
+      return {
+        units: 'e',
+        hasHydrated: false,
+        byLocation: {},
+
+        fetchLocation: async (location, opts) => {
+          const id = location.id;
+          const force = opts?.force ?? false;
+          const units = get().units;
+          const prior = get().byLocation[id];
+
+          if (!force) {
+            // An in-flight request in other units will be discarded, so don't defer to it.
+            if (inFlight.get(id) === units) return;
+            if (
+              prior?.lastUpdated != null &&
+              prior.units === units &&
+              Date.now() - prior.lastUpdated < FRESH_MS
+            ) {
+              return;
+            }
+          }
+
+          const seq = ++requestCounter;
+          latestRequest.set(id, seq);
+          inFlight.set(id, units);
+          patch(id, { loading: true, error: null });
+
+          const isCurrentRequest = () => latestRequest.get(id) === seq;
+          const isApplicable = () => isCurrentRequest() && get().units === units;
+
+          const query: CurrentQuery | null = location.stationId
+            ? { stationId: location.stationId }
+            : location.lat !== null && location.lon !== null
+              ? { lat: location.lat, lon: location.lon }
+              : null;
+
+          let current: CurrentObservation | null = null;
+          let currentError: string | null = null;
+          try {
+            if (!query) throw new Error('Location has no station or coordinates');
+            current = await getCurrentObservation(query, units);
+          } catch (err) {
+            currentError = errorMessage(err, 'Failed to fetch current conditions');
+          }
+
+          // Fill in a pinned location's (e.g. home's) coordinates from its station.
+          if (current && location.stationId && (location.lat === null || location.lon === null)) {
+            useLocationsStore.getState().setCoordinates(id, current.lat, current.lon);
+          }
+
+          const lat = location.lat ?? current?.lat ?? null;
+          const lon = location.lon ?? current?.lon ?? null;
+          const [forecastRes, historyRes] = await Promise.allSettled([
+            // Forecast needs only coordinates, so it is attempted even when the
+            // current observation failed (e.g. no fresh station near a place).
+            lat !== null && lon !== null && isApplicable()
+              ? getForecast(lat, lon, units)
+              : Promise.reject(new Error('skipped')),
+            current && isApplicable()
+              ? getHistory(current.stationId, units)
+              : Promise.reject(new Error('skipped')),
+          ]);
+
+          if (!isCurrentRequest()) return; // a newer request owns this location now
+          inFlight.delete(id);
+          if (get().units !== units) {
+            // Units changed mid-flight: discard the result entirely.
+            patch(id, { loading: false });
+            return;
+          }
+
+          const before = get().byLocation[id] ?? EMPTY_LOCATION_WEATHER;
+          // Prior values may only be kept if they are in the same units.
+          const keep = before.units === units ? before : EMPTY_LOCATION_WEATHER;
+          const forecast = forecastRes.status === 'fulfilled' ? forecastRes.value : keep.forecast;
+          const gotAnything = current !== null || forecastRes.status === 'fulfilled';
+
+          if (current) {
+            patch(id, {
+              current,
+              forecast,
+              history: historyRes.status === 'fulfilled' ? historyRes.value : keep.history,
+              units,
+              loading: false,
+              error: null,
+              lastUpdated: Date.now(),
+            });
+          } else if (gotAnything) {
+            // Current failed but the forecast loaded: show it, keep the error,
+            // leave lastUpdated untouched so the next visit retries.
+            patch(id, {
+              current: keep.current,
+              forecast,
+              history: keep.history,
+              units,
+              loading: false,
+              error: currentError,
+            });
+          } else {
+            patch(id, { loading: false, error: currentError });
+          }
+        },
+
+        refreshSelected: async () => {
+          const location = selectSelectedLocation(useLocationsStore.getState());
+          if (location) await get().fetchLocation(location, { force: true });
+        },
+
+        toggleUnits: () => {
+          set((s) => {
+            const byLocation: Record<string, LocationWeather> = {};
+            for (const [id, w] of Object.entries(s.byLocation)) {
+              byLocation[id] = { ...w, lastUpdated: null };
+            }
+            return { units: s.units === 'e' ? 'm' : 'e', byLocation };
+          });
+          void get().refreshSelected();
+        },
+      };
+    },
+    {
+      name: WEATHER_STORAGE_KEY,
+      version: 1,
+      storage: createJSONStorage(getPersistStorage),
+      partialize: (s) => ({ units: s.units }),
+      merge: (persisted, current) => {
+        const u = (persisted as { units?: unknown } | undefined)?.units;
+        return { ...current, units: u === 'm' || u === 'e' ? u : current.units };
+      },
+      onRehydrateStorage: () => () => {
+        useWeatherStore.setState({ hasHydrated: true });
+      },
+    },
+  ),
+);
+
+// Drop cached data (and invalidate in-flight requests) for removed locations.
+useLocationsStore.subscribe((state, prev) => {
+  if (state.locations === prev.locations) return;
+  const ids = new Set(state.locations.map((l) => l.id));
+  const byLocation = useWeatherStore.getState().byLocation;
+  const removed = Object.keys(byLocation).filter((id) => !ids.has(id));
+  for (const id of inFlight.keys()) {
+    if (!ids.has(id)) removed.push(id);
+  }
+  if (removed.length === 0) return;
+  for (const id of removed) {
+    latestRequest.delete(id);
+    inFlight.delete(id);
+  }
+  const next = { ...byLocation };
+  for (const id of removed) delete next[id];
+  useWeatherStore.setState({ byLocation: next });
+});

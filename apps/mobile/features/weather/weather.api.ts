@@ -7,14 +7,25 @@ import {
   type HistoryDay,
 } from '@weather-cloud/shared';
 import { apiFetch } from '../../shared/lib/api-client';
+import type { Units } from './weather.utils';
 
-type Units = 'e' | 'm';
+/**
+ * How to resolve the current observation:
+ * - `{ stationId }` — a pinned personal weather station.
+ * - `{ lat, lon }` — the backend picks the nearest fresh, QC-passing station
+ *   (404 if none is nearby); the response carries `distanceMi`.
+ */
+export type CurrentQuery = { stationId: string } | { lat: number; lon: number };
 
 export async function getCurrentObservation(
-  stationId: string,
+  query: CurrentQuery,
   units: Units,
 ): Promise<CurrentObservation> {
-  const raw = await apiFetch('/api/weather/current', { stationId, units });
+  const params: Record<string, string> =
+    'stationId' in query
+      ? { stationId: query.stationId, units }
+      : { lat: query.lat.toString(), lon: query.lon.toString(), units };
+  const raw = await apiFetch('/api/weather/current', params);
   const parsed = CurrentObservationResponseSchema.parse(raw);
   return parsed.data;
 }

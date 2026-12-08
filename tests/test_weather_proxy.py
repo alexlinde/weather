@@ -71,3 +71,218 @@ def test_with_cache_dedups_and_expires():
 
     asyncio.run(run())
     cache.clear()
+
+
+# ── Location search + lat/lon current conditions ─────────────────────────────
+
+import time  # noqa: E402
+
+import pytest  # noqa: E402
+from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.weather import routes, service  # noqa: E402
+from backend.weather.schemas import CurrentObservation  # noqa: E402
+
+
+def _search_raw(n=12):
+    return {
+        "location": {
+            "displayName": ["Brooklyn"] * n,
+            "adminDistrict": ["New York"] * n,
+            "country": ["United States"] * n,
+            "latitude": [40.65 + i / 100 for i in range(n)],
+            "longitude": [-73.95] * n,
+            "ianaTimeZone": ["America/New_York"] * n,
+            "placeId": [f"p{i}" for i in range(n)],
+            "neighborhood": [None] * n,
+        }
+    }
+
+
+def test_reshape_locations_fields_and_cap():
+    out = service._reshape_locations(_search_raw(12))
+    assert len(out) == 10
+    r = out[0]
+    assert r.name == "Brooklyn"
+    assert r.context == "New York, United States"
+    assert r.lat == 40.65 and r.lon == -73.95
+    assert r.timezone == "America/New_York"
+    assert r.placeId == "p0"
+
+
+def test_reshape_locations_neighborhood_and_empty():
+    raw = _search_raw(1)
+    raw["location"]["neighborhood"] = ["Park Slope"]
+    r = service._reshape_locations(raw)[0]
+    assert r.name == "Park Slope"
+    assert r.context == "Brooklyn, New York, United States"
+    assert service._reshape_locations({}) == []
+    assert service._reshape_locations({"location": {}}) == []
+
+
+def test_search_locations_404_is_empty(monkeypatch):
+    async def fake(url, params):
+        raise service.WeatherAPIError("HTTP 404", 404)
+
+    monkeypatch.setattr(service, "_weather_fetch", fake)
+    assert asyncio.run(service.search_locations("zzqx", "k")) == []
+
+    async def boom(url, params):
+        raise service.WeatherAPIError("HTTP 500", 500)
+
+    monkeypatch.setattr(service, "_weather_fetch", boom)
+    with pytest.raises(service.WeatherAPIError):
+        asyncio.run(service.search_locations("zzqx", "k"))
+
+
+NOW = 1_800_000_000
+
+
+def _near(**over):
+    base = {
+        "stationId": ["A", "B", "C", "D"],
+        "qcStatus": [1, 0, 1, 1],
+        "updateTimeUtc": [NOW - 60, NOW - 60, NOW - 3600, NOW - 100],
+        "distanceMi": [0.5, 0.6, 0.7, 0.8],
+    }
+    base.update(over)
+    return base
+
+
+def test_select_candidates_filters_and_orders():
+    assert service.select_candidate_stations(_near(), NOW) == [("A", 0.5), ("D", 0.8)]
+
+
+def test_select_candidates_tolerates_bad_arrays():
+    assert service.select_candidate_stations({}, NOW) == []
+    assert service.select_candidate_stations({"stationId": ["A"]}, NOW) == []
+    short = _near(updateTimeUtc=[NOW], distanceMi=[0.5])
+    assert service.select_candidate_stations(short, NOW) == [("A", 0.5)]
+    nodist = _near(distanceMi=None)
+    assert service.select_candidate_stations(nodist, NOW) == [("A", None), ("D", None)]
+
+
+def _obs(sid, age_s=0):
+    return CurrentObservation(
+        stationId=sid,
+        observationTime="t",
+        observationEpoch=int(time.time()) - age_s,
+        lat=1.0,
+        lon=2.0,
+        units="e",
+    )
+
+
+def test_current_by_location_skips_stale_observation(monkeypatch):
+    cache.clear()
+    near = _near(qcStatus=[1, 1, 1, 1], updateTimeUtc=[0] * 4)  # near-list times ignored
+
+    async def fake_near(lat, lon, key):
+        return near
+
+    async def fake_pws(sid, units, key):
+        return _obs(sid, age_s=2 * 3600 if sid == "A" else 60)
+
+    monkeypatch.setattr(service, "fetch_near_stations", fake_near)
+    monkeypatch.setattr(service, "fetch_current_pws", fake_pws)
+    obs = asyncio.run(service.fetch_current_by_location(5.0, 6.0, "e", "k"))
+    assert obs.stationId == "B"
+    cache.clear()
+
+
+def test_current_by_location_falls_through(monkeypatch):
+    cache.clear()
+    near = _near(qcStatus=[1, 1, 1, 1], updateTimeUtc=[int(time.time())] * 4)
+
+    async def fake_near(lat, lon, key):
+        return near
+
+    async def fake_pws(sid, units, key):
+        if sid == "A":
+            raise service.WeatherAPIError("none", 404)
+        return _obs(sid)
+
+    monkeypatch.setattr(service, "fetch_near_stations", fake_near)
+    monkeypatch.setattr(service, "fetch_current_pws", fake_pws)
+    obs = asyncio.run(service.fetch_current_by_location(40.67, -73.98, "e", "k"))
+    assert obs.stationId == "B" and obs.distanceMi == 0.6
+    cache.clear()
+
+
+def test_current_by_location_404_when_none(monkeypatch):
+    cache.clear()
+
+    async def fake_near(lat, lon, key):
+        return _near(qcStatus=[0, 0, 0, 0])
+
+    monkeypatch.setattr(service, "fetch_near_stations", fake_near)
+    with pytest.raises(service.WeatherAPIError) as ei:
+        asyncio.run(service.fetch_current_by_location(1.0, 2.0, "e", "k"))
+    assert ei.value.status_code == 404
+    cache.clear()
+
+
+def test_current_by_location_max_three_attempts(monkeypatch):
+    cache.clear()
+    near = {
+        "stationId": list("ABCDE"),
+        "qcStatus": [1] * 5,
+        "updateTimeUtc": [int(time.time())] * 5,
+        "distanceMi": [1, 2, 3, 4, 5],
+    }
+    tried = []
+
+    async def fake_near(lat, lon, key):
+        return near
+
+    async def fake_pws(sid, units, key):
+        tried.append(sid)
+        raise service.WeatherAPIError("none", 404)
+
+    monkeypatch.setattr(service, "fetch_near_stations", fake_near)
+    monkeypatch.setattr(service, "fetch_current_pws", fake_pws)
+    with pytest.raises(service.WeatherAPIError):
+        asyncio.run(service.fetch_current_by_location(3.0, 4.0, "e", "k"))
+    assert tried == ["A", "B", "C"]
+    cache.clear()
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(routes.router)
+    return TestClient(app)
+
+
+def test_current_route_validation(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    c = _client()
+    assert c.get("/api/weather/current").status_code == 422
+    assert c.get("/api/weather/current?lat=40.6").status_code == 422
+    assert c.get("/api/weather/current?lon=-73").status_code == 422
+    assert c.get("/api/weather/current?stationId=X&lat=1&lon=2").status_code == 422
+    assert c.get("/api/weather/current?stationId=X&lat=1").status_code == 422
+    assert c.get("/api/weather/locations/search?query=a").status_code == 422
+
+
+def test_current_route_station_path_unchanged(monkeypatch):
+    cache.clear()
+    monkeypatch.setenv("WU_API_KEY", "test")
+
+    async def fake_pws(sid, units, key):
+        return _obs(sid)
+
+    monkeypatch.setattr(service, "fetch_current_pws", fake_pws)
+    r = _client().get("/api/weather/current?stationId=KX1")
+    assert r.status_code == 200
+    assert r.json()["data"]["stationId"] == "KX1"
+    assert r.json()["data"]["distanceMi"] is None
+    cache.clear()
+
+
+def test_select_candidates_age_filter_can_be_disabled():
+    assert service.select_candidate_stations(_near(), NOW, None) == [
+        ("A", 0.5),
+        ("C", 0.7),
+        ("D", 0.8),
+    ]

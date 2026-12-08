@@ -1,14 +1,15 @@
 import { View } from 'react-native';
-import type { CurrentObservation } from '@weather-cloud/shared';
+import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import { StatCard } from './StatCard';
 import { WindDial } from './WindDial';
 import { UVBar } from './UVBar';
 import { SunArc } from './SunArc';
 import { UNIT_LABELS, type Units } from '../weather.utils';
-import { useWeatherStore } from '../weather.store';
 
 interface MeasurementGridProps {
   current: CurrentObservation;
+  /** Forecast for the same location; day 0 supplies today's sunrise/sunset. */
+  forecast: ForecastDay[];
   units: Units;
   testID?: string;
 }
@@ -21,8 +22,7 @@ function round(n: number | null): number | null {
   return n !== null ? Math.round(n) : null;
 }
 
-export function MeasurementGrid({ current, units, testID }: MeasurementGridProps) {
-  const forecast = useWeatherStore((s) => s.forecast);
+export function MeasurementGrid({ current, forecast, units, testID }: MeasurementGridProps) {
   const labels = UNIT_LABELS[units];
 
   // Get today's sunrise/sunset from forecast day 0

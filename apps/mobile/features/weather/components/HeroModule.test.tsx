@@ -1,3 +1,4 @@
+import { describe, it, expect, jest } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { HeroModule } from './HeroModule';
 import type { CurrentObservation } from '@weather-cloud/shared';
@@ -39,6 +40,12 @@ describe('HeroModule', () => {
   it('displays neighborhood name', () => {
     render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.getByText('Denver Tech Center')).toBeTruthy();
+  });
+
+  it('prefers the saved location title over the neighborhood', () => {
+    render(<HeroModule current={mockCurrent} units="e" title="Brooklyn" />);
+    expect(screen.getByTestId('hero-title').props.children).toBe('Brooklyn');
+    expect(screen.queryByText('Denver Tech Center')).toBeNull();
   });
 
   it('displays feels-like when available', () => {
