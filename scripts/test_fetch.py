@@ -20,7 +20,7 @@ import numpy as np
 from botocore import UNSIGNED
 from botocore.config import Config
 
-from backend.mrms import BUCKET, list_latest_files, clip_to_bbox, mask_sentinel_values, NYC_BBOX
+from backend.mrms import BUCKET, list_latest_files, mask_sentinel_values
 from backend.grib2.decoder import decode_grib2
 
 FIXTURES_DIR = pathlib.Path(__file__).resolve().parent.parent / "tests" / "fixtures"
@@ -82,22 +82,6 @@ def main() -> None:
     print(f"  Mean dBZ (valid):   {valid.mean():.2f}")
     print(f"  Points > 5 dBZ:     {(valid > 5).sum():,}")
     print(f"  Points > 35 dBZ:    {(valid > 35).sum():,}")
-
-    print("\n--- NYC Clip ---")
-    clipped, cmeta = clip_to_bbox(grid, metadata, NYC_BBOX)
-    print(f"  Shape:  {clipped.shape}")
-    print(f"  North:  {cmeta['north']:.4f}°")
-    print(f"  South:  {cmeta['south']:.4f}°")
-    print(f"  West:   {cmeta['west']:.4f}°")
-    print(f"  East:   {cmeta['east']:.4f}°")
-
-    cvalid = clipped[~np.isnan(clipped)]
-    print(f"  Valid:  {len(cvalid):,}")
-    if len(cvalid) > 0:
-        print(f"  Min:    {cvalid.min():.2f} dBZ")
-        print(f"  Max:    {cvalid.max():.2f} dBZ")
-    else:
-        print("  (no valid data points in NYC clip — this is normal if there's no precipitation)")
 
     print("\nAll checks passed.")
 

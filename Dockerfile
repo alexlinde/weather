@@ -1,5 +1,5 @@
 ## Stage 1: build the Expo web export (react-native-web) into a static bundle
-FROM node:20-slim AS web
+FROM node:26-slim AS web
 RUN corepack enable
 WORKDIR /build
 
@@ -16,7 +16,7 @@ COPY apps/ apps/
 RUN pnpm --filter mobile exec expo export --platform web --output-dir /build/web-export
 
 ## Stage 2: Python runtime serving the API + the web export
-FROM python:3.11-slim
+FROM python:3.15-slim
 WORKDIR /app
 
 COPY backend/requirements.txt backend/requirements.txt
