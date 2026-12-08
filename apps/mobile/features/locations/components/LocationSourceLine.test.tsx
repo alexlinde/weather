@@ -17,15 +17,15 @@ const current = {
 } as unknown as CurrentObservation;
 
 describe('LocationSourceLine', () => {
-  it('renders nearest-station line', () => {
+  it('renders nearest-station line', async () => {
     const loc = { ...makeHomeLocation(), id: 'a', stationId: null, isHome: false };
-    render(<LocationSourceLine location={loc} current={current} now={NOW} testID="sl" />);
+    await render(<LocationSourceLine location={loc} current={current} now={NOW} testID="sl" />);
     expect(screen.getByTestId('sl').props.children).toBe(
       'Station: Park Slope · 0.3 mi · updated 3 min ago',
     );
   });
-  it('renders pinned-station line', () => {
-    render(<LocationSourceLine location={makeHomeLocation()} current={current} now={NOW} testID="sl" />);
+  it('renders pinned-station line', async () => {
+    await render(<LocationSourceLine location={makeHomeLocation()} current={current} now={NOW} testID="sl" />);
     expect(screen.getByTestId('sl').props.children).toBe(
       'Your station · KCATRUCK306 · updated 3 min ago',
     );

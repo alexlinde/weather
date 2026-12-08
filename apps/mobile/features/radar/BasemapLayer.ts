@@ -49,6 +49,8 @@ function buildGroundQuad(z: number, x: number, y: number): THREE.BufferGeometry 
 export class BasemapLayer {
   private _scene: THREE.Scene;
   private _template: string;
+  // Bumped on every clear; in-flight loads from an older generation are discarded.
+  private _generation = 0;
   private _maxTextures: number;
   private _requestRepaint: () => void;
 
@@ -72,6 +74,7 @@ export class BasemapLayer {
     if (template === this._template) return;
     this._template = template;
     this._clearAll();
+    this._requestRepaint();
   }
 
   private _computeTiles(cam: RadarCamera): TileCoord[] {
@@ -170,7 +173,13 @@ export class BasemapLayer {
     const k = this._texKey(z, x, y);
     if (this._textures.has(k) || this._loading.has(k)) return;
     this._loading.add(k);
+    const gen = this._generation;
     const tex = await loadRasterTexture(tileUrl(this._template, z, x, y));
+    if (gen !== this._generation) {
+      // Template changed (or layer disposed) while loading: drop the stale tile.
+      tex?.dispose();
+      return;
+    }
     this._loading.delete(k);
     if (!tex) return;
     this._textures.set(k, { tex, lu: Date.now() });
@@ -199,6 +208,8 @@ export class BasemapLayer {
     this._meshes.clear();
     for (const [, e] of this._textures) e.tex.dispose();
     this._textures.clear();
+    this._loading.clear();
+    this._generation++;
     this._key = '';
     this._visible = [];
   }

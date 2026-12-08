@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -368,8 +369,35 @@ async def ready():
 # In dev (no export built yet) we skip the mount so the API still runs.
 
 _WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+class ExpoStaticFiles(StaticFiles):
+    """StaticFiles that also resolves extensionless routes to Expo's ``<route>.html``.
+
+    The static export writes one HTML file per route (``locations.html``), but
+    ``html=True`` only maps directories to ``index.html``, so a reload or deep
+    link to ``/locations`` would 404.
+    """
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        try:
+            response = await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            response = None
+        if response is not None and response.status_code != 404:
+            return response
+        name = path.rstrip("/").rsplit("/", 1)[-1]
+        if name and "." not in name:
+            return await super().get_response(f"{path.rstrip('/')}.html", scope)
+        if response is not None:
+            return response
+        raise StarletteHTTPException(status_code=404)
+
+
 if _WEB_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=_WEB_DIR, html=True), name="web")
+    app.mount("/", ExpoStaticFiles(directory=_WEB_DIR, html=True), name="web")
 else:
     @app.get("/")
     async def _no_web():

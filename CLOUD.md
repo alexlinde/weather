@@ -17,7 +17,7 @@ The weather radar app runs on a single GCE (Google Compute Engine) VM with Docke
 │                     │                                   │
 │  ┌──────────────────▼──────────────────────────┐        │
 │  │  App (weather-radar-app)                    │        │
-│  │  Python 3.11 + FastAPI + uvicorn :8080      │        │
+│  │  Python 3.15 + FastAPI + uvicorn :8080      │        │
 │  │  Serves API + frontend dist                 │        │
 │  │  Volume: ./data:/data (persistent cache)    │        │
 │  └─────────────────────────────────────────────┘        │
@@ -83,8 +83,8 @@ gcloud iam service-accounts keys create .gcp-key.json \
 
 ### Dockerfile (multi-stage)
 
-1. **Stage 1 (frontend):** `node:20-slim` — runs `npm ci` + `npm run build` to produce the minified frontend bundle in `dist/`
-2. **Stage 2 (runtime):** `python:3.11-slim` — installs backend pip dependencies, copies backend code + frontend dist, runs uvicorn on port 8080
+1. **Stage 1 (frontend):** `node:26-slim` — runs `npm ci` + `npm run build` to produce the minified frontend bundle in `dist/`
+2. **Stage 2 (runtime):** `python:3.15-slim` — installs backend pip dependencies, copies backend code + frontend dist, runs uvicorn on port 8080
 
 ### docker-compose.prod.yml
 
