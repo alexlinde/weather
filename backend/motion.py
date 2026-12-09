@@ -151,13 +151,13 @@ def advect_tilt(
     confidence: np.ndarray,
     time_scale: float,
 ) -> sp.csr_matrix:
-    """Warp a sparse tilt grid forward in time using semi-Lagrangian advection.
+    """Warp a sparse level grid forward in time using semi-Lagrangian advection.
 
     *time_scale* is the fraction of the motion field displacement to apply:
     if the motion covers one frame interval (~2 min) and you need to warp by
     4 min, pass ``time_scale=2.0``.
 
-    To stay within memory on the 4 GB production VM, the warp operates at
+    To stay within memory on the 8 GB production VM (e2-standard-2), the warp operates at
     4x-downsampled resolution (875x1750) then upsamples back.
     """
     full_h, full_w = grid.shape

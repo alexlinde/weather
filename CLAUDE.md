@@ -78,6 +78,8 @@ components read the selected one through `useSelectedLocationWeather`.
 - GL host: `expo-gl` `GLView` on native, a WebGL2 `<canvas>` on web (platform-split `GLHost`).
 - Radar tiles and motion fields are fetched as raw bytes (`.bin`) on both web and native and
   uploaded straight into `DataTexture`s — no PNG decode anywhere (`features/radar/decode.ts`).
+  Composite mode uses `composite-raw` tiles plus the `overview-raw` fallback; 3D/volume use
+  `atlas-raw` (8 display levels). The 33 MRMS levels are altitudes in km MSL, not tilt angles.
   Data format, levels, endpoints: see `docs/MRMS.md`, not here.
 - Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
   dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is

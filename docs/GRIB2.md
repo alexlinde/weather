@@ -12,7 +12,7 @@ Code: `backend/grib2/` (`decoder.py` entry `decode_grib2(raw_bytes)`, `sections.
 | 1 | Identification | Reference time (year, month, day, hour, minute, second) |
 | 2 | Local Use | Skipped (as are any unknown sections) |
 | 3 | Grid Definition | Grid template, Ni (cols), Nj (rows), lat/lon of first and last grid point, resolution |
-| 4 | Product Definition | Parameter category, parameter number, first fixed surface type and scaled value (returned as `level_type` / `level_value`; how MRMS levels are interpreted is described in `MRMS.md`) |
+| 4 | Product Definition | Parameter category, parameter number, first fixed surface type and scaled value (returned as `level_type` / `level_value`; for MRMS this is level type 102, height in metres MSL, e.g. 500 for the 00.50 km level; see `MRMS.md`) |
 | 5 | Data Representation | Packing template number, reference value, binary scale, decimal scale, bits per value |
 | 6 | Bitmap | Indicator 255 (none) or 0 (bitmap follows); other indicators raise `NotImplementedError` |
 | 7 | Data | Packed data values |

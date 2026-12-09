@@ -112,7 +112,7 @@ This:
 
 Docker layers cache the pip and pnpm installs (manifests are copied first), so a code-only change re-runs just the `COPY packages/ apps/` + `expo export` and `COPY backend/` steps; the web export is the slow part.
 
-After restart the app seeds its MRMS frame cache from S3 (1-2 minutes for 60 frames). The frontend retries automatically during this time.
+After restart the app seeds its MRMS frame cache from S3 (about 3 minutes for a fresh 60-frame seed, much less on a restart with a warm disk cache; the first deploy of the 33-level pipeline rebuilds every frame, ~660 MB download). The frontend retries automatically during this time.
 
 ### Other commands
 
@@ -154,7 +154,7 @@ git add -A && git commit -m "description" && git push
 └── Dockerfile                   ← Multi-stage build
 ```
 
-The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (raw GRIB2 + decoded grids; a few hundred MB, see Disk space). On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
+The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (`raw/{level}/` GRIB2 for all 33 levels, kept 1 hour, plus `tilt_grids/` decoded frames; a few hundred MB, see Disk space). On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
 
 ## TLS / HTTPS
 
@@ -178,7 +178,7 @@ An A record points `wx.somefamilies.com` to the VM's static IP (`34.150.245.96`)
 
 ## Memory & Swap
 
-The app's startup seed is the memory high-water mark. Seeding 60 frames builds the sparse in-memory tilt cache (`TILT_CACHE_SIZE`, default 30 frames, ~1.2 GB at the time of writing) while also pre-rendering atlas tiles, computing motion fields, and running virtual-volume advection — each of which allocates transient dense 3500×7000 arrays (~98 MB each) across 8 worker threads.
+The app's startup seed is the memory high-water mark. Seeding 60 frames builds the sparse in-memory frame cache (`TILT_CACHE_SIZE`, default 30 frames, ~19 MB per frame: 8 display levels plus the composite) while also decoding 33 levels per frame, pre-rendering z4 composite tiles, computing motion fields, and running virtual-volume advection. Each GRIB2 decode allocates a transient dense 3500×7000 array (~450 MB RSS peak per decode), so decodes are capped at 3 concurrent (`DECODE_CONCURRENCY`); downloads run 8-wide.
 
 On the original `e2-medium` (4 GB, no swap) this peaked at ~3.4 GB RSS and the kernel OOM-killer repeatedly killed `uvicorn` (exit 137) mid-seed, leaving Caddy up but the backend dead in a restart loop. Two changes fixed this:
 
@@ -197,7 +197,13 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
 Diagnosing an OOM kill: `sudo dmesg -T | grep -i "killed process"` shows the kernel OOM events; `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` confirms the container was OOM-killed.
 
-> Memory figures here predate the radar pipeline rework (see `MRMS.md` for current levels/caching); re-measure before relying on them.
+Current figures for the 33-level pipeline (see `MRMS.md`), measured locally on 2026-12-08, not on the VM:
+
+- Server RSS ~566 MB steady state; peak build RSS ~1.5 GB with 3 concurrent decodes (was ~2.6 GB with 8).
+- ~19 MB RAM per cached frame (30 frames max).
+- Disk: ~2.8 MB per frame of grids, plus raw GRIB2 (33 level dirs under `data/raw/`, ~11 MB per frame) kept 1 hour: ~330 MB steady, ~650 MB in the first hour after a full 60-frame seed.
+
+The OOM history above (3.4 GB peak) was on the older 8-decode pipeline; re-check on the VM after the first deploy.
 >
 > **Notes:**
 > - `deploy.sh` defaults `MACHINE_TYPE="e2-standard-2"`, but that value is only consumed by `cmd_setup` when first creating the VM. For an existing VM the machine type is changed in place via `gcloud compute instances set-machine-type` (stop → set-machine-type → start) and is not managed by `deploy.sh`.
@@ -210,7 +216,7 @@ The `e2-standard-2` VM in `us-east4-c` costs approximately $50/month when runnin
 ## Troubleshooting
 
 **App not responding after deploy:**
-The app takes 1-2 minutes to seed its MRMS cache from S3 on startup. Check logs with `./deploy.sh logs`.
+On startup the app seeds its MRMS cache from S3: about 3 minutes for a fresh 60 frames, much less on a restart. Check logs with `./deploy.sh logs`.
 
 **Site loads slowly/then stops, or `status` shows only the caddy container:**
 The app container was likely OOM-killed and is down (Caddy stays up, so the site returns 502 with no backend). Confirm with `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` and `sudo dmesg -T | grep -i "killed process"`. See the **Memory & Swap** section. With the `e2-standard-2` + swapfile this should no longer happen; if it recurs, the seed's transient allocation has grown and the VM may need more RAM or reduced seed concurrency.
@@ -222,7 +228,7 @@ With the service account key, commands are automatically prefixed with `sudo`; w
 Caddy manages certificates automatically. If something goes wrong, check Caddy logs: `./deploy.sh ssh` then `sudo docker logs weather-caddy-1`.
 
 **Disk space:**
-The MRMS cache is bounded by the pipeline's 3-hour eviction policy and 60-frame cap. Total disk use is typically under 1 GB. Check with `./deploy.sh ssh` then `du -sh /opt/weather/data/`.
+The MRMS cache is bounded by the pipeline's rolling eviction (frame grids 3 hours, raw GRIB2 1 hour) and 60-frame cap. Expect ~170 MB of grids plus ~330 MB of raw GRIB2 in steady state (~650 MB in the first hour after a full seed), so typically under 1 GB. Check with `./deploy.sh ssh` then `du -sh /opt/weather/data/`.
 
 **Regenerating the service account key:**
 See the "Service Account" section above. After generating a new `.gcp-key.json`, no other changes are needed.

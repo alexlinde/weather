@@ -2,9 +2,10 @@
 
 **Status: wishlist, none of this is implemented.** Written when the radar was a MapLibre/DOM
 frontend; the file/function names below have been updated to the current stack (custom
-three.js GL radar in `apps/mobile/features/radar/`, no MapLibre). The pipeline's level
-structure and endpoints are changing, so check `MRMS.md` before designing against any
-"8 tilts" / atlas assumption here.
+three.js GL radar in `apps/mobile/features/radar/`, no MapLibre). The pipeline now
+fetches all 33 altitude levels (km MSL, not tilt angles), serves the composite as its own tile
+(`composite-raw`) and 8 display levels via `atlas-raw` for 3D/volume; there is no PNG tile
+pipeline. See `MRMS.md` before designing against any level/atlas assumption here.
 
 ## What we already cover
 
@@ -16,7 +17,7 @@ The app already handles several GR2Analyst concepts: multi-level reflectivity, c
 
 GR2Analyst's readout bar is always visible at the bottom of the screen, showing the exact dBZ, lat/lon, and altitude under the mouse. This is the single most useful feature for interpretation — without it, the user is guessing from color alone.
 
-**Implementation:** Pure frontend. On `mousemove`, project the cursor to lat/lon (the radar camera's screen-to-lat/lon unproject in `RadarCamera.ts` / `mercator.ts`), then sample the loaded radar tile bytes at that point and reverse the encoding (`dBZ = pixel / 2.0 - 30.0`, see `features/radar/colors.ts`; `decode.ts` fetches tiles as raw bytes, so retaining them CPU-side avoids GPU readback). Show a persistent readout bar at the bottom with: lat, lon, dBZ value, and current level (or "composite max").
+**Implementation:** Pure frontend. On `mousemove`, project the cursor to lat/lon (the radar camera's screen-to-lat/lon unproject in `RadarCamera.ts` / `mercator.ts`), then sample the loaded radar tile bytes at that point and reverse the encoding (`dBZ = pixel / 2.0 - 30.0`, see `features/radar/colors.ts`; `decode.ts` fetches tiles as raw bytes, so retaining them CPU-side avoids GPU readback). Show a persistent readout bar at the bottom with: lat, lon, dBZ value, and current level (or "composite").
 
 - Add a `readValueAt(lat, lon)` method to `RadarController`/`RadarScene` that reads from the current frame's tile bytes
 - Add a readout bar to `features/radar/components/` next to `RadarControls`
@@ -29,7 +30,7 @@ GR2Analyst displays VIL (Vertically Integrated Liquid) and Echo Tops alongside r
 - **VIL** = vertical integral of Z (converted from dBZ) through the column height. High VIL (>40 kg/m^2) indicates severe hail potential.
 - **Echo Top** = maximum altitude where reflectivity exceeds 18 dBZ. Deep echoes (>40k ft) indicate strong updrafts.
 
-**Implementation:** Every radar tile already carries all vertical levels. Two approaches:
+**Implementation:** The 3D/volume atlas tiles carry 8 display levels (altitudes, not tilts); the 33-level data lives in the backend only as the precomputed composite, so products needing all 33 levels need backend work. Two approaches:
 
 - **GPU-side (preferred):** Add new shader modes that operate on the same tile textures. Instead of `fmax`, the VIL shader converts each level's dBZ to Z (linear), integrates over the level height intervals, and maps the result to a VIL color scale. Echo Tops walks levels top-down and returns the height of the first level exceeding 18 dBZ.
 - **Backend-side:** Add new tile endpoints (`/api/radar/vil/...`, `/api/radar/echotop/...`) that compute VIL/ET from the sparse grids and serve them as tiles. Simpler but slower and doesn't benefit from the existing tile pipeline.

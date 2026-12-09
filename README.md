@@ -15,7 +15,7 @@ weather/
 │           └── radar/     # GL radar map (three.js + expo-gl / WebGL2)
 ├── backend/             # Python FastAPI: MRMS radar pipeline + Weather Company proxy
 │   ├── main.py          # app, radar endpoints, startup seeding, static web export
-│   ├── pipeline.py …    # radar S3 → GRIB2 → sparse grids → tiles/motion (see docs/MRMS.md)
+│   ├── pipeline.py …    # radar S3 (33 levels) → GRIB2 → composite + 8 display-level sparse grids → raw tiles/motion (see docs/MRMS.md)
 │   ├── grib2/           # custom pure-Python GRIB2 decoder
 │   └── weather/         # Weather Company (Weather Underground) proxy
 ├── packages/
@@ -29,7 +29,7 @@ weather/
 
 The backend is a single FastAPI service:
 
-- `/api/radar/*` — MRMS radar tiles, motion fields, timestamps (details in [`docs/MRMS.md`](docs/MRMS.md)).
+- `/api/radar/*` — MRMS radar as raw single-channel `.bin` tiles (no PNG): `composite-raw` (33-level composite), `overview-raw` (low-res CONUS composite), `atlas-raw` (8 display levels, 3D/volume only), `motion-raw`, plus `timestamps` (details in [`docs/MRMS.md`](docs/MRMS.md)).
 - `/api/weather/{current,forecast,history,locations/search}` — proxy to the Weather Company API.
   `current` takes a PWS `stationId` or `lat`+`lon` (nearest reporting PWS, with `distanceMi`).
 - `/api/config` — basemap keys and default station for the radar/app.
