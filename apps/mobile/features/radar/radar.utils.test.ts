@@ -14,7 +14,77 @@ import {
   tileUvToLonLat,
   tileCacheTarget,
   tileKindForMode,
+  lonLatToTileFraction,
+  tilePixel,
+  overviewPixel,
+  decodeReflectivity,
+  formatReflectivity,
+  haversineKm,
+  haversineMi,
+  initialBearingDeg,
+  compassLabel,
 } from './radar.utils';
+
+describe('readout sampling math', () => {
+  it('lonLatToTileFraction round-trips with tileUvToLonLat', () => {
+    const t = lonLatToTileFraction(-98.3, 39.2, 6)!;
+    const back = tileUvToLonLat(t.z, t.x, t.y, t.fx, 1 - t.fy);
+    expect(back.lon).toBeCloseTo(-98.3, 6);
+    expect(back.lat).toBeCloseTo(39.2, 6);
+  });
+
+  it('puts the world corners in tile 0/0', () => {
+    const t = lonLatToTileFraction(-180, 85, 3)!;
+    expect([t.x, t.y]).toEqual([0, 0]);
+    expect(lonLatToTileFraction(0, 90, 3)).toBeNull();
+  });
+
+  it('maps fractions to inclusive pixels', () => {
+    expect(tilePixel(0, 0)).toEqual({ px: 0, py: 0 });
+    expect(tilePixel(1, 1)).toEqual({ px: 255, py: 255 });
+    expect(tilePixel(0.5, 0.25)).toEqual({ px: 128, py: 64 });
+  });
+
+  it('looks up overview pixels and rejects outside bounds', () => {
+    const b = { west: -130, south: 20, east: -60, north: 55 };
+    expect(overviewPixel(-130, 55, b, 100, 50)).toEqual({ px: 0, py: 0 });
+    expect(overviewPixel(-60, 20, b, 100, 50)).toEqual({ px: 99, py: 49 });
+    expect(overviewPixel(-95, 37.5, b, 100, 50)).toEqual({ px: 50, py: 25 });
+    expect(overviewPixel(-140, 40, b, 100, 50)).toBeNull();
+  });
+
+  it('decodes reflectivity bytes', () => {
+    expect(decodeReflectivity(0)).toBeNull();
+    expect(decodeReflectivity(145)).toBe(42.5);
+    expect(formatReflectivity(145)).toBe('42.5 dBZ');
+    expect(formatReflectivity(0)).toBe('No echo');
+    expect(formatReflectivity(null)).toBe('—');
+  });
+});
+
+describe('geo helpers', () => {
+  it('haversine: 1 degree of latitude is ~111.2 km', () => {
+    expect(haversineKm(40, -100, 41, -100)).toBeCloseTo(111.2, 0);
+    expect(haversineMi(40, -100, 41, -100)).toBeCloseTo(69.1, 0);
+    expect(haversineKm(10, 10, 10, 10)).toBe(0);
+  });
+
+  it('bearing: cardinal directions', () => {
+    expect(initialBearingDeg(0, 0, 1, 0)).toBeCloseTo(0, 6);
+    expect(initialBearingDeg(0, 0, 0, 1)).toBeCloseTo(90, 6);
+    expect(initialBearingDeg(0, 0, -1, 0)).toBeCloseTo(180, 6);
+    expect(initialBearingDeg(0, 0, 0, -1)).toBeCloseTo(270, 6);
+  });
+
+  it('compass label has 16 points and wraps', () => {
+    expect(compassLabel(0)).toBe('N');
+    expect(compassLabel(359)).toBe('N');
+    expect(compassLabel(90)).toBe('E');
+    expect(compassLabel(202.5)).toBe('SSW');
+    expect(compassLabel(315)).toBe('NW');
+    expect(compassLabel(-90)).toBe('W');
+  });
+});
 
 describe('level heights', () => {
   it('are the MRMS level names in km', () => {

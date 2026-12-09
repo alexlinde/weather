@@ -156,3 +156,112 @@ export function tileSetMercatorRect(
   }
   return [minX / n, minY / n, (maxX + 1) / n, (maxY + 1) / n];
 }
+
+// ── Readout sampling math ────────────────────────────────────────────────────
+
+/** Pixels per side of a composite-raw tile (matches the backend). */
+export const COMPOSITE_TILE_PX = 256;
+
+/** Tile containing a lon/lat at zoom z, plus the position inside it (fy from the north edge). */
+export interface TileFraction {
+  z: number;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+}
+
+/** lon/lat to slippy tile + fractional position in Mercator, or null outside the world. */
+export function lonLatToTileFraction(lon: number, lat: number, z: number): TileFraction | null {
+  if (!isFinite(lon) || !isFinite(lat) || Math.abs(lat) > 85.051129) return null;
+  const n = 2 ** z;
+  const mx = ((lon + 180) / 360) * n;
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const my = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * n;
+  if (mx < 0 || mx >= n || my < 0 || my >= n) return null;
+  const x = Math.floor(mx);
+  const y = Math.floor(my);
+  return { z, x, y, fx: mx - x, fy: my - y };
+}
+
+/**
+ * Pixel of a tile for a fractional position. The backend samples pixel i at
+ * t = i / (size - 1) (inclusive of both edges), so this is round(f * (size - 1)).
+ */
+export function tilePixel(
+  fx: number,
+  fy: number,
+  size: number = COMPOSITE_TILE_PX,
+): { px: number; py: number } {
+  const clamp = (v: number) => Math.max(0, Math.min(size - 1, Math.round(v * (size - 1))));
+  return { px: clamp(fx), py: clamp(fy) };
+}
+
+/** Pixel of the (north-first, lat/lon) overview raster, or null outside its bounds. */
+export function overviewPixel(
+  lon: number,
+  lat: number,
+  b: OverviewBounds,
+  width: number,
+  height: number,
+): { px: number; py: number } | null {
+  const uv = lonLatToOverviewUV(lon, lat, b);
+  if (!uv) return null;
+  return {
+    px: Math.min(width - 1, Math.floor(uv.u * width)),
+    py: Math.min(height - 1, Math.floor(uv.v * height)),
+  };
+}
+
+/** Composite byte to dBZ (byte 0 = no echo, returns null). Swap this for other product codecs. */
+export function decodeReflectivity(byte: number): number | null {
+  return byte <= 0 ? null : byte / 2 - 30;
+}
+
+/** "42.5 dBZ", "No echo", or an em dash when nothing is sampled. */
+export function formatReflectivity(byte: number | null): string {
+  if (byte == null) return '—';
+  const dbz = decodeReflectivity(byte);
+  return dbz == null ? 'No echo' : `${dbz.toFixed(1)} dBZ`;
+}
+
+// ── Geo helpers ──────────────────────────────────────────────────────────────
+
+const EARTH_RADIUS_KM = 6371.0088;
+const KM_PER_MI = 1.609344;
+const toRad = (d: number) => (d * Math.PI) / 180;
+
+/** Great-circle distance in kilometres. */
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Great-circle distance in statute miles. */
+export function haversineMi(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  return haversineKm(lat1, lon1, lat2, lon2) / KM_PER_MI;
+}
+
+/** Initial bearing from point 1 to point 2, degrees clockwise from north in [0, 360). */
+export function initialBearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const p1 = toRad(lat1);
+  const p2 = toRad(lat2);
+  const dl = toRad(lon2 - lon1);
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+const COMPASS_16 = [
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+] as const;
+
+/** 16-point compass label for a bearing in degrees. */
+export function compassLabel(deg: number): string {
+  const i = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  return COMPASS_16[i];
+}

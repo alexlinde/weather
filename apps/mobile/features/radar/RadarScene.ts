@@ -40,9 +40,12 @@ import {
   frameKey,
   LEVEL_HEIGHTS_M,
   levelHeightFractions,
+  lonLatToTileFraction,
   MAX_ATLAS_TEXTURES,
   MAX_COMPOSITE_TEXTURES,
   overviewFactor,
+  overviewPixel,
+  tilePixel,
   tileCacheTarget,
   tileSetMercatorRect,
   tileKindForMode,
@@ -63,6 +66,8 @@ interface SceneOptions {
   isMobile: boolean;
   basemapTemplate: string;
   requestRepaint: () => void;
+  /** Called when tile/overview data finishes loading (readout re-sample). */
+  onDataLoaded?: () => void;
 }
 
 function now(): number {
@@ -133,6 +138,19 @@ class TileTextureCache {
       return e.t;
     }
     return null;
+  }
+
+  /**
+   * Raw byte under a fractional tile position, or null if the tile isn't
+   * loaded. Does not touch LRU order.
+   */
+  sampleAt(frame: FrameRef, z: number, x: number, y: number, fx: number, fy: number): number | null {
+    const e = this._textures.get(this._key(frame, z, x, y));
+    const img = e?.t.image as { data?: ArrayLike<number>; width?: number } | undefined;
+    if (!img?.data || !img.width) return null;
+    const { px, py } = tilePixel(fx, fy, img.width);
+    const v = img.data[py * img.width + px];
+    return v === undefined ? null : v;
   }
 
   async load(frame: FrameRef, z: number, x: number, y: number): Promise<THREE.DataTexture | null> {
@@ -312,6 +330,23 @@ class OverviewTextureCache {
     return e ?? null;
   }
 
+  /** Raw overview byte at a lon/lat, or null if not loaded / outside the raster. */
+  sampleAt(frame: FrameRef, lon: number, lat: number): number | null {
+    const e = this._textures.get(frameKey(frame));
+    const img = e?.t.image as { data?: ArrayLike<number>; width?: number; height?: number } | undefined;
+    if (!e || !img?.data || !img.width || !img.height) return null;
+    const p = overviewPixel(
+      lon,
+      lat,
+      { west: e.bounds.x, south: e.bounds.y, east: e.bounds.z, north: e.bounds.w },
+      img.width,
+      img.height,
+    );
+    if (!p) return null;
+    const v = img.data[p.py * img.width + p.px];
+    return v === undefined ? null : v;
+  }
+
   async load(frame: FrameRef): Promise<OverviewEntry | null> {
     const k = frameKey(frame);
     const existing = this._textures.get(k);
@@ -455,6 +490,7 @@ export class RadarScene {
     this._apiBase = opts.apiBase;
     this._isMobile = opts.isMobile;
     this._requestRepaint = opts.requestRepaint;
+    this._onDataLoaded = opts.onDataLoaded;
 
     this._maxMotionTextures = this._isMobile ? 20 : 40;
     this._volumeAtlasHeight = this._isMobile ? 1024 : 2048;
@@ -463,6 +499,7 @@ export class RadarScene {
       this._tileLoadGen++;
       this._checkPendingReady();
       this._requestRepaint();
+      this._onDataLoaded?.();
     };
     this._compositeCache = new TileTextureCache({
       kind: 'composite',
@@ -483,6 +520,7 @@ export class RadarScene {
         // A pending zoom/pan can be applied now that the overview covers it.
         if (this._pendingTiles && this._hasOverview()) this._applyPendingTiles();
         this._requestRepaint();
+        this._onDataLoaded?.();
       },
       maxTextures: 32,
     });
@@ -496,6 +534,29 @@ export class RadarScene {
   }
 
   private _basemapTemplate: string;
+  private _onDataLoaded?: () => void;
+
+  /**
+   * Raw composite byte at a lon/lat for the frame being shown (frame A). Uses
+   * the loaded composite tile at the current visible-tile zoom, else the
+   * overview (composite mode only). Null when nothing is loaded or the point is
+   * outside data coverage. Decode with `decodeReflectivity`.
+   */
+  sampleAt(lng: number, lat: number): { byte: number; source: 'tile' | 'overview' } | null {
+    const frame = this._timestamps[this._frameA];
+    if (!frame?.timestamp) return null;
+    const z = this._visibleTiles[0]?.z;
+    if (z != null) {
+      const t = lonLatToTileFraction(lng, lat, z);
+      if (t) {
+        const byte = this._compositeCache.sampleAt(frame, t.z, t.x, t.y, t.fx, t.fy);
+        if (byte != null) return { byte, source: 'tile' };
+      }
+    }
+    if (this._mode !== 'composite') return null;
+    const byte = this._overviewCache.sampleAt(frame, lng, lat);
+    return byte != null ? { byte, source: 'overview' } : null;
+  }
 
   // ── Public API ─────────────────────────────────────────────────────────
 
