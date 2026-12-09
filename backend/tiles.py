@@ -269,3 +269,58 @@ def render_composite_raw(
 
 raw_tile_cache = TileCache(max_size=_TILE_CACHE_MAX)
 composite_tile_cache = TileCache(max_size=_COMPOSITE_TILE_CACHE_MAX)
+
+
+# ── Overview (low-resolution full-CONUS composite) ────────────────────────────
+#
+# One small lat/lon raster per frame, shown by the client wherever a detailed
+# composite tile isn't loaded yet. Max pooling (not mean) so storm cores keep
+# their peak dBZ at low zoom. Two resolutions:
+#   factor 8 → 0.08° (~6–9 km), 438×875 = 383 KB R8 (mobile: 30 frames ≈ 11.5 MB)
+#   factor 4 → 0.04° (~3–4.5 km), 875×1750 = 1.5 MB R8 (desktop, matches z5)
+
+OVERVIEW_FACTORS = (4, 8)
+
+
+def overview_from_composite(composite: sp.csr_matrix, factor: int) -> np.ndarray:
+    """Max-pool the sparse composite into a ``ceil(Nj/f) × ceil(Ni/f)`` uint8 grid.
+
+    Encoding matches the tiles: ``round((dBZ + 30) * 2)`` clipped to 0..255,
+    0 = no data. The encoding is monotonic, so the max of encoded values is the
+    encoding of the max dBZ. Works directly on the CSR non-zeros (no dense grid).
+    """
+    nj, ni = composite.shape
+    out = np.zeros((-(-nj // factor), -(-ni // factor)), dtype=np.uint8)
+    csr = composite.tocsr()
+    if csr.nnz == 0:
+        return out
+    rows = np.repeat(np.arange(nj, dtype=np.int64), np.diff(csr.indptr))
+    cols = csr.indices.astype(np.int64)
+    data = csr.data
+    keep = data != 0
+    enc = np.clip(np.round((data[keep] + 30.0) * 2.0), 0, 255).astype(np.uint8)
+    np.maximum.at(out, (rows[keep] // factor, cols[keep] // factor), enc)
+    return out
+
+
+def overview_bounds(metadata: dict, factor: int, shape: tuple[int, int]) -> dict[str, float]:
+    """Outer edges (degrees) of an overview raster.
+
+    ``metadata`` north/west are the centres of the first grid row/column, so
+    the grid's outer edge is half a cell further out. Each overview pixel spans
+    ``factor`` grid cells, so the (padded) last row/column may extend slightly
+    past the grid.
+    """
+    di, dj = float(metadata["Di"]), float(metadata["Dj"])
+    north = float(metadata["north"]) + dj / 2
+    west = float(metadata["west"]) - di / 2
+    h, w = shape
+    return {
+        "north": north,
+        "south": north - h * factor * dj,
+        "west": west,
+        "east": west + w * factor * di,
+    }
+
+
+overview_cache = TileCache(max_size=int(os.environ.get("OVERVIEW_CACHE_SIZE", "80")))

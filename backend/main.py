@@ -4,6 +4,7 @@ FastAPI backend for the Weather Radar viewer.
 Endpoints:
     GET /api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin — 33-level composite (256×256 uint8)
     GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8)
+    GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8   — low-res CONUS composite (max-pooled)
     GET /api/radar/motion-raw/{timestamp}.bin                — motion field (raw RGB)
     GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
     GET /api/radar/timestamps                                — available timestamps (+ revs)
@@ -126,6 +127,9 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["GET"],
     allow_headers=["*"],
+    # Raw-byte endpoints describe their payload in headers; cross-origin
+    # clients (Expo web dev server) can only read them if exposed.
+    expose_headers=["X-Width", "X-Height", "X-North", "X-South", "X-West", "X-East"],
 )
 
 # Weather Company proxy: /api/weather/{current,forecast,history}
@@ -201,6 +205,51 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
 
     return Response(
         content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
+    )
+
+
+@app.get("/api/radar/overview-raw/{timestamp}.bin")
+def radar_overview_raw(timestamp: str, factor: int = 8):
+    """Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).
+
+    Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon composite grid
+    (4 → 0.04°, 8 → 0.08°). Same encoding as the tiles. Dimensions are in
+    ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
+    ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
+    """
+    from .cache import tilt_cache
+    from .tiles import OVERVIEW_FACTORS, overview_bounds, overview_cache, overview_from_composite
+
+    if factor not in OVERVIEW_FACTORS:
+        raise HTTPException(status_code=400, detail=f"factor must be one of {OVERVIEW_FACTORS}")
+    entry = tilt_cache.get(timestamp)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Timestamp not found")
+    composite = entry.get("composite")
+    if composite is None:
+        raise HTTPException(status_code=404, detail="Composite not available")
+
+    nj, ni = composite.shape
+    shape = (-(-nj // factor), -(-ni // factor))
+    cache_key = (timestamp, entry["meta"].get("rev"), factor)
+    cached = overview_cache.get(cache_key)
+    if cached is None:
+        cached = overview_from_composite(composite, factor).tobytes()
+        overview_cache.put(cache_key, cached)
+
+    b = overview_bounds(entry["meta"], factor, shape)
+    return Response(
+        content=cached,
+        media_type="application/octet-stream",
+        headers={
+            **_TILE_HEADERS,
+            "X-Width": str(shape[1]),
+            "X-Height": str(shape[0]),
+            "X-North": f"{b['north']:.6f}",
+            "X-South": f"{b['south']:.6f}",
+            "X-West": f"{b['west']:.6f}",
+            "X-East": f"{b['east']:.6f}",
+        },
     )
 
 

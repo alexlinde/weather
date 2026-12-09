@@ -611,10 +611,11 @@ def _invalidate_frame(timestamp: str) -> None:
     (this → next) was computed against the old grids, so both are deleted and
     recomputed by :func:`compute_all_motion`.
     """
-    from .tiles import composite_tile_cache, raw_tile_cache
+    from .tiles import composite_tile_cache, overview_cache, raw_tile_cache
 
     raw_tile_cache.drop_timestamp(timestamp)
     composite_tile_cache.drop_timestamp(timestamp)
+    overview_cache.drop_timestamp(timestamp)
     published = [e["timestamp"] for e in _published_entries()]
     if timestamp in published:
         i = published.index(timestamp)
@@ -904,9 +905,10 @@ def purge_stale_data(max_age_hours: float = 3.0, max_frames: int = 60) -> int:
 
 def invalidate_all() -> None:
     """Clear all in-memory caches."""
-    from .tiles import composite_tile_cache, raw_tile_cache
+    from .tiles import composite_tile_cache, overview_cache, raw_tile_cache
 
     tilt_cache.clear()
     raw_tile_cache.clear()
     composite_tile_cache.clear()
+    overview_cache.clear()
     disk_cache.invalidate_ts_list_cache()

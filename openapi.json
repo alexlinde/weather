@@ -396,6 +396,54 @@
         }
       }
     },
+    "/api/radar/overview-raw/{timestamp}.bin": {
+      "get": {
+        "summary": "Radar Overview Raw",
+        "description": "Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon composite grid\n(4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0). Same encoding as the tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
+        "operationId": "radar_overview_raw_api_radar_overview_raw__timestamp__bin_get",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 8,
+              "title": "Factor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/radar/motion/{timestamp}.png": {
       "get": {
         "summary": "Radar Motion Tile",
