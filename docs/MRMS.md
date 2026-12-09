@@ -139,7 +139,7 @@ Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while 
 
 MRMS data is extremely sparse: 95-99.3% of grid cells are NaN/sentinel after masking. scipy.sparse CSR exploits this:
 - Memory: ~19 MB per frame for 8 levels + composite on a quiet frame, 66 MB on an active day (2026-12-09), plus ~22 MB for the products (vs ~880 MB dense)
-- Disk: ~2.8 MB per frame, ~4.8 MB with products (60 frames ≈ 290 MB)
+- Disk: reflectivity ~2.8 MB per frame on a quiet frame, 8.8 MB measured on an active day (2026-12-09); products add ~2.0 MB (60 active frames ≈ 650 MB)
 - The LRU holds 30 frames in roughly 1–3 GB on an active day (30 × ~88 MB), well under 1 GB on a quiet one. Size `TILT_CACHE_SIZE` accordingly.
 
 ## Products (`products.py`, `pipeline.sync_products`)
