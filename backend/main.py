@@ -472,7 +472,21 @@ class ExpoStaticFiles(StaticFiles):
     link to ``/locations`` would 404.
     """
 
+    # HTML must be revalidated on every load so a deploy takes effect at once
+    # (with no Cache-Control, browsers heuristically cached the old page for
+    # hours). Bundles under _expo/static have content hashes in their names.
+    _HTML_CACHE = "no-cache"
+    _HASHED_CACHE = "public, max-age=31536000, immutable"
+
     async def get_response(self, path: str, scope):  # type: ignore[override]
+        response = await self._resolve(path, scope)
+        if response.media_type == "text/html" or path.endswith(".html") or "." not in path.rsplit("/", 1)[-1]:
+            response.headers["Cache-Control"] = self._HTML_CACHE
+        elif path.startswith("_expo/static/"):
+            response.headers["Cache-Control"] = self._HASHED_CACHE
+        return response
+
+    async def _resolve(self, path: str, scope):
         try:
             response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:
