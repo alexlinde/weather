@@ -36,6 +36,8 @@ export function RadarMap({ lat, lon, testID, apiBase }: RadarMapProps) {
           frame={radar.frame}
           playing={radar.playing}
           viewMode={radar.viewMode}
+          product={radar.product}
+          products={radar.products}
           preset={radar.preset}
           opacity={radar.opacity}
           verticalExaggeration={radar.verticalExaggeration}
@@ -85,6 +87,8 @@ function FullscreenRadar({
           frame={radar.frame}
           playing={radar.playing}
           viewMode={radar.viewMode}
+          product={radar.product}
+          products={radar.products}
           preset={radar.preset}
           opacity={radar.opacity}
           verticalExaggeration={radar.verticalExaggeration}

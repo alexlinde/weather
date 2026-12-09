@@ -1,7 +1,13 @@
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import Slider from '@react-native-community/slider';
 
 import { formatTimestamp } from '../RadarEngine';
+import {
+  productChipLabel,
+  REFLECTIVITY,
+  type ProductId,
+  type RadarProduct,
+} from '../radarProducts.utils';
 import type { FrameUpdate, PresetKey, ViewMode } from '../types';
 
 const MODES: { key: ViewMode; label: string }[] = [
@@ -25,6 +31,7 @@ export interface RadarControlsActions {
   setOpacity: (val: number) => void;
   setVerticalExaggeration: (val: number) => void;
   setDbzRange: (min: number, max: number) => void;
+  setProduct?: (id: ProductId) => void;
 }
 
 interface RadarControlsProps {
@@ -32,6 +39,10 @@ interface RadarControlsProps {
   frame: FrameUpdate;
   playing: boolean;
   viewMode: ViewMode;
+  /** Selected 2D product id (default reflectivity). */
+  product?: ProductId;
+  /** Product registry; product chips render once it has loaded. */
+  products?: RadarProduct[] | null;
   preset: PresetKey;
   opacity: number;
   verticalExaggeration: number;
@@ -46,6 +57,8 @@ interface RadarControlsProps {
 export function RadarControls(props: RadarControlsProps) {
   const { frame, playing, actions, variant } = props;
   const maxIdx = Math.max(frame.total - 1, 1);
+  const product = props.product ?? REFLECTIVITY;
+  const isReflectivity = product === REFLECTIVITY;
 
   return (
     <View style={styles.wrapper} testID={props.testID}>
@@ -66,6 +79,32 @@ export function RadarControls(props: RadarControlsProps) {
             </TouchableOpacity>
           ))}
         </View>
+      )}
+
+      {variant === 'full' && props.products && props.products.length > 1 && actions.setProduct && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.presetRow}
+          testID="radar-products"
+        >
+          {props.products.map((p) => {
+            const active = p.id === product;
+            return (
+              <TouchableOpacity
+                key={p.id}
+                style={[styles.chip, active && styles.productChipActive]}
+                onPress={() => actions.setProduct?.(p.id)}
+                accessibilityState={{ selected: active }}
+                testID={`radar-product-${p.id}`}
+              >
+                <Text style={[styles.chipText, active && styles.productChipTextActive]}>
+                  {productChipLabel(p)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       )}
 
       <View style={styles.controlsRow} testID="radar-controls">
@@ -125,20 +164,22 @@ export function RadarControls(props: RadarControlsProps) {
 
       {variant === 'full' && (
         <>
-          <View style={styles.presetRow} testID="radar-presets">
-            {PRESETS.map((p) => (
-              <TouchableOpacity
-                key={p.key}
-                style={[styles.chip, props.preset === p.key && styles.chipActive]}
-                onPress={() => actions.setPreset(p.key)}
-                testID={`radar-preset-${p.key}`}
-              >
-                <Text style={[styles.chipText, props.preset === p.key && styles.chipTextActive]}>
-                  {p.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          {isReflectivity && (
+            <View style={styles.presetRow} testID="radar-presets">
+              {PRESETS.map((p) => (
+                <TouchableOpacity
+                  key={p.key}
+                  style={[styles.chip, props.preset === p.key && styles.chipActive]}
+                  onPress={() => actions.setPreset(p.key)}
+                  testID={`radar-preset-${p.key}`}
+                >
+                  <Text style={[styles.chipText, props.preset === p.key && styles.chipTextActive]}>
+                    {p.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
 
           <View style={styles.intensityRow}>
             <Text style={styles.intensityLabel}>Intensity</Text>
@@ -175,7 +216,7 @@ export function RadarControls(props: RadarControlsProps) {
             </View>
           )}
 
-          {props.preset === 'custom' && (
+          {isReflectivity && props.preset === 'custom' && (
             <View style={styles.dbzBlock} testID="radar-dbz-range">
               <Text style={styles.intensityLabel}>
                 {`dBZ range  ${props.dbzMin} – ${props.dbzMax}`}
@@ -291,6 +332,8 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: '#f5c842', borderColor: '#f5c842' },
   chipText: { color: '#8b949e', fontSize: 12, fontWeight: '600' },
   chipTextActive: { color: '#0d1117' },
+  productChipActive: { backgroundColor: '#1f6feb', borderColor: '#1f6feb' },
+  productChipTextActive: { color: '#ffffff' },
   intensityRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   intensityLabel: { color: '#8b949e', fontSize: 11, minWidth: 56 },
   intensitySlider: { flex: 1, height: 32 },

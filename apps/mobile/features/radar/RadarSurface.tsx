@@ -49,11 +49,15 @@ export function RadarSurface({ radar, style, showLegend, testID }: RadarSurfaceP
       </GestureDetector>
 
       <RadarPinMarker controller={controller} frameIndex={radar.frame.index} />
-      <RadarReadout controller={controller} frameIndex={radar.frame.index} />
+      <RadarReadout
+        controller={controller}
+        frameIndex={radar.frame.index}
+        products={radar.products}
+      />
 
       {showLegend && (
         <View style={styles.legend} pointerEvents="none">
-          <RadarLegend testID="radar-legend" />
+          <RadarLegend product={radar.activeProduct} testID="radar-legend" />
         </View>
       )}
 

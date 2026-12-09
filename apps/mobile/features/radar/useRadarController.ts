@@ -9,6 +9,8 @@ import { Platform } from 'react-native';
 import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
+import { selectActiveProduct, useRadarProductStore } from './radarProduct.store';
+import { REFLECTIVITY, type ProductId } from './radarProducts.utils';
 import type { LngLat } from './mercator';
 import type {
   FrameUpdate,
@@ -59,6 +61,25 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     max: 75,
   });
 
+  // Product selection (persisted, shared by every radar instance) + registry.
+  const product = useRadarProductStore((s) => s.product);
+  const products = useRadarProductStore((s) => s.registry);
+  const activeProduct = useRadarProductStore(selectActiveProduct);
+
+  useEffect(() => {
+    void useRadarProductStore.getState().loadRegistry(opts.apiBase);
+  }, [opts.apiBase]);
+
+  // Apply the product to the scene. Products are 2D only: a non-reflectivity
+  // product forces composite mode. Until the registry loads, reflectivity
+  // (which needs no registry) is shown.
+  useEffect(() => {
+    controller.setProduct(product === REFLECTIVITY ? null : activeProduct);
+    if (product !== REFLECTIVITY && activeProduct && controller.engine.viewMode !== 'composite') {
+      controller.setViewMode('composite');
+    }
+  }, [controller, product, activeProduct]);
+
   // Subscribe to engine events.
   useEffect(() => {
     const e = controller.engine;
@@ -105,7 +126,13 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     () => ({
       togglePlay: () => controller.engine.togglePlay(),
       seek: (idx: number) => controller.engine.setFrameIndex(idx),
-      setMode: (mode: ViewMode) => controller.setViewMode(mode),
+      setMode: (mode: ViewMode) => {
+        // 3D / volume show reflectivity only.
+        if (mode !== 'composite') useRadarProductStore.getState().setProduct(REFLECTIVITY);
+        controller.setViewMode(mode);
+      },
+      /** Pick a 2D product; the effect above switches to composite if needed. */
+      setProduct: (id: ProductId) => useRadarProductStore.getState().setProduct(id),
       setPreset: (key: PresetKey) => {
         controller.engine.switchPreset(key);
         const p = RADAR_PRESETS[key];
@@ -141,6 +168,9 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     status,
     playing,
     viewMode,
+    product,
+    products,
+    activeProduct,
     preset,
     opacity,
     verticalExaggeration,
