@@ -6,8 +6,12 @@ Two tile kinds are derived on demand from the sparse grids of a frame:
 * **atlas** — 256×2048: 8 vertically-stacked 256×256 bands, one per display
   level (3D / volume modes).
 * **composite** — 256×256: the precomputed 33-level composite (2D mode).
+* **product** — 256×256: any 2D registry product (``products.py``); the
+  composite is ``product=reflectivity``.
 
-Pixel encoding (both): uint8 = round((dBZ + 30) * 2), 0 = no echo.
+Pixel encoding: reflectivity (atlas and composite) uint8 = round((dBZ + 30) * 2),
+0 = no echo; other products use their registry codec
+(byte = clip(round((v − offset)/scale) + 1, 1, 255), 0 = no data).
 Colorisation, compositing and smoothing happen on the GPU.
 """
 
@@ -20,6 +24,8 @@ from collections import OrderedDict
 
 import numpy as np
 import scipy.sparse as sp
+
+from .products import REFLECTIVITY, Codec, encode_dbz
 
 MIN_ZOOM = 3
 MAX_ZOOM = 8
@@ -72,6 +78,14 @@ class TileCache:
                 self._data.popitem(last=False)
             self._data[key] = value
 
+    def drop(self, timestamp: str, product: str) -> int:
+        """Remove the entries of one product of a frame (keys ``(ts, product, …)``)."""
+        with self._lock:
+            stale = [k for k in self._data if len(k) > 1 and k[0] == timestamp and k[1] == product]
+            for k in stale:
+                del self._data[k]
+            return len(stale)
+
     def drop_timestamp(self, timestamp: str) -> int:
         """Remove every entry whose key starts with *timestamp*."""
         with self._lock:
@@ -101,12 +115,8 @@ COMPOSITE_RAW_LEN = ATLAS_BAND_SIZE * ATLAS_BAND_SIZE
 ATLAS_RAW_LEN = COMPOSITE_RAW_LEN * ATLAS_NUM_BANDS
 
 
-def _dbz_to_uint8(grid: np.ndarray) -> np.ndarray:
-    """Encode dBZ values to uint8: val = round((dBZ + 30) * 2), 0 = no echo."""
-    mask = np.isnan(grid) | (grid == 0)
-    encoded = np.where(mask, 0.0, np.round((grid + 30.0) * 2.0))
-    np.clip(encoded, 0, 255, out=encoded)
-    return encoded.astype(np.uint8)
+# Encode dBZ values to uint8: val = round((dBZ + 30) * 2), 0 = no echo.
+_dbz_to_uint8 = encode_dbz
 
 
 class _TileSampler:
@@ -172,13 +182,13 @@ class _TileSampler:
         self.invalid_mask = ~(row_ok[:, np.newaxis] & col_ok[np.newaxis, :])
         return self
 
-    def sample(self, sgrid: sp.csr_matrix) -> np.ndarray:
+    def sample(self, sgrid: sp.csr_matrix, codec: Codec = REFLECTIVITY.codec) -> np.ndarray:
         """Return the 256×256 uint8-encoded band for one sparse grid."""
         sub = sgrid[self.r_min:self.r_max, self.c_min:self.c_max].toarray().astype(np.float32)
         sub[sub == 0] = np.nan
         band = sub[self.local_row][:, self.local_col]
         band[self.invalid_mask] = np.nan
-        return _dbz_to_uint8(band)
+        return codec.encode(band)
 
 
 def _compute_atlas_array(
@@ -216,12 +226,13 @@ def _compute_composite_array(
     z: int,
     x: int,
     y: int,
+    codec: Codec = REFLECTIVITY.codec,
 ) -> np.ndarray | None:
-    """Build the 256×256 uint8 composite band, or ``None`` if empty/outside."""
+    """Build the 256×256 uint8 band of a 2D grid, or ``None`` if empty/outside."""
     sampler = _TileSampler.build(metadata, z, x, y)
     if sampler is None:
         return None
-    band = sampler.sample(composite)
+    band = sampler.sample(composite, codec)
     if not band.any():
         return None
     return band
@@ -261,7 +272,19 @@ def render_composite_raw(
     Same encoding and orientation as one atlas band. Always returns exactly
     256*256 bytes.
     """
-    band = _compute_composite_array(composite, metadata, z, x, y)
+    return render_product_raw(composite, metadata, REFLECTIVITY.codec, z, x, y)
+
+
+def render_product_raw(
+    grid: sp.csr_matrix,
+    metadata: dict,
+    codec: Codec,
+    z: int,
+    x: int,
+    y: int,
+) -> bytes:
+    """Render a 2D product tile (256×256 uint8, north-first) with *codec*."""
+    band = _compute_composite_array(grid, metadata, z, x, y, codec)
     if band is None:
         return _EMPTY_COMPOSITE_RAW
     return band.tobytes()
@@ -282,12 +305,15 @@ composite_tile_cache = TileCache(max_size=_COMPOSITE_TILE_CACHE_MAX)
 OVERVIEW_FACTORS = (4, 8)
 
 
-def overview_from_composite(composite: sp.csr_matrix, factor: int) -> np.ndarray:
-    """Max-pool the sparse composite into a ``ceil(Nj/f) × ceil(Ni/f)`` uint8 grid.
+def overview_from_composite(
+    composite: sp.csr_matrix, factor: int, codec: Codec = REFLECTIVITY.codec,
+) -> np.ndarray:
+    """Max-pool a sparse 2D grid into a ``ceil(Nj/f) × ceil(Ni/f)`` uint8 grid.
 
-    Encoding matches the tiles: ``round((dBZ + 30) * 2)`` clipped to 0..255,
-    0 = no data. The encoding is monotonic, so the max of encoded values is the
-    encoding of the max dBZ. Works directly on the CSR non-zeros (no dense grid).
+    Encoding matches the tiles (*codec*; reflectivity by default), 0 = no data.
+    Every codec is monotonic, so the max of encoded values is the encoding of
+    the max value (peak dBZ, worst hail, tallest top, max rotation). Works
+    directly on the CSR non-zeros (no dense grid).
     """
     nj, ni = composite.shape
     out = np.zeros((-(-nj // factor), -(-ni // factor)), dtype=np.uint8)
@@ -298,7 +324,7 @@ def overview_from_composite(composite: sp.csr_matrix, factor: int) -> np.ndarray
     cols = csr.indices.astype(np.int64)
     data = csr.data
     keep = data != 0
-    enc = np.clip(np.round((data[keep] + 30.0) * 2.0), 0, 255).astype(np.uint8)
+    enc = codec.encode(data[keep])
     np.maximum.at(out, (rows[keep] // factor, cols[keep] // factor), enc)
     return out
 

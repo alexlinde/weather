@@ -4,7 +4,9 @@ FastAPI backend for the Weather Radar viewer.
 Endpoints:
     GET /api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin — 33-level composite (256×256 uint8)
     GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8)
-    GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8   — low-res CONUS composite (max-pooled)
+    GET /api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin — 2D product (256×256 uint8)
+    GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8&product= — low-res CONUS (max-pooled)
+    GET /api/radar/products                                  — product registry (codec, ramp, legend)
     GET /api/radar/motion-raw/{timestamp}.bin                — motion field (raw RGB)
     GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
     GET /api/radar/timestamps                                — available timestamps (+ revs)
@@ -22,6 +24,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -161,30 +164,66 @@ def _frame_entry(timestamp: str, z: int) -> dict:
     return entry
 
 
+def _product_grid(entry: dict, product_id: str):
+    """Return (product, sparse grid, rev) for a frame entry, or raise 404.
+
+    ``reflectivity`` is the frame's composite (rev = frame rev); other products
+    are attached grids with their own rev.
+    """
+    from .products import PRODUCTS
+
+    product = PRODUCTS.get(product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Unknown product")
+    if product.is_reflectivity:
+        grid = entry.get("composite")
+        rev = entry["meta"].get("rev")
+    else:
+        grid = (entry.get("products") or {}).get(product_id)
+        rev = (entry.get("product_revs") or {}).get(product_id)
+    if grid is None:
+        # Legacy frame (pre-33-level) or product not attached to this frame.
+        raise HTTPException(status_code=404, detail=f"{product.label} not available")
+    return product, grid, rev
+
+
+def _serve_2d_tile(product_id: str, timestamp: str, z: int, x: int, y: int) -> Response:
+    from .tiles import composite_tile_cache, render_product_raw
+
+    entry = _frame_entry(timestamp, z)
+    product, grid, rev = _product_grid(entry, product_id)
+    cache_key = (timestamp, product.id, rev, z, x, y)
+    cached = composite_tile_cache.get(cache_key)
+    if cached is None:
+        cached = render_product_raw(grid, entry["meta"], product.codec, z, x, y)
+        composite_tile_cache.put(cache_key, cached)
+    return Response(
+        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
+    )
+
+
 @app.get("/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin")
 def radar_composite_tile_raw(timestamp: str, z: int, x: int, y: int):
     """Serve a 256×256 single-channel uint8 composite tile as raw bytes.
 
     Composite = fmax over all 33 MRMS levels (precomputed per frame).
     Encoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.
+    Same bytes as ``product-raw/reflectivity``.
     """
-    from .tiles import composite_tile_cache, render_composite_raw
+    return _serve_2d_tile("reflectivity", timestamp, z, x, y)
 
-    entry = _frame_entry(timestamp, z)
-    composite = entry.get("composite")
-    if composite is None:
-        # Legacy frame (pre-33-level): never serve an 8-level stand-in.
-        raise HTTPException(status_code=404, detail="Composite not available")
 
-    cache_key = (timestamp, entry["meta"].get("rev"), z, x, y)
-    cached = composite_tile_cache.get(cache_key)
-    if cached is None:
-        cached = render_composite_raw(composite, entry["meta"], z, x, y)
-        composite_tile_cache.put(cache_key, cached)
+@app.get("/api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin")
+def radar_product_tile_raw(product: str, timestamp: str, z: int, x: int, y: int):
+    """Serve a 256×256 single-channel uint8 tile of a 2D product as raw bytes.
 
-    return Response(
-        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
-    )
+    Encoding per the product's codec (``/api/radar/products``): byte 0 = no
+    data, else value = offset + (byte − 1) × scale; row-major, north-first.
+    Clients add ``?v={rev}`` with the product's rev from ``/timestamps``
+    (``products[id]``; the frame ``rev`` for reflectivity). 404 for an unknown
+    product or a frame without it.
+    """
+    return _serve_2d_tile(product, timestamp, z, x, y)
 
 
 @app.get("/api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin")
@@ -209,11 +248,12 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
 
 
 @app.get("/api/radar/overview-raw/{timestamp}.bin")
-def radar_overview_raw(timestamp: str, factor: int = 8):
-    """Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).
+def radar_overview_raw(timestamp: str, factor: int = 8, product: str = "reflectivity"):
+    """Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).
 
-    Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon composite grid
-    (4 → 0.04°, 8 → 0.08°). Same encoding as the tiles. Dimensions are in
+    Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon grid of
+    *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°).
+    Same encoding as the product's tiles. Dimensions are in
     ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
     """
@@ -225,16 +265,14 @@ def radar_overview_raw(timestamp: str, factor: int = 8):
     entry = tilt_cache.get(timestamp)
     if entry is None:
         raise HTTPException(status_code=404, detail="Timestamp not found")
-    composite = entry.get("composite")
-    if composite is None:
-        raise HTTPException(status_code=404, detail="Composite not available")
+    prod, grid, rev = _product_grid(entry, product)
 
-    nj, ni = composite.shape
+    nj, ni = grid.shape
     shape = (-(-nj // factor), -(-ni // factor))
-    cache_key = (timestamp, entry["meta"].get("rev"), factor)
+    cache_key = (timestamp, prod.id, rev, factor)
     cached = overview_cache.get(cache_key)
     if cached is None:
-        cached = overview_from_composite(composite, factor).tobytes()
+        cached = overview_from_composite(grid, factor, prod.codec).tobytes()
         overview_cache.put(cache_key, cached)
 
     b = overview_bounds(entry["meta"], factor, shape)
@@ -366,6 +404,12 @@ class RadarTimestampEntry(BaseModel):
     composite_levels: int | None = Field(None, description="Levels in the composite: native + carried forward")
     native_tilts: int | None = Field(None, description="Display levels (of 8) native for 3D/volume")
     total_tilts: int | None = Field(None, description="Display levels present incl. carry-forward")
+    products: dict[str, int] = Field(
+        default_factory=dict,
+        description="Attached MRMS products: {product id: rev}; product tile URLs carry the rev "
+                    "as ?v=. A missing id means the product isn't available for this frame. "
+                    "Reflectivity is always available and uses the frame rev.",
+    )
     gap_before_s: float | None = None
     is_gap: bool = False
 
@@ -409,6 +453,60 @@ def radar_timestamps():
         "motion": {"max_disp_deg": MAX_DISP_DEG},
         "gap_info": gap_info,
     }
+
+
+# ── Product registry ─────────────────────────────────────────────────────────
+
+
+class ProductCodec(BaseModel):
+    offset: float = Field(description="Value of byte 1")
+    scale: float = Field(description="Value step per byte: value = offset + (byte - 1) * scale; byte 0 = no data")
+
+
+class ProductRampStop(BaseModel):
+    value: float = Field(description="Physical value (product units)")
+    r: int
+    g: int
+    b: int
+    a: float = Field(description="Alpha 0-255 (may be fractional)")
+
+
+class ProductLegendTick(BaseModel):
+    value: float = Field(description="Physical value (product units)")
+    label: str = Field(description="Label in display units")
+
+
+class RadarProduct(BaseModel):
+    id: str
+    label: str
+    description: str
+    units: str = Field(description="Units of the codec values")
+    display_units: str
+    display_scale: float = Field(description="display = value * display_scale + display_offset")
+    display_offset: float
+    decimals: int = Field(description="Readout precision in display units")
+    codec: ProductCodec
+    interpolate: Literal["advect", "none"] = Field(
+        description="advect: motion-compensated interpolation between frames; none: step (accumulations)",
+    )
+    ramp: list[ProductRampStop] = Field(
+        description="Color stops, ascending. Linear interpolation between stops (round to nearest); "
+                    "below the first stop transparent; above the last stop clamps.",
+    )
+    legend: list[ProductLegendTick]
+    ramp_source: str
+
+
+class RadarProductsResponse(BaseModel):
+    products: list[RadarProduct]
+
+
+@app.get("/api/radar/products", response_model=RadarProductsResponse)
+def radar_products():
+    """The product registry: ids, codecs, units, color ramps and legends."""
+    from .products import public_registry
+
+    return {"products": public_registry()}
 
 
 # ── Admin / config ───────────────────────────────────────────────────────────

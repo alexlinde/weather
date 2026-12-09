@@ -85,8 +85,35 @@ export interface paths {
          *
          *     Composite = fmax over all 33 MRMS levels (precomputed per frame).
          *     Encoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.
+         *     Same bytes as ``product-raw/reflectivity``.
          */
         get: operations["radar_composite_tile_raw_api_radar_composite_raw__timestamp___z___x___y__bin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Product Tile Raw
+         * @description Serve a 256×256 single-channel uint8 tile of a 2D product as raw bytes.
+         *
+         *     Encoding per the product's codec (``/api/radar/products``): byte 0 = no
+         *     data, else value = offset + (byte − 1) × scale; row-major, north-first.
+         *     Clients add ``?v={rev}`` with the product's rev from ``/timestamps``
+         *     (``products[id]``; the frame ``rev`` for reflectivity). 404 for an unknown
+         *     product or a frame without it.
+         */
+        get: operations["radar_product_tile_raw_api_radar_product_raw__product___timestamp___z___x___y__bin_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -127,10 +154,11 @@ export interface paths {
         };
         /**
          * Radar Overview Raw
-         * @description Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).
+         * @description Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).
          *
-         *     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon composite grid
-         *     (4 → 0.04°, 8 → 0.08°). Same encoding as the tiles. Dimensions are in
+         *     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon grid of
+         *     *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°).
+         *     Same encoding as the product's tiles. Dimensions are in
          *     ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
          *     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
          */
@@ -198,6 +226,26 @@ export interface paths {
          * @description Return the list of available radar timestamps with motion availability.
          */
         get: operations["radar_timestamps_api_radar_timestamps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Products
+         * @description The product registry: ids, codecs, units, color ramps and legends.
+         */
+        get: operations["radar_products_api_radar_products_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -459,6 +507,51 @@ export interface components {
             /** Data */
             data: components["schemas"]["LocationResult"][];
         };
+        /** ProductCodec */
+        ProductCodec: {
+            /**
+             * Offset
+             * @description Value of byte 1
+             */
+            offset: number;
+            /**
+             * Scale
+             * @description Value step per byte: value = offset + (byte - 1) * scale; byte 0 = no data
+             */
+            scale: number;
+        };
+        /** ProductLegendTick */
+        ProductLegendTick: {
+            /**
+             * Value
+             * @description Physical value (product units)
+             */
+            value: number;
+            /**
+             * Label
+             * @description Label in display units
+             */
+            label: string;
+        };
+        /** ProductRampStop */
+        ProductRampStop: {
+            /**
+             * Value
+             * @description Physical value (product units)
+             */
+            value: number;
+            /** R */
+            r: number;
+            /** G */
+            g: number;
+            /** B */
+            b: number;
+            /**
+             * A
+             * @description Alpha 0-255 (may be fractional)
+             */
+            a: number;
+        };
         /** RadarBounds */
         RadarBounds: {
             /** North */
@@ -483,6 +576,55 @@ export interface components {
         RadarMotionConfig: {
             /** Max Disp Deg */
             max_disp_deg: number;
+        };
+        /** RadarProduct */
+        RadarProduct: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /**
+             * Units
+             * @description Units of the codec values
+             */
+            units: string;
+            /** Display Units */
+            display_units: string;
+            /**
+             * Display Scale
+             * @description display = value * display_scale + display_offset
+             */
+            display_scale: number;
+            /** Display Offset */
+            display_offset: number;
+            /**
+             * Decimals
+             * @description Readout precision in display units
+             */
+            decimals: number;
+            codec: components["schemas"]["ProductCodec"];
+            /**
+             * Interpolate
+             * @description advect: motion-compensated interpolation between frames; none: step (accumulations)
+             * @enum {string}
+             */
+            interpolate: "advect" | "none";
+            /**
+             * Ramp
+             * @description Color stops, ascending. Linear interpolation between stops (round to nearest); below the first stop transparent; above the last stop clamps.
+             */
+            ramp: components["schemas"]["ProductRampStop"][];
+            /** Legend */
+            legend: components["schemas"]["ProductLegendTick"][];
+            /** Ramp Source */
+            ramp_source: string;
+        };
+        /** RadarProductsResponse */
+        RadarProductsResponse: {
+            /** Products */
+            products: components["schemas"]["RadarProduct"][];
         };
         /** RadarTimestampEntry */
         RadarTimestampEntry: {
@@ -536,6 +678,13 @@ export interface components {
              * @description Display levels present incl. carry-forward
              */
             total_tilts?: number | null;
+            /**
+             * Products
+             * @description Attached MRMS products: {product id: rev}; product tile URLs carry the rev as ?v=. A missing id means the product isn't available for this frame. Reflectivity is always available and uses the frame rev.
+             */
+            products?: {
+                [key: string]: number;
+            };
             /** Gap Before S */
             gap_before_s?: number | null;
             /**
@@ -739,6 +888,41 @@ export interface operations {
             };
         };
     };
+    radar_product_tile_raw_api_radar_product_raw__product___timestamp___z___x___y__bin_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product: string;
+                timestamp: string;
+                z: number;
+                x: number;
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get: {
         parameters: {
             query?: never;
@@ -777,6 +961,7 @@ export interface operations {
         parameters: {
             query?: {
                 factor?: number;
+                product?: string;
             };
             header?: never;
             path: {
@@ -884,6 +1069,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RadarTimestampsResponse"];
+                };
+            };
+        };
+    };
+    radar_products_api_radar_products_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarProductsResponse"];
                 };
             };
         };

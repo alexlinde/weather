@@ -13,10 +13,15 @@ A frame is only built once all 33 levels are in the bucket, or once
 ``COMPLETE_TIMEOUT_S`` has passed since its stamp; if more levels appear later
 the frame is rebuilt with a new ``rev`` (tile URLs carry the rev, so immutable
 HTTP caches never serve a superseded frame).
+
+MRMS products (MESH, VIL, echo tops, rotation, QPE; ``products.py``) are
+attached to published frames afterwards by :func:`sync_products`, which never
+runs inside the frame build lock, so products never delay a frame.
 """
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import logging
 import re
@@ -31,6 +36,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from . import disk_cache
+from . import products as products_mod
 from .cache import tilt_cache
 from .grib2.decoder import decode_grib2
 from .mrms import S3KeyNotFound, fetch_raw, list_keys_since, mask_sentinel_values
@@ -65,6 +71,11 @@ _LEVEL_RE = re.compile(r"MergedReflectivityQC_(\d{2}\.\d{2})")
 _build_lock = threading.Lock()
 # Bounds concurrent decodes (memory), independently of download concurrency.
 _decode_sem = threading.BoundedSemaphore(DECODE_CONCURRENCY)
+# Serialises "take every decode slot" so two exclusive decoders can't deadlock.
+_exclusive_decode_lock = threading.Lock()
+# Serialises product syncs (independent of _build_lock: products never block frames).
+_products_lock = threading.Lock()
+PRODUCT_WORKERS = 6         # concurrent product jobs (download I/O; decodes bounded by the semaphore)
 
 
 # ── S3 key helpers ────────────────────────────────────────────────────────────
@@ -600,7 +611,9 @@ def _build_frame(
     composite_sparse = sp.csr_matrix(np.nan_to_num(composite, nan=0.0))
     del composite, state["comp"]
 
-    disk_cache.put_tilt_grids(timestamp, display, meta, composite=composite_sparse)
+    written = disk_cache.put_tilt_grids(timestamp, display, meta, composite=composite_sparse)
+    if isinstance(written, dict) and "products" in written:
+        meta["products"] = written["products"]  # a rebuild keeps its products
     return timestamp, display, meta, composite_sparse
 
 
@@ -613,9 +626,11 @@ def _invalidate_frame(timestamp: str) -> None:
     """
     from .tiles import composite_tile_cache, overview_cache, raw_tile_cache
 
+    # Products come from other files and keep their revs: only reflectivity's
+    # 2D tiles/overviews are dropped.
     raw_tile_cache.drop_timestamp(timestamp)
-    composite_tile_cache.drop_timestamp(timestamp)
-    overview_cache.drop_timestamp(timestamp)
+    composite_tile_cache.drop(timestamp, products_mod.REFLECTIVITY.id)
+    overview_cache.drop(timestamp, products_mod.REFLECTIVITY.id)
     published = [e["timestamp"] for e in _published_entries()]
     if timestamp in published:
         i = published.index(timestamp)
@@ -667,6 +682,216 @@ def _sync_frames(groups: list[FrameGroup], pool, offline: bool = False) -> list[
     return built
 
 
+# ── MRMS products attached to frames ──────────────────────────────────────────
+
+
+@contextlib.contextmanager
+def _all_decode_slots():
+    """Hold every decode slot (for 0.005° products: ~1.5 GB peak per decode)."""
+    with _exclusive_decode_lock:
+        for _ in range(DECODE_CONCURRENCY):
+            _decode_sem.acquire()
+    try:
+        yield
+    finally:
+        for _ in range(DECODE_CONCURRENCY):
+            _decode_sem.release()
+
+
+def decide_product_action(
+    state: dict | None, candidate: str | None, age_s: float,
+    timeout_s: float = COMPLETE_TIMEOUT_S,
+) -> str:
+    """Decide what to do with one product of one frame.
+
+    *state* is ``meta.products[id]`` (None if never attempted), *candidate* the
+    best-matching S3 key currently listed. Returns ``"fetch"`` (new or better
+    key), ``"skip"``, ``"wait"`` (no key yet, frame still young) or ``"fail"``
+    (no key and the frame is past the completeness timeout: record it so the
+    frame isn't retried forever). Keys that failed to decode are never retried.
+    """
+    if candidate is None:
+        if state is not None:
+            return "skip"   # attached, or already given up
+        return "wait" if age_s < timeout_s else "fail"
+    if state is not None:
+        if state.get("key") == candidate or candidate in (state.get("failed") or []):
+            return "skip"
+    return "fetch"
+
+
+def _decode_product(
+    product: products_mod.Product, key: str, frame_meta: dict, offline: bool = False,
+) -> sp.csr_matrix | None:
+    """Fetch + decode one product key onto the frame's 0.01° grid (sparse, 0 = no data).
+
+    Decodes under the shared decode semaphore; 0.005° products hold every slot
+    and are max-pooled 2×2 before the slot is released. Returns None when the
+    key is unavailable or doesn't decode onto the frame grid.
+    """
+    try:
+        raw_gz = fetch_raw(key, allow_download=not offline)
+    except S3KeyNotFound:
+        return None
+    except Exception:
+        logger.exception("Failed to fetch %s", key)
+        return None
+    fine = product.resolution_deg < 0.01 - 1e-9
+    try:
+        with _all_decode_slots() if fine else _decode_sem:
+            raw = gzip.decompress(raw_gz)
+            del raw_gz
+            md, grid = decode_grib2(raw)
+            del raw
+            product.mask_nodata(grid)
+            if fine:
+                grid = products_mod.pool_to_grid(grid, md, frame_meta)
+            elif not products_mod.same_grid(md, frame_meta):
+                logger.warning("%s: grid %sx%s N%s W%s does not match the frame grid",
+                               key, md.get("Nj"), md.get("Ni"), md.get("north"), md.get("west"))
+                return None
+            csr = sp.csr_matrix(grid)
+            del grid
+        return csr
+    except Exception:
+        logger.exception("Failed to decode product %s", key)
+        return None
+
+
+def _next_rev(prev: int | None) -> int:
+    rev = time.time_ns() // 1_000_000
+    return max(rev, int(prev or 0) + 1)
+
+
+def _attach_product(ts: str, product_id: str, key: str, grid: sp.csr_matrix, prev_rev: int | None) -> int | None:
+    """Store a product on its frame, bump only that product's rev and drop only
+    that product's cached tiles/overviews."""
+    from .tiles import composite_tile_cache, overview_cache
+
+    rev = _next_rev(prev_rev)
+    if disk_cache.put_product(ts, product_id, grid, key, rev) is None:
+        return None  # frame purged meanwhile
+    tilt_cache.set_product(ts, product_id, grid, rev)
+    composite_tile_cache.drop(ts, product_id)
+    overview_cache.drop(ts, product_id)
+    return rev
+
+
+def _list_product_keys(
+    product: products_mod.Product, since: datetime, offline: bool,
+) -> list[tuple[datetime, str]]:
+    if offline:
+        keys = disk_cache.list_raw_product_keys(product.s3_product)
+    else:
+        keys = list_keys_since(product.s3_product, since)
+    out = []
+    for k in keys:
+        stamp = _stamp_from_key(k)
+        if stamp is None:
+            continue
+        dt = _stamp_dt(stamp)
+        if dt > since:
+            out.append((dt, k))
+    return out
+
+
+def sync_products(
+    lookback_s: float = REFRESH_LOOKBACK_S,
+    offline: bool = False,
+    blocking: bool = True,
+    timestamps: list[str] | None = None,
+) -> int:
+    """Attach MRMS products to the published frames of the last *lookback_s*.
+
+    For each frame × product: pick the matching key (exact ±15 s / nearest
+    ±60 s), fetch it if it's new or better than the attached one, decode it
+    (shared decode semaphore) and store it with a fresh per-product rev.
+    Products that never appear are recorded as failed once the frame is
+    ``COMPLETE_TIMEOUT_S`` old. With *offline*, only the raw disk cache is used.
+    Frames are processed newest-first. Returns the number of products attached.
+
+    Runs under its own lock, never ``_build_lock``: frames are published
+    first and product work never delays them (it only shares decode slots).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not _products_lock.acquire(blocking=blocking):
+        return 0
+    try:
+        now = datetime.now(timezone.utc)
+        since = now - timedelta(seconds=lookback_s)
+        list_since = since - timedelta(seconds=products_mod.NEAREST_MATCH_S + 60)
+        plist = products_mod.mrms_products()
+        with ThreadPoolExecutor(max_workers=len(plist)) as ex:
+            listed = dict(zip(
+                [p.id for p in plist],
+                ex.map(lambda p: _list_product_keys(p, list_since, offline), plist),
+            ))
+
+        entries = _published_entries()
+        if timestamps is not None:
+            wanted = set(timestamps)
+            entries = [e for e in entries if e["timestamp"] in wanted]
+        jobs: list[tuple[str, dict, products_mod.Product, str, dict | None, float]] = []
+        for e in reversed(entries):
+            ts = e["timestamp"]
+            frame_dt = _parse_iso(ts)
+            if frame_dt <= since:
+                continue
+            meta = disk_cache.get_meta(ts)
+            if not meta or not meta.get("has_composite"):
+                continue
+            age_s = (now - frame_dt).total_seconds()
+            pstates = meta.get("products") or {}
+            for p in plist:
+                cand = products_mod.match_key(frame_dt, listed[p.id], p.align)
+                state = pstates.get(p.id)
+                action = decide_product_action(state, cand, age_s)
+                if action == "fail":
+                    disk_cache.record_product_failure(ts, p.id, None)
+                elif action == "fetch":
+                    jobs.append((ts, meta, p, cand, state, age_s))
+
+        if not jobs:
+            return 0
+
+        def _run(job) -> bool:
+            ts, meta, p, key, state, age_s = job
+            t0 = time.monotonic()
+            grid = _decode_product(p, key, meta, offline=offline)
+            if grid is None:
+                if age_s >= COMPLETE_TIMEOUT_S:
+                    disk_cache.record_product_failure(ts, p.id, key)
+                return False
+            rev = _attach_product(ts, p.id, key, grid, (state or {}).get("rev"))
+            logger.info("  Product %s %s: nnz=%d (%.2fs)%s", p.id, ts, grid.nnz,
+                        time.monotonic() - t0, " [refetch]" if state and state.get("key") else "")
+            return rev is not None
+
+        t0 = time.monotonic()
+        with ThreadPoolExecutor(max_workers=PRODUCT_WORKERS) as ex:
+            attached = sum(1 for ok in ex.map(_run, jobs) if ok)
+        logger.info("Products: attached %d/%d in %.1fs", attached, len(jobs), time.monotonic() - t0)
+        return attached
+    finally:
+        _products_lock.release()
+
+
+def start_product_sync(lookback_s: float = REFRESH_LOOKBACK_S) -> bool:
+    """Run :func:`sync_products` in a background thread unless one is running."""
+    if _products_lock.locked():
+        return False
+
+    def _bg():
+        try:
+            sync_products(lookback_s, blocking=False)
+        except Exception:
+            logger.exception("Product sync failed")
+
+    threading.Thread(target=_bg, daemon=True, name="product-sync").start()
+    return True
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 
@@ -705,7 +930,7 @@ def _prerender_composite_tiles(timestamps: list[str], z: int = 4) -> int:
             continue
         rev = entry["meta"].get("rev")
         for tz, tx, ty in coords:
-            key = (ts, rev, tz, tx, ty)
+            key = (ts, products_mod.REFLECTIVITY.id, rev, tz, tx, ty)
             if composite_tile_cache.get(key) is None:
                 composite_tile_cache.put(
                     key, render_composite_raw(entry["composite"], entry["meta"], tz, tx, ty),
@@ -740,6 +965,8 @@ def warm_from_disk(limit: int = 30) -> int:
     n = _prerender_composite_tiles([e["timestamp"] for e in recent])
     logger.info("Pre-rendered %d composite tiles (z=4)", n)
     compute_all_motion()
+    # Products from the raw cache only (offline: never downloads).
+    sync_products(10 * 365 * 86400, offline=True, timestamps=[e["timestamp"] for e in recent])
     return loaded
 
 
@@ -790,6 +1017,10 @@ def seed_frames(count: int = 60) -> int:
     logger.info("Pre-rendered %d composite tiles for default viewport (z=4)", n)
 
     compute_all_motion()
+
+    # Frames are published; now attach products (own lock, so refreshes keep
+    # building new frames meanwhile).
+    sync_products(lookback)
     return total
 
 
@@ -856,14 +1087,17 @@ def refresh_new_frames(lookback_s: float = REFRESH_LOOKBACK_S) -> int:
 
     if not _build_lock.acquire(blocking=False):
         return 0
+    built: list[str] = []
     try:
         groups = discover_frames(lookback_s)
-        if not groups:
-            return 0
-        with ThreadPoolExecutor(max_workers=LEVEL_WORKERS) as pool:
-            built = _sync_frames(groups, pool)
+        if groups:
+            with ThreadPoolExecutor(max_workers=LEVEL_WORKERS) as pool:
+                built = _sync_frames(groups, pool)
     finally:
         _build_lock.release()
+        # Products attach in the background (late / missing ones are retried
+        # every refresh); never delays the next frame.
+        start_product_sync(lookback_s)
 
     if not built:
         return 0
