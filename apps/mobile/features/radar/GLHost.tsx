@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 import type { GLHostProps } from './glHostTypes';
 
-export function GLHost({ onCreated, onResize, onWheelZoom, style }: GLHostProps) {
+export function GLHost({ onCreated, onResize, onWheelZoom, onHover, onHoverEnd, style }: GLHostProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onCreatedRef = useRef(onCreated);
@@ -16,6 +16,10 @@ export function GLHost({ onCreated, onResize, onWheelZoom, style }: GLHostProps)
   onCreatedRef.current = onCreated;
   onResizeRef.current = onResize;
   onWheelZoomRef.current = onWheelZoom;
+  const onHoverRef = useRef(onHover);
+  const onHoverEndRef = useRef(onHoverEnd);
+  onHoverRef.current = onHover;
+  onHoverEndRef.current = onHoverEnd;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -72,9 +76,24 @@ export function GLHost({ onCreated, onResize, onWheelZoom, style }: GLHostProps)
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
+    // Mouse hover (readout bar). Touch/pen pointers are ignored.
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.buttons !== 0) {
+        if (e.buttons !== 0) onHoverEndRef.current?.();
+        return;
+      }
+      const r = container.getBoundingClientRect();
+      onHoverRef.current?.(e.clientX - r.left, e.clientY - r.top);
+    };
+    const onPointerLeave = () => onHoverEndRef.current?.();
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerleave', onPointerLeave);
+
     return () => {
       ro.disconnect();
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

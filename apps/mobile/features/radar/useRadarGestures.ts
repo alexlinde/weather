@@ -4,6 +4,13 @@
  * user-driven pitch are intentionally disabled — the only camera tilt is the
  * automatic pitch applied when switching to 3D/volume view modes.
  *
+ * Readout gestures: a tap drops/moves the pin; a long-press then drag moves it.
+ * Composition: `Exclusive(pinDrag, Simultaneous(pan, pinch), tap)`. Lower-priority
+ * gestures wait for higher ones to fail, so
+ *  - holding still ~350 ms activates pinDrag (pan/tap cancelled),
+ *  - moving earlier fails pinDrag and the pan takes over (tap never fires),
+ *  - a quick touch with no movement fails pinDrag and pan, then the tap fires.
+ *
  * Handlers run on the JS thread (`runOnJS(true)`) so they can call straight into
  * the controller's camera math.
  */
@@ -11,6 +18,9 @@ import { useMemo, useRef } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 
 import type { RadarController } from './RadarController';
+import { useRadarReadoutStore } from './radarReadout.store';
+
+export const PIN_LONG_PRESS_MS = 350;
 
 export function useRadarGestures(controller: RadarController | null) {
   const state = useRef({
@@ -21,6 +31,12 @@ export function useRadarGestures(controller: RadarController | null) {
 
   return useMemo(() => {
     const s = state.current;
+
+    const placePin = (x: number, y: number) => {
+      if (!controller) return;
+      const ll = controller.screenToLngLat(x, y);
+      if (ll) useRadarReadoutStore.getState().setPin(ll);
+    };
 
     const pan = Gesture.Pan()
       .maxPointers(1)
@@ -48,6 +64,22 @@ export function useRadarGestures(controller: RadarController | null) {
       })
       .runOnJS(true);
 
-    return Gesture.Simultaneous(pan, pinch);
+    const tap = Gesture.Tap()
+      .maxDuration(300)
+      .maxDistance(10)
+      .onEnd((e, success) => {
+        if (success) placePin(e.x, e.y);
+      })
+      .runOnJS(true);
+
+    // Pan that only activates after a long press (fails if the finger moves first).
+    const pinDrag = Gesture.Pan()
+      .maxPointers(1)
+      .activateAfterLongPress(PIN_LONG_PRESS_MS)
+      .onStart((e) => placePin(e.x, e.y))
+      .onUpdate((e) => placePin(e.x, e.y))
+      .runOnJS(true);
+
+    return Gesture.Exclusive(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
   }, [controller]);
 }

@@ -3,11 +3,14 @@
  * detector, with a loading/error overlay and an optional legend. Controls are
  * rendered by the parent so they can sit outside the map area.
  */
-import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { GLHost } from './GLHost';
 import { RadarLegend } from './components/RadarLegend';
+import { RadarPinMarker } from './components/RadarPinMarker';
+import { RadarReadout } from './components/RadarReadout';
+import { useRadarReadoutStore } from './radarReadout.store';
 import { useRadarGestures } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
 
@@ -22,6 +25,13 @@ export function RadarSurface({ radar, style, showLegend, testID }: RadarSurfaceP
   const gesture = useRadarGestures(radar.controller);
   const loading = radar.frame.total === 0 && radar.status.state !== 'error';
   const error = radar.status.state === 'error';
+  const { controller } = radar;
+
+  const onHover = (x: number, y: number) => {
+    const ll = controller.screenToLngLat(x, y);
+    useRadarReadoutStore.getState().setHover(ll);
+  };
+  const onHoverEnd = () => useRadarReadoutStore.getState().setHover(null);
 
   return (
     <View style={[styles.container, style]} testID={testID}>
@@ -31,10 +41,15 @@ export function RadarSurface({ radar, style, showLegend, testID }: RadarSurfaceP
             onCreated={radar.onGLCreated}
             onResize={radar.onResize}
             onWheelZoom={(fx, fy, dz) => radar.controller.zoomAround(fx, fy, dz)}
+            onHover={Platform.OS === 'web' ? onHover : undefined}
+            onHoverEnd={Platform.OS === 'web' ? onHoverEnd : undefined}
             style={StyleSheet.absoluteFill}
           />
         </View>
       </GestureDetector>
+
+      <RadarPinMarker controller={controller} frameIndex={radar.frame.index} />
+      <RadarReadout controller={controller} frameIndex={radar.frame.index} />
 
       {showLegend && (
         <View style={styles.legend} pointerEvents="none">

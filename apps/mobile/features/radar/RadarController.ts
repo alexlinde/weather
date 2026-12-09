@@ -41,6 +41,7 @@ export class RadarController {
   private _disposed = false;
   private _started = false;
   private _camAnim: CamAnim | null = null;
+  private _viewListeners = new Set<() => void>();
 
   constructor(opts: {
     apiBase: string;
@@ -58,6 +59,7 @@ export class RadarController {
       isMobile: opts.isMobile,
       basemapTemplate: basemapUrlTemplate(opts.config),
       requestRepaint,
+      onDataLoaded: () => this._notifyView(),
     });
     this.engine = new RadarEngine({ apiBase: opts.apiBase, isMobile: opts.isMobile });
 
@@ -94,6 +96,7 @@ export class RadarController {
     this.scene.resize(width, height, pixelRatio);
     this._needsRender = true;
     this.engine.onViewportChange();
+    this._notifyView();
   }
 
   private _startLoop(): void {
@@ -143,6 +146,7 @@ export class RadarController {
     const bearing = a.fromBearing + db * e;
     this.camera.jumpTo({ pitch, bearing });
     this._needsRender = true;
+    this._notifyView();
     if (t >= 1) {
       this._camAnim = null;
       this.engine.onViewportChange();
@@ -182,5 +186,33 @@ export class RadarController {
   private _afterCameraChange(): void {
     this._needsRender = true;
     this.engine.onViewportChange();
+    this._notifyView();
+  }
+
+  // ── Readout helpers ───────────────────────────────────────────────────
+
+  /** Subscribe to camera / viewport / loaded-data changes (readout re-projection). */
+  onViewChange(listener: () => void): () => void {
+    this._viewListeners.add(listener);
+    return () => this._viewListeners.delete(listener);
+  }
+
+  private _notifyView(): void {
+    for (const l of this._viewListeners) l();
+  }
+
+  /** Screen px (CSS) to lng/lat on the ground plane. */
+  screenToLngLat(x: number, y: number): LngLat | null {
+    return this.camera.unproject(x, y);
+  }
+
+  /** lng/lat to screen px, or null when off-screen. */
+  lngLatToScreen(lng: number, lat: number): { x: number; y: number } | null {
+    return this.camera.project(lng, lat);
+  }
+
+  /** Raw composite byte under a lng/lat for the frame being shown. */
+  sampleAt(lng: number, lat: number): { byte: number; source: 'tile' | 'overview' } | null {
+    return this.scene.sampleAt(lng, lat);
   }
 }
