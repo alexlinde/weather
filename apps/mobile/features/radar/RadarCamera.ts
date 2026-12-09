@@ -162,6 +162,21 @@ export class RadarCamera {
     return mercatorToLngLat(m.x, m.y);
   }
 
+  /**
+   * Inverse of `unproject`: lng/lat -> screen px (CSS px), or null when the point
+   * is behind the camera or outside the viewport.
+   */
+  project(lng: number, lat: number): { x: number; y: number } | null {
+    if (this._dirty) this._recompute();
+    const m = lngLatToMercator(lng, lat);
+    const v = new THREE.Vector4(m.x, m.y, 0, 1).applyMatrix4(this._matrix);
+    if (!(v.w > 0)) return null;
+    const x = ((v.x / v.w + 1) / 2) * this.width;
+    const y = ((1 - v.y / v.w) / 2) * this.height;
+    if (!isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x > this.width || y > this.height) return null;
+    return { x, y };
+  }
+
   /** Bounding box of the visible ground area (over-estimates under high pitch). */
   getBounds(): GeoBounds {
     const corners: Array<[number, number]> = [

@@ -200,7 +200,8 @@ Diagnosing an OOM kill: `sudo dmesg -T | grep -i "killed process"` shows the ker
 Current figures for the 33-level pipeline (see `MRMS.md`), measured locally on 2026-12-08, not on the VM:
 
 - Server RSS ~566 MB steady state; peak build RSS ~1.5 GB with 3 concurrent decodes (was ~2.6 GB with 8).
-- ~19 MB RAM per cached frame (30 frames max).
+- **MRMS product sync** (MESH, VIL, echo tops, rotation, QPE; see `MRMS.md` → *Products*) adds a transient **~1.5–2 GB peak** during the 0.005° rotation decodes (it holds every decode slot; measured locally: 1.74 GB peak building frames, 2.22 GB while attaching products) and ~22 MB per cached frame (plus 2.0 MB disk and ~2.3 MB raw cache per frame). Re-check RSS on the VM after deploying (`sudo docker stats --no-stream`, OOM check below); if it OOMs, lower `TILT_CACHE_SIZE` or give the VM more RAM.
+- ~19 MB RAM per cached frame on a quiet frame, 66 MB measured on an active day (2026-12-09), 30 frames max.
 - Disk: ~2.8 MB per frame of grids, plus raw GRIB2 (33 level dirs under `data/raw/`, ~11 MB per frame) kept 1 hour: ~330 MB steady, ~650 MB in the first hour after a full 60-frame seed.
 
 The OOM history above (3.4 GB peak) was on the older 8-decode pipeline; re-check on the VM after the first deploy.

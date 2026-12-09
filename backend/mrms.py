@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 
 import boto3
 import numpy as np
@@ -20,6 +21,8 @@ from . import disk_cache
 logger = logging.getLogger(__name__)
 
 BUCKET = "noaa-mrms-pds"
+EMPTY_BODY_RETRIES = 2      # NOAA sometimes serves 0 bytes while still writing a key
+EMPTY_BODY_DELAY_S = 2.0
 
 
 @functools.lru_cache(maxsize=1)
@@ -107,20 +110,33 @@ def fetch_raw(s3_key: str, allow_download: bool = True) -> bytes:
     Checks disk cache first, falls back to S3 download (unless
     *allow_download* is False, e.g. DEV_MODE offline rebuilds).
     Raises S3KeyNotFound if the key doesn't exist in the bucket.
+
+    An empty body (read while NOAA is still writing the object) is retried
+    ``EMPTY_BODY_RETRIES`` times, never cached, and finally reported as
+    S3KeyNotFound so callers treat it as "not available yet".
     """
     cached = disk_cache.get(s3_key)
-    if cached is not None:
+    if cached:  # an empty cached file is never valid
         return cached
     if not allow_download:
         raise S3KeyNotFound(s3_key)
 
     logger.info("Downloading s3://%s/%s", BUCKET, s3_key)
     s3 = _s3_client()
-    try:
-        response = s3.get_object(Bucket=BUCKET, Key=s3_key)
-    except s3.exceptions.NoSuchKey:
+    compressed = b""
+    for attempt in range(1 + EMPTY_BODY_RETRIES):
+        try:
+            response = s3.get_object(Bucket=BUCKET, Key=s3_key)
+        except s3.exceptions.NoSuchKey:
+            raise S3KeyNotFound(s3_key)
+        compressed = response["Body"].read()
+        if compressed:
+            break
+        logger.warning("Empty body for %s (attempt %d)", s3_key, attempt + 1)
+        if attempt < EMPTY_BODY_RETRIES:
+            time.sleep(EMPTY_BODY_DELAY_S)
+    if not compressed:
         raise S3KeyNotFound(s3_key)
-    compressed = response["Body"].read()
     logger.info("Downloaded %d bytes", len(compressed))
 
     disk_cache.put(s3_key, compressed)

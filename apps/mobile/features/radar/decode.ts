@@ -7,7 +7,7 @@
  * the bytes upload straight into a DataTexture. URLs carry the frame rev
  * (`?v=`) so rebuilt frames never hit a stale immutable cache entry.
  */
-import { atlasTileUrl, compositeTileUrl, motionUrl, overviewUrl, type FrameRef } from './radar.utils';
+import { atlasTileUrl, motionUrl, overviewUrl, productTileUrl, type FrameRef } from './radar.utils';
 
 export const TILE_SIZE_PX = 256;
 export const ATLAS_WIDTH = 256;
@@ -41,16 +41,20 @@ async function loadBytes(
   }
 }
 
-/** Fetch a single-channel 256×256 composite tile (33-level fmax) as raw uint8. */
-export function loadCompositeTexels(
+/**
+ * Fetch a single-channel 256×256 2D product tile as raw uint8 (reflectivity:
+ * the 33-level composite). `frame` is the product frame ref (product rev).
+ */
+export function loadProductTexels(
   apiBase: string,
+  product: string,
   frame: FrameRef,
   z: number,
   x: number,
   y: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  return loadBytes(compositeTileUrl(apiBase, frame, z, x, y), ATLAS_WIDTH * COMPOSITE_HEIGHT, 'composite', signal);
+  return loadBytes(productTileUrl(apiBase, product, frame, z, x, y), ATLAS_WIDTH * COMPOSITE_HEIGHT, product, signal);
 }
 
 /** Fetch a single-channel 256×2048 atlas tile (8 display levels) as raw uint8. */
@@ -95,15 +99,16 @@ export interface OverviewTexels {
   bounds: { west: number; south: number; east: number; north: number };
 }
 
-/** Fetch the low-resolution full-CONUS composite (max-pooled) for a frame. */
+/** Fetch the low-resolution full-CONUS raster (max-pooled) of a product for a frame. */
 export async function loadOverviewTexels(
   apiBase: string,
   frame: FrameRef,
   factor: number,
+  product = 'reflectivity',
   signal?: AbortSignal,
 ): Promise<OverviewTexels | null> {
   try {
-    const res = await fetch(overviewUrl(apiBase, frame, factor), { signal });
+    const res = await fetch(overviewUrl(apiBase, frame, factor, product), { signal });
     if (!res.ok) return null;
     const h = (k: string) => parseFloat(res.headers.get(k) ?? 'NaN');
     const width = h('X-Width');

@@ -31,18 +31,22 @@ import {
   ATLAS_WIDTH,
   COMPOSITE_HEIGHT,
   loadAtlasTexels,
-  loadCompositeTexels,
   loadMotionTexels,
   loadOverviewTexels,
+  loadProductTexels,
 } from './decode';
 import { lngLatToMercator, metersToMercatorAlt } from './mercator';
 import {
   frameKey,
   LEVEL_HEIGHTS_M,
   levelHeightFractions,
+  lonLatToTileFraction,
   MAX_ATLAS_TEXTURES,
   MAX_COMPOSITE_TEXTURES,
   overviewFactor,
+  overviewPixel,
+  productFrameRef,
+  tilePixel,
   tileCacheTarget,
   tileSetMercatorRect,
   tileKindForMode,
@@ -50,6 +54,7 @@ import {
   type TileKind,
 } from './radar.utils';
 import type { RadarCamera } from './RadarCamera';
+import { buildProductLut, REFLECTIVITY, type ProductId, type RadarProduct } from './radarProducts.utils';
 import { RADAR_FRAG, RADAR_VERT, VOLUME_FRAG, VOLUME_VERT } from './shaders';
 import type { TileCoord, TimestampEntry, ViewMode } from './types';
 
@@ -63,6 +68,8 @@ interface SceneOptions {
   isMobile: boolean;
   basemapTemplate: string;
   requestRepaint: () => void;
+  /** Called when tile/overview data finishes loading (readout re-sample). */
+  onDataLoaded?: () => void;
 }
 
 function now(): number {
@@ -102,6 +109,8 @@ interface TileEntry {
 class TileTextureCache {
   private _textures = new Map<string, TileEntry>();
   private _loading = new Map<string, Promise<THREE.DataTexture | null>>();
+  /** 2D product the composite-kind cache holds (atlas: always reflectivity). */
+  private _product: ProductId = REFLECTIVITY;
 
   constructor(
     private _opts: {
@@ -112,9 +121,30 @@ class TileTextureCache {
     },
   ) {}
 
-  /** Keyed by timestamp + rev so a rebuilt frame is re-fetched. */
-  private _key(frame: FrameRef, z: number, x: number, y: number): string {
-    return `${frameKey(frame)}/${z}/${x}/${y}`;
+  get product(): ProductId {
+    return this._product;
+  }
+
+  /** Switch the product this cache holds; drops the previous product's tiles. */
+  setProduct(product: ProductId): void {
+    if (this._opts.kind !== 'composite' || product === this._product) return;
+    this._product = product;
+    this.clear();
+  }
+
+  /** Whether the frame carries this cache's product (reflectivity / atlas: always). */
+  available(frame: FrameRef): boolean {
+    return productFrameRef(frame, this._product) != null;
+  }
+
+  /**
+   * Keyed by product + timestamp + rev (the product's rev for non-reflectivity)
+   * so a rebuilt frame or re-fetched product is re-fetched. Null when the frame
+   * doesn't carry the product.
+   */
+  private _key(frame: FrameRef, z: number, x: number, y: number): string | null {
+    const ref = productFrameRef(frame, this._product);
+    return ref ? `${this._product}|${frameKey(ref)}/${z}/${x}/${y}` : null;
   }
 
   setMaxTextures(n: number): void {
@@ -123,11 +153,13 @@ class TileTextureCache {
   }
 
   has(frame: FrameRef, z: number, x: number, y: number): boolean {
-    return this._textures.has(this._key(frame, z, x, y));
+    const k = this._key(frame, z, x, y);
+    return k != null && this._textures.has(k);
   }
 
   get(frame: FrameRef, z: number, x: number, y: number): THREE.DataTexture | null {
-    const e = this._textures.get(this._key(frame, z, x, y));
+    const k = this._key(frame, z, x, y);
+    const e = k != null ? this._textures.get(k) : undefined;
     if (e) {
       e.lu = now();
       return e.t;
@@ -135,13 +167,30 @@ class TileTextureCache {
     return null;
   }
 
-  async load(frame: FrameRef, z: number, x: number, y: number): Promise<THREE.DataTexture | null> {
+  /**
+   * Raw byte under a fractional tile position, or null if the tile isn't
+   * loaded. Does not touch LRU order.
+   */
+  sampleAt(frame: FrameRef, z: number, x: number, y: number, fx: number, fy: number): number | null {
     const k = this._key(frame, z, x, y);
+    const e = k != null ? this._textures.get(k) : undefined;
+    const img = e?.t.image as { data?: ArrayLike<number>; width?: number } | undefined;
+    if (!img?.data || !img.width) return null;
+    const { px, py } = tilePixel(fx, fy, img.width);
+    const v = img.data[py * img.width + px];
+    return v === undefined ? null : v;
+  }
+
+  async load(frame: FrameRef, z: number, x: number, y: number): Promise<THREE.DataTexture | null> {
+    const ref = productFrameRef(frame, this._product);
+    const k = this._key(frame, z, x, y);
+    // Frame without this product: nothing to fetch (no 404s).
+    if (!ref || k == null) return null;
     const existing = this._textures.get(k);
     if (existing) return existing.t;
     const inflight = this._loading.get(k);
     if (inflight) return inflight;
-    const p = this._doLoad(k, frame, z, x, y);
+    const p = this._doLoad(k, ref, z, x, y);
     this._loading.set(k, p);
     try {
       return await p;
@@ -158,10 +207,12 @@ class TileTextureCache {
     y: number,
   ): Promise<THREE.DataTexture | null> {
     const composite = this._opts.kind === 'composite';
+    const product = this._product;
     const data = composite
-      ? await loadCompositeTexels(this._opts.apiBase, frame, z, x, y)
+      ? await loadProductTexels(this._opts.apiBase, product, frame, z, x, y)
       : await loadAtlasTexels(this._opts.apiBase, frame, z, x, y);
-    if (!data) return null;
+    // Dropped if the product changed while this tile was in flight.
+    if (!data || product !== this._product) return null;
     // R8 single-channel (WebGL2): 64 KB per composite tile, 512 KB per atlas tile.
     const height = composite ? COMPOSITE_HEIGHT : ATLAS_HEIGHT;
     const tex = new THREE.DataTexture(data, ATLAS_WIDTH, height, THREE.RedFormat, THREE.UnsignedByteType);
@@ -301,24 +352,59 @@ interface OverviewEntry {
 class OverviewTextureCache {
   private _textures = new Map<string, OverviewEntry>();
   private _loading = new Map<string, Promise<OverviewEntry | null>>();
+  private _product: ProductId = REFLECTIVITY;
 
   constructor(
     private _opts: { apiBase: string; factor: number; onLoad: () => void; maxTextures: number },
   ) {}
 
+  /** Switch product; drops the previous product's overviews. */
+  setProduct(product: ProductId): void {
+    if (product === this._product) return;
+    this._product = product;
+    this.clear();
+  }
+
+  /** Product + frame (product rev) key, or null when the frame lacks the product. */
+  key(frame: FrameRef): string | null {
+    const ref = productFrameRef(frame, this._product);
+    return ref ? `${this._product}|${frameKey(ref)}` : null;
+  }
+
   get(frame: FrameRef): OverviewEntry | null {
-    const e = this._textures.get(frameKey(frame));
+    const k = this.key(frame);
+    const e = k != null ? this._textures.get(k) : undefined;
     if (e) e.lu = now();
     return e ?? null;
   }
 
+  /** Raw overview byte at a lon/lat, or null if not loaded / outside the raster. */
+  sampleAt(frame: FrameRef, lon: number, lat: number): number | null {
+    const k = this.key(frame);
+    const e = k != null ? this._textures.get(k) : undefined;
+    const img = e?.t.image as { data?: ArrayLike<number>; width?: number; height?: number } | undefined;
+    if (!e || !img?.data || !img.width || !img.height) return null;
+    const p = overviewPixel(
+      lon,
+      lat,
+      { west: e.bounds.x, south: e.bounds.y, east: e.bounds.z, north: e.bounds.w },
+      img.width,
+      img.height,
+    );
+    if (!p) return null;
+    const v = img.data[p.py * img.width + p.px];
+    return v === undefined ? null : v;
+  }
+
   async load(frame: FrameRef): Promise<OverviewEntry | null> {
-    const k = frameKey(frame);
+    const ref = productFrameRef(frame, this._product);
+    const k = this.key(frame);
+    if (!ref || k == null) return null;
     const existing = this._textures.get(k);
     if (existing) return existing;
     const inflight = this._loading.get(k);
     if (inflight) return inflight;
-    const p = this._doLoad(k, frame);
+    const p = this._doLoad(k, ref);
     this._loading.set(k, p);
     try {
       return await p;
@@ -328,8 +414,9 @@ class OverviewTextureCache {
   }
 
   private async _doLoad(k: string, frame: FrameRef): Promise<OverviewEntry | null> {
-    const o = await loadOverviewTexels(this._opts.apiBase, frame, this._opts.factor);
-    if (!o) return null;
+    const product = this._product;
+    const o = await loadOverviewTexels(this._opts.apiBase, frame, this._opts.factor, product);
+    if (!o || product !== this._product) return null;
     const tex = new THREE.DataTexture(o.data, o.width, o.height, THREE.RedFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
@@ -352,7 +439,12 @@ class OverviewTextureCache {
   }
 
   /** Dispose overviews of frames no longer in the loop (or superseded revs). */
-  retain(keys: Set<string>): void {
+  retain(frames: readonly FrameRef[]): void {
+    const keys = new Set<string>();
+    for (const f of frames) {
+      const k = this.key(f);
+      if (k != null) keys.add(k);
+    }
     for (const [k, e] of this._textures) {
       if (!keys.has(k)) {
         e.t.dispose();
@@ -395,6 +487,9 @@ export class RadarScene {
   private _vertExag = 1.0;
   private _dbzMin = -30.0;
   private _dbzMax = 100.0;
+  /** Active 2D product (composite mode); null = reflectivity (legacy dBZ path). */
+  private _product: RadarProduct | null = null;
+  private _productLutTex: THREE.DataTexture | null = null;
 
   private _frameA = 0;
   private _frameB = 0;
@@ -455,6 +550,7 @@ export class RadarScene {
     this._apiBase = opts.apiBase;
     this._isMobile = opts.isMobile;
     this._requestRepaint = opts.requestRepaint;
+    this._onDataLoaded = opts.onDataLoaded;
 
     this._maxMotionTextures = this._isMobile ? 20 : 40;
     this._volumeAtlasHeight = this._isMobile ? 1024 : 2048;
@@ -463,6 +559,7 @@ export class RadarScene {
       this._tileLoadGen++;
       this._checkPendingReady();
       this._requestRepaint();
+      this._onDataLoaded?.();
     };
     this._compositeCache = new TileTextureCache({
       kind: 'composite',
@@ -483,6 +580,7 @@ export class RadarScene {
         // A pending zoom/pan can be applied now that the overview covers it.
         if (this._pendingTiles && this._hasOverview()) this._applyPendingTiles();
         this._requestRepaint();
+        this._onDataLoaded?.();
       },
       maxTextures: 32,
     });
@@ -496,6 +594,71 @@ export class RadarScene {
   }
 
   private _basemapTemplate: string;
+  private _onDataLoaded?: () => void;
+
+  /**
+   * Raw composite byte at a lon/lat for the frame being shown (frame A). Uses
+   * the loaded composite tile at the current visible-tile zoom, else the
+   * overview (composite mode only). Null when nothing is loaded or the point is
+   * outside data coverage. Decode with `decodeReflectivity`.
+   */
+  sampleAt(
+    lng: number,
+    lat: number,
+  ): { byte: number; source: 'tile' | 'overview'; product: ProductId } | null {
+    const frame = this._timestamps[this._frameA];
+    if (!frame?.timestamp) return null;
+    // The composite cache holds the active product; a frame without it reads "—".
+    if (!this._compositeCache.available(frame)) return null;
+    const product = this._compositeCache.product;
+    const z = this._visibleTiles[0]?.z;
+    if (z != null) {
+      const t = lonLatToTileFraction(lng, lat, z);
+      if (t) {
+        const byte = this._compositeCache.sampleAt(frame, t.z, t.x, t.y, t.fx, t.fy);
+        if (byte != null) return { byte, source: 'tile', product };
+      }
+    }
+    if (this._mode !== 'composite') return null;
+    const byte = this._overviewCache.sampleAt(frame, lng, lat);
+    return byte != null ? { byte, source: 'overview', product } : null;
+  }
+
+  /** Id of the 2D product being rendered in composite mode. */
+  get productId(): ProductId {
+    return this._product?.id ?? REFLECTIVITY;
+  }
+
+  /**
+   * Select the 2D product (composite mode). Reflectivity keeps its original
+   * dBZ shader path; other products render through a registry-built LUT. The
+   * previous product's tiles and overviews are dropped (same texture budget).
+   */
+  setProduct(product: RadarProduct | null): void {
+    const next = product && product.id !== REFLECTIVITY ? product : null;
+    if ((next?.id ?? REFLECTIVITY) === this.productId) {
+      this._product = next; // same id: refresh the registry entry
+      return;
+    }
+    this._product = next;
+    this._productLutTex?.dispose();
+    this._productLutTex = next ? this._buildProductLutTexture(next) : null;
+    this._compositeCache.setProduct(this.productId);
+    this._overviewCache.setProduct(this.productId);
+    this._overviewPrefetchKey = '';
+    // Fresh meshes: the old ones still reference the previous product's tiles.
+    this._clearMeshes();
+    this._rebuildMeshes();
+    this._prefetchOverviews();
+    this._requestRepaint();
+    this._onDataLoaded?.();
+  }
+
+  /** Whether frame A carries the active product (always true outside composite). */
+  private _productAvailable(frame: FrameRef | undefined): boolean {
+    if (!frame?.timestamp) return false;
+    return this._mode !== 'composite' || this._compositeCache.available(frame);
+  }
 
   // ── Public API ─────────────────────────────────────────────────────────
 
@@ -504,16 +667,18 @@ export class RadarScene {
     this._updateTileCacheSize();
     // Overviews are disposed with their frame (or when the frame is rebuilt).
     this._overviewCache.setMaxTextures(Math.max(2, ts.length));
-    this._overviewCache.retain(new Set(ts.filter((e) => e.timestamp).map((e) => frameKey(e))));
+    this._overviewCache.retain(ts.filter((e) => e.timestamp));
     this._prefetchOverviews();
   }
 
   /** Composite mode: newest frame's overview first, then the rest of the loop. */
   private _prefetchOverviews(): void {
     if (this._mode !== 'composite') return;
-    const frames = this._timestamps.filter((e) => e.timestamp && e.has_composite !== false);
+    const frames = this._timestamps.filter(
+      (e) => e.timestamp && e.has_composite !== false && this._compositeCache.available(e),
+    );
     if (!frames.length) return;
-    const key = frames.map((f) => frameKey(f)).join(',');
+    const key = frames.map((f) => this._overviewCache.key(f)).join(',');
     if (key === this._overviewPrefetchKey) return;
     this._overviewPrefetchKey = key;
     const newest = frames[frames.length - 1];
@@ -526,7 +691,10 @@ export class RadarScene {
   private _hasOverview(): boolean {
     if (this._mode !== 'composite') return false;
     const f = this._timestamps[this._frameA];
-    return !!f?.timestamp && !!this._overviewCache.get(f);
+    if (!f?.timestamp) return false;
+    // A frame without the product draws nothing, so new tiles can swap in now.
+    if (!this._compositeCache.available(f)) return true;
+    return !!this._overviewCache.get(f);
   }
 
   /** The tile cache the current mode renders from. */
@@ -693,6 +861,10 @@ export class RadarScene {
     if (!this._pendingTiles || !this._timestamps.length) return;
     const fA = this._timestamps[this._frameA];
     if (!fA?.timestamp) return;
+    if (!this._productAvailable(fA)) {
+      this._applyPendingTiles();
+      return;
+    }
     for (const { z, x, y } of this._pendingTiles) {
       if (!this._tileCache.has(fA, z, x, y)) {
         this._tileCache.load(fA, z, x, y);
@@ -749,6 +921,8 @@ export class RadarScene {
   hasTexturesForFrame(frameIdx: number): boolean {
     const frame = this._timestamps[frameIdx];
     if (!frame?.timestamp) return false;
+    // A frame without the active product renders nothing: don't stall the loop.
+    if (!this._productAvailable(frame)) return true;
     for (const { z, x, y } of this._visibleTiles) {
       if (!this._tileCache.has(frame, z, x, y)) return false;
     }
@@ -811,6 +985,7 @@ export class RadarScene {
     this._disposeVolumeResources();
     this._basemap?.dispose();
     this._colorRampTex?.dispose();
+    this._productLutTex?.dispose();
     this._dummyTex?.dispose();
   }
 
@@ -822,6 +997,21 @@ export class RadarScene {
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /**
+   * 256×1 product LUT. Nearest filtering: the shader reads the exact entry of
+   * the nearest byte, so hard ramp steps aren't blended across.
+   */
+  private _buildProductLutTexture(product: RadarProduct): THREE.DataTexture {
+    const tex = new THREE.DataTexture(buildProductLut(product), 256, 1, THREE.RGBAFormat);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = false;
     tex.needsUpdate = true;
     return tex;
   }
@@ -978,6 +1168,8 @@ export class RadarScene {
         u_ovBounds1: { value: new THREE.Vector4(0, 0, 1, 1) },
         u_useOverview: { value: 0.0 },
         u_excludeRect: { value: new THREE.Vector4(1, 0, 0, 0) }, // disabled
+        u_productMode: { value: 0.0 },
+        u_productLut: { value: this._productLutTex ?? this._dummyTex },
       },
     });
   }
@@ -1102,13 +1294,30 @@ export class RadarScene {
       return;
     }
 
-    const motionTex = entryA.has_motion ? this._motionCache.get(entryA) : null;
+    // Generic product path (composite mode, non-reflectivity products).
+    const product = this._mode === 'composite' ? this._product : null;
+    const productMode = product ? 1.0 : 0.0;
+    const productLut = this._productLutTex ?? this._dummyTex;
+
+    // Frame A doesn't carry the product: draw nothing for this frame.
+    if (!this._productAvailable(entryA)) {
+      for (const [, mesh] of this._tileMeshes) mesh.visible = false;
+      if (this._overviewMesh) this._overviewMesh.visible = false;
+      if (this._staleMeshes.length > 0) this._purgeStale();
+      return;
+    }
+
+    // interpolate "none" (accumulations): show frame A only, no advection/blend.
+    const step = product?.interpolate === 'none';
+    const blendB = distinctB && !step;
+
+    const motionTex = !step && entryA.has_motion ? this._motionCache.get(entryA) : null;
     const hasMotion = motionTex ? 1.0 : 0.0;
 
     // Overview fallback (composite only): current frame's overview, plus the
     // next frame's when loaded so the fallback animates/advects like tiles.
     const ovA = this._mode === 'composite' ? this._overviewCache.get(entryA) : null;
-    const ovB = ovA && distinctB ? this._overviewCache.get(entryB) : null;
+    const ovB = ovA && blendB ? this._overviewCache.get(entryB) : null;
     const applyOverview = (u: Record<string, THREE.IUniform>) => {
       if (!ovA) return;
       u.u_ovTex0.value = ovA.t;
@@ -1124,7 +1333,7 @@ export class RadarScene {
       const u = (mesh.material as THREE.ShaderMaterial).uniforms;
 
       if (texA) {
-        const texB = distinctB ? this._tileCache.get(entryB, ud.z, ud.x, ud.y) : null;
+        const texB = blendB ? this._tileCache.get(entryB, ud.z, ud.x, ud.y) : null;
         u.u_tex0.value = texA;
         u.u_tex1.value = texB || texA;
         u.u_timeMix.value = texB ? this._timeMix : 0;
@@ -1151,6 +1360,8 @@ export class RadarScene {
       u.u_motionTex.value = motionTex || this._dummyTex;
       u.u_hasMotion.value = hasMotion;
       u.u_maxDispDeg.value = this._maxDispDeg;
+      u.u_productMode.value = productMode;
+      u.u_productLut.value = productLut;
     }
 
     if (this._overviewMesh) {
@@ -1166,6 +1377,8 @@ export class RadarScene {
         u.u_motionTex.value = motionTex || this._dummyTex;
         u.u_hasMotion.value = hasMotion;
         u.u_maxDispDeg.value = this._maxDispDeg;
+        u.u_productMode.value = productMode;
+        u.u_productLut.value = productLut;
       }
     }
 

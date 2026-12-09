@@ -81,6 +81,15 @@ components read the selected one through `useSelectedLocationWeather`.
   Composite mode uses `composite-raw` tiles plus the `overview-raw` fallback; 3D/volume use
   `atlas-raw` (8 display levels). The 33 MRMS levels are altitudes in km MSL, not tilt angles.
   Data format, levels, endpoints: see `docs/MRMS.md`, not here.
+- Products: MESH, VIL, EchoTop_18, RotationTrack60min, RadarOnly_QPE_01H are 2D layers
+  (`/api/radar/products`, `product-raw/{product}/...`, `overview-raw?product=`, `products: {id: rev}`
+  in timestamps). `backend/products.py` is the single source of truth for codecs, ramps (AWIPS II
+  colormaps) and legends; the client builds a LUT from it (`radarProducts.utils.ts`) and renders
+  non-reflectivity bytes through the composite shader's `u_productMode` path. 2D only: picking a
+  product in 3D/volume switches to composite, entering 3D/volume resets to reflectivity.
+- Readout: tap drops a pin, long-press then drag moves it, web has a hover bar; value is sampled
+  from loaded tile bytes (`RadarScene.sampleAt`), plus lat/lon and distance/bearing from the
+  selected location.
 - Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
   dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is
   origin-restricted: native iOS tile requests send no Origin header and get 403 (unresolved).

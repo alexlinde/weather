@@ -14,7 +14,100 @@ import {
   tileUvToLonLat,
   tileCacheTarget,
   tileKindForMode,
+  lonLatToTileFraction,
+  tilePixel,
+  overviewPixel,
+  productFrameRef,
+  productTileUrl,
+  haversineKm,
+  haversineMi,
+  initialBearingDeg,
+  compassLabel,
 } from './radar.utils';
+
+describe('readout sampling math', () => {
+  it('lonLatToTileFraction round-trips with tileUvToLonLat', () => {
+    const t = lonLatToTileFraction(-98.3, 39.2, 6)!;
+    const back = tileUvToLonLat(t.z, t.x, t.y, t.fx, 1 - t.fy);
+    expect(back.lon).toBeCloseTo(-98.3, 6);
+    expect(back.lat).toBeCloseTo(39.2, 6);
+  });
+
+  it('puts the world corners in tile 0/0', () => {
+    const t = lonLatToTileFraction(-180, 85, 3)!;
+    expect([t.x, t.y]).toEqual([0, 0]);
+    expect(lonLatToTileFraction(0, 90, 3)).toBeNull();
+  });
+
+  it('maps fractions to inclusive pixels', () => {
+    expect(tilePixel(0, 0)).toEqual({ px: 0, py: 0 });
+    expect(tilePixel(1, 1)).toEqual({ px: 255, py: 255 });
+    expect(tilePixel(0.5, 0.25)).toEqual({ px: 128, py: 64 });
+  });
+
+  it('looks up overview pixels and rejects outside bounds', () => {
+    const b = { west: -130, south: 20, east: -60, north: 55 };
+    expect(overviewPixel(-130, 55, b, 100, 50)).toEqual({ px: 0, py: 0 });
+    expect(overviewPixel(-60, 20, b, 100, 50)).toEqual({ px: 99, py: 49 });
+    expect(overviewPixel(-95, 37.5, b, 100, 50)).toEqual({ px: 50, py: 25 });
+    expect(overviewPixel(-140, 40, b, 100, 50)).toBeNull();
+  });
+
+});
+
+describe('product frame refs and URLs', () => {
+  const frame = { timestamp: '2026-12-09T17:52:39Z', rev: 11, motion_rev: 3, products: { mesh: 42 } };
+
+  it('reflectivity uses the frame itself; products their own rev; missing = null', () => {
+    expect(productFrameRef(frame, 'reflectivity')).toBe(frame);
+    expect(productFrameRef(frame, 'mesh')).toEqual({ timestamp: frame.timestamp, rev: 42, motion_rev: 3 });
+    expect(productFrameRef(frame, 'vil')).toBeNull();
+    expect(productFrameRef({ timestamp: 't' }, 'vil')).toBeNull();
+  });
+
+  it('reflectivity stays on composite-raw; products use product-raw with the product rev', () => {
+    expect(productTileUrl('', 'reflectivity', frame, 6, 1, 2)).toBe(
+      compositeTileUrl('', frame, 6, 1, 2),
+    );
+    const ref = productFrameRef(frame, 'mesh')!;
+    expect(productTileUrl('http://h', 'mesh', ref, 6, 1, 2)).toBe(
+      'http://h/api/radar/product-raw/mesh/2026-12-09T17%3A52%3A39Z/6/1/2.bin?v=42',
+    );
+  });
+
+  it('overview URLs carry the product and its rev', () => {
+    expect(overviewUrl('', { timestamp: 't', rev: 42 }, 4, 'mesh')).toBe(
+      '/api/radar/overview-raw/t.bin?factor=4&product=mesh&v=42',
+    );
+    expect(overviewUrl('', { timestamp: 't', rev: 9 }, 8, 'reflectivity')).toBe(
+      '/api/radar/overview-raw/t.bin?factor=8&v=9',
+    );
+  });
+});
+
+describe('geo helpers', () => {
+  it('haversine: 1 degree of latitude is ~111.2 km', () => {
+    expect(haversineKm(40, -100, 41, -100)).toBeCloseTo(111.2, 0);
+    expect(haversineMi(40, -100, 41, -100)).toBeCloseTo(69.1, 0);
+    expect(haversineKm(10, 10, 10, 10)).toBe(0);
+  });
+
+  it('bearing: cardinal directions', () => {
+    expect(initialBearingDeg(0, 0, 1, 0)).toBeCloseTo(0, 6);
+    expect(initialBearingDeg(0, 0, 0, 1)).toBeCloseTo(90, 6);
+    expect(initialBearingDeg(0, 0, -1, 0)).toBeCloseTo(180, 6);
+    expect(initialBearingDeg(0, 0, 0, -1)).toBeCloseTo(270, 6);
+  });
+
+  it('compass label has 16 points and wraps', () => {
+    expect(compassLabel(0)).toBe('N');
+    expect(compassLabel(359)).toBe('N');
+    expect(compassLabel(90)).toBe('E');
+    expect(compassLabel(202.5)).toBe('SSW');
+    expect(compassLabel(315)).toBe('NW');
+    expect(compassLabel(-90)).toBe('W');
+  });
+});
 
 describe('level heights', () => {
   it('are the MRMS level names in km', () => {
