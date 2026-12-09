@@ -5,11 +5,13 @@
  * automatic pitch applied when switching to 3D/volume view modes.
  *
  * Readout gestures: a tap drops/moves the pin; a long-press then drag moves it.
- * Composition: `Exclusive(pinDrag, Simultaneous(pan, pinch), tap)`. Lower-priority
- * gestures wait for higher ones to fail, so
+ * Composition: `Race(pinDrag, Simultaneous(pan, pinch), tap)`. The first gesture to
+ * activate wins and cancels the others:
  *  - holding still ~350 ms activates pinDrag (pan/tap cancelled),
- *  - moving earlier fails pinDrag and the pan takes over (tap never fires),
- *  - a quick touch with no movement fails pinDrag and pan, then the tap fires.
+ *  - moving earlier fails pinDrag and the pan activates (tap never fires),
+ *  - a quick touch with no movement activates only the tap on release.
+ * (`Exclusive` was tried first: on web the tap never fired because it waited on
+ * the pan, which does not fail on a stationary press.)
  *
  * Handlers run on the JS thread (`runOnJS(true)`) so they can call straight into
  * the controller's camera math.
@@ -80,6 +82,6 @@ export function useRadarGestures(controller: RadarController | null) {
       .onUpdate((e) => placePin(e.x, e.y))
       .runOnJS(true);
 
-    return Gesture.Exclusive(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
+    return Gesture.Race(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
   }, [controller]);
 }
