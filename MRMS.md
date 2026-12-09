@@ -146,10 +146,22 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/composite-raw/{ts}/{z}/{x}/{y}.bin` | 256×256 (64 KB): the 33-level composite | composite (2D) mode |
 | `/api/radar/atlas-raw/{ts}/{z}/{x}/{y}.bin` | 256×2048 (512 KB): 8 stacked display-level bands | 3D and volume modes |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
+| `/api/radar/overview-raw/{ts}.bin?factor=4\|8` | low-res full-CONUS composite (`X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
 
 For each tile, `_TileSampler` computes the Mercator-correct nearest-neighbour sampling once (pixel positions span [0, 1] inclusive, so adjacent tiles agree at their seams), then samples each sparse grid. Encoding: `uint8 = round((dBZ + 30) * 2)`, NaN/zero → 0 (no echo); rows are north-first. The GPU reverses this with `dBZ = pixel / 2 - 30`. Atlas bands are ordered bottom-up: rows 0–255 = 00.50 (0.5 km) … rows 1792–2047 = 19.00 (19 km).
 
 Render cost: composite ~5 ms per z4 tile (~1 ms at z5+); atlas ~30 ms per z4 tile. On-demand rendering is fast enough, but z=4 composite tiles (8 per frame) are pre-rendered for new frames because it is nearly free (~40 ms and ~0.5 MB per frame) and removes the cold-start latency of the default viewport. The old PNG atlas endpoint and its z4/z5 PNG pre-render had no callers and were removed.
+
+### Overview (low-resolution full-CONUS composite)
+
+`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~15 ms). It uses the same uint8 encoding as the tiles and is cached per `(ts, rev, factor)`.
+
+| factor | resolution | raster | raw | gzip (storm stamp 20261208-224842) | 30 frames on GPU |
+|---|---|---|---|---|---|
+| 8 (mobile) | 0.08° ≈ 6–9 km | 875×438 | 374 KB | 18 KB | ≈ 11.5 MB |
+| 4 (desktop) | 0.04° ≈ 3–4.5 km | 1750×875 | 1.5 MB | 56 KB | ≈ 46 MB |
+
+Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 keeps mobile within its ~15 MB overview budget and is only ~2× magnified at z5.
 
 ## Frontend Texture Management
 
@@ -166,6 +178,14 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 - **Composite:** `min(cap, max(24, visibleTiles × frameCount))`, cap 450 (mobile, ≈ 29 MB) / 900 (desktop, ≈ 58 MB). The whole 30-frame loop fits, so a loop no longer re-fetches every tile on every pass. Before, a 6-frame window meant 226 requests for 40 unique tiles.
 - **Atlas (3D/volume):** `min(cap, max(24, visibleTiles × 6))`, cap 80 (mobile) / 150 (desktop).
 - **Cross-zoom eviction:** `evictByZ(keepZs)` after every mesh rebuild drops tiles from previous zoom levels from both caches.
+
+### Overview fallback (composite mode)
+
+On every `/timestamps` update the client loads the newest frame's overview first, then the rest of the loop. Overviews are R8 textures, one per frame. They are disposed when their frame leaves the loop or is rebuilt with a new rev, and count toward the texture budget: mobile ≈ 29 MB of tiles + 11.5 MB of overviews.
+
+- A tile mesh whose composite texture for the current frame isn't loaded renders from the overview instead (`u_useOverview`). It samples by converting the fragment's Mercator position to lon/lat, since the overview is a regular lat/lon grid, and keeps the same motion-advected interpolation between frames A and B.
+- A full-CONUS background mesh renders the overview everywhere **outside** the visible tile set: it discards inside `u_excludeRect`, the Mercator rect of the tile meshes. So each screen area is drawn by exactly one mesh and nothing is alpha-blended twice.
+- When the current frame's overview is loaded, zoom/pan applies the new tile set immediately and drops the stale meshes, instead of waiting up to 3 s for every new tile.
 
 ### Motion cache: bounded LRU
 

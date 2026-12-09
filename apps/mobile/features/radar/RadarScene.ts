@@ -14,6 +14,13 @@
  *
  * Composite mode loads /composite-raw tiles; 3D/volume load the 8-band
  * /atlas-raw tiles, only while one of those modes is active.
+ *
+ * Composite mode also loads a per-frame low-res full-CONUS overview
+ * (/overview-raw). Any tile whose composite texture for the current frame isn't
+ * loaded yet renders from the overview instead, and a background mesh renders
+ * the overview everywhere outside the visible tile set, so panning/zooming
+ * never shows empty areas. Each screen area is drawn by exactly one mesh
+ * (tile *or* overview), so nothing is alpha-blended twice.
  */
 import * as THREE from 'three';
 
@@ -26,15 +33,18 @@ import {
   loadAtlasTexels,
   loadCompositeTexels,
   loadMotionTexels,
+  loadOverviewTexels,
 } from './decode';
-import { metersToMercatorAlt } from './mercator';
+import { lngLatToMercator, metersToMercatorAlt } from './mercator';
 import {
   frameKey,
   LEVEL_HEIGHTS_M,
   levelHeightFractions,
   MAX_ATLAS_TEXTURES,
   MAX_COMPOSITE_TEXTURES,
+  overviewFactor,
   tileCacheTarget,
+  tileSetMercatorRect,
   tileKindForMode,
   type FrameRef,
   type TileKind,
@@ -279,6 +289,96 @@ class MotionTextureCache {
   }
 }
 
+// ── Overview texture cache ───────────────────────────────────────────────────
+
+interface OverviewEntry {
+  t: THREE.DataTexture;
+  bounds: THREE.Vector4; // west, south, east, north (outer edges, degrees)
+  lu: number;
+}
+
+/** One low-res overview texture per frame; disposed when its frame leaves the loop. */
+class OverviewTextureCache {
+  private _textures = new Map<string, OverviewEntry>();
+  private _loading = new Map<string, Promise<OverviewEntry | null>>();
+
+  constructor(
+    private _opts: { apiBase: string; factor: number; onLoad: () => void; maxTextures: number },
+  ) {}
+
+  get(frame: FrameRef): OverviewEntry | null {
+    const e = this._textures.get(frameKey(frame));
+    if (e) e.lu = now();
+    return e ?? null;
+  }
+
+  async load(frame: FrameRef): Promise<OverviewEntry | null> {
+    const k = frameKey(frame);
+    const existing = this._textures.get(k);
+    if (existing) return existing;
+    const inflight = this._loading.get(k);
+    if (inflight) return inflight;
+    const p = this._doLoad(k, frame);
+    this._loading.set(k, p);
+    try {
+      return await p;
+    } finally {
+      this._loading.delete(k);
+    }
+  }
+
+  private async _doLoad(k: string, frame: FrameRef): Promise<OverviewEntry | null> {
+    const o = await loadOverviewTexels(this._opts.apiBase, frame, this._opts.factor);
+    if (!o) return null;
+    const tex = new THREE.DataTexture(o.data, o.width, o.height, THREE.RedFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = false;
+    tex.flipY = false; // row 0 = north, sampled with t.y = (north - lat) / (north - south)
+    tex.needsUpdate = true;
+    const b = o.bounds;
+    const entry = { t: tex, bounds: new THREE.Vector4(b.west, b.south, b.east, b.north), lu: now() };
+    this._textures.set(k, entry);
+    this._evict();
+    this._opts.onLoad();
+    return entry;
+  }
+
+  setMaxTextures(n: number): void {
+    this._opts.maxTextures = n;
+    this._evict();
+  }
+
+  /** Dispose overviews of frames no longer in the loop (or superseded revs). */
+  retain(keys: Set<string>): void {
+    for (const [k, e] of this._textures) {
+      if (!keys.has(k)) {
+        e.t.dispose();
+        this._textures.delete(k);
+      }
+    }
+  }
+
+  private _evict(): void {
+    if (this._textures.size <= this._opts.maxTextures) return;
+    const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
+    for (const [k, e] of arr.slice(0, arr.length - this._opts.maxTextures)) {
+      e.t.dispose();
+      this._textures.delete(k);
+    }
+  }
+
+  clear(): void {
+    for (const [, e] of this._textures) e.t.dispose();
+    this._textures.clear();
+  }
+}
+
+// Geographic extent of the background overview mesh (a bit beyond the MRMS grid).
+const OVERVIEW_MESH_BOUNDS = { west: -131, south: 19, east: -59, north: 56 };
+
 // ── Radar scene ──────────────────────────────────────────────────────────────
 
 export class RadarScene {
@@ -307,6 +407,11 @@ export class RadarScene {
   private _compositeCache: TileTextureCache;
   /** 8-band atlas tiles (3D / volume modes only). */
   private _atlasCache: TileTextureCache;
+  /** Low-res full-CONUS overview per frame (composite mode only). */
+  private _overviewCache: OverviewTextureCache;
+  /** Full-CONUS background mesh drawing the overview outside the tile set. */
+  private _overviewMesh: THREE.Mesh | null = null;
+  private _overviewPrefetchKey = '';
   private _motionCache: MotionTextureCache;
   private _motionBounds = new THREE.Vector4(-130, 20, -60, 55);
   private _maxDispDeg = 0.5;
@@ -371,6 +476,16 @@ export class RadarScene {
       onLoad: onTileLoad,
       maxTextures: this._isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop,
     });
+    this._overviewCache = new OverviewTextureCache({
+      apiBase: this._apiBase,
+      factor: overviewFactor(this._isMobile),
+      onLoad: () => {
+        // A pending zoom/pan can be applied now that the overview covers it.
+        if (this._pendingTiles && this._hasOverview()) this._applyPendingTiles();
+        this._requestRepaint();
+      },
+      maxTextures: 32,
+    });
     this._motionCache = new MotionTextureCache({
       apiBase: this._apiBase,
       onLoad: () => this._requestRepaint(),
@@ -387,6 +502,31 @@ export class RadarScene {
   setTimestamps(ts: TimestampEntry[]): void {
     this._timestamps = ts;
     this._updateTileCacheSize();
+    // Overviews are disposed with their frame (or when the frame is rebuilt).
+    this._overviewCache.setMaxTextures(Math.max(2, ts.length));
+    this._overviewCache.retain(new Set(ts.filter((e) => e.timestamp).map((e) => frameKey(e))));
+    this._prefetchOverviews();
+  }
+
+  /** Composite mode: newest frame's overview first, then the rest of the loop. */
+  private _prefetchOverviews(): void {
+    if (this._mode !== 'composite') return;
+    const frames = this._timestamps.filter((e) => e.timestamp && e.has_composite !== false);
+    if (!frames.length) return;
+    const key = frames.map((f) => frameKey(f)).join(',');
+    if (key === this._overviewPrefetchKey) return;
+    this._overviewPrefetchKey = key;
+    const newest = frames[frames.length - 1];
+    void this._overviewCache.load(newest).then(() => {
+      for (let i = frames.length - 2; i >= 0; i--) void this._overviewCache.load(frames[i]);
+    });
+  }
+
+  /** Whether the current frame's overview is loaded (composite mode). */
+  private _hasOverview(): boolean {
+    if (this._mode !== 'composite') return false;
+    const f = this._timestamps[this._frameA];
+    return !!f?.timestamp && !!this._overviewCache.get(f);
   }
 
   /** The tile cache the current mode renders from. */
@@ -444,6 +584,7 @@ export class RadarScene {
     // 3D/volume. Composite tiles are kept (small) so switching back is instant.
     if (prevKind === 'atlas' && tileKindForMode(mode) === 'composite') this._atlasCache.clear();
     this._updateTileCacheSize();
+    this._prefetchOverviews();
     this._rebuildMeshes();
     this._requestRepaint();
   }
@@ -486,6 +627,12 @@ export class RadarScene {
 
     this._pendingTiles = tiles;
     this._updateTileCacheSize();
+    if (this._hasOverview()) {
+      // The overview covers new tiles until their textures arrive: swap now.
+      this._startPrefetchPending();
+      this._applyPendingTiles();
+      return;
+    }
     this._pendingTilesTimer = setTimeout(() => this._applyPendingTiles(), 3000);
     this._startPrefetchPending();
     this._checkPendingReady();
@@ -658,6 +805,7 @@ export class RadarScene {
   dispose(): void {
     this._compositeCache.clear();
     this._atlasCache.clear();
+    this._overviewCache.clear();
     this._motionCache.clear();
     this._clearMeshes();
     this._disposeVolumeResources();
@@ -707,10 +855,55 @@ export class RadarScene {
       }
     }
 
+    this._syncOverviewMesh();
     this._pruneCrossZoomTiles();
 
+    if (this._hasOverview()) {
+      // New meshes fall back to the overview, so stale meshes (other zoom /
+      // position) can go now; keeping them would draw areas twice.
+      this._purgeStale();
+      return;
+    }
     if (this._stalePurgeTimer) clearTimeout(this._stalePurgeTimer);
     this._stalePurgeTimer = setTimeout(() => this._purgeStale(), 3000);
+  }
+
+  /** Create/remove the full-CONUS overview background mesh for the current mode. */
+  private _syncOverviewMesh(): void {
+    if (!this._scene) return;
+    if (this._mode !== 'composite') {
+      if (this._overviewMesh) {
+        this._overviewMesh.geometry.dispose();
+        (this._overviewMesh.material as THREE.Material).dispose();
+        this._scene.remove(this._overviewMesh);
+        this._overviewMesh = null;
+      }
+      return;
+    }
+    if (!this._overviewMesh) {
+      const b = OVERVIEW_MESH_BOUNDS;
+      const p0 = lngLatToMercator(b.west, b.north);
+      const p1 = lngLatToMercator(b.east, b.south);
+      const positions = new Float32Array([
+        p0.x, p0.y, 0, p1.x, p0.y, 0, p0.x, p1.y, 0, p1.x, p1.y, 0,
+      ]);
+      // uv = world mercator (x, 1 - y): the shader then treats it as tile z=0.
+      const uvs = new Float32Array([p0.x, 1 - p0.y, p1.x, 1 - p0.y, p0.x, 1 - p1.y, p1.x, 1 - p1.y]);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex([0, 2, 1, 1, 2, 3]);
+      const mesh = new THREE.Mesh(geo, this._createRadarMaterial(0, 0, 0, -1));
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      mesh.visible = false;
+      this._scene.add(mesh);
+      this._overviewMesh = mesh;
+    }
+    const rect = tileSetMercatorRect(this._visibleTiles);
+    const u = (this._overviewMesh.material as THREE.ShaderMaterial).uniforms;
+    (u.u_excludeRect.value as THREE.Vector4).set(...(rect ?? [1, 0, 0, 0]));
   }
 
   private _pruneCrossZoomTiles(): void {
@@ -742,7 +935,19 @@ export class RadarScene {
   private _addTileMesh(z: number, x: number, y: number, mz: number, tiltIndex: number): void {
     if (!this._scene) return;
     const geo = buildTileGeometry(z, x, y, mz);
-    const mat = new THREE.ShaderMaterial({
+    const mat = this._createRadarMaterial(z, x, y, tiltIndex);
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    mesh.userData = { z, x, y };
+    this._scene.add(mesh);
+    this._tileMeshes.set(`${z}/${x}/${y}/${tiltIndex}`, mesh);
+  }
+
+  private _createRadarMaterial(z: number, x: number, y: number, tiltIndex: number): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
       vertexShader: RADAR_VERT,
       fragmentShader: RADAR_FRAG,
       transparent: true,
@@ -767,16 +972,14 @@ export class RadarScene {
         u_tileZ: { value: z },
         u_motionBounds: { value: this._motionBounds },
         u_maxDispDeg: { value: this._maxDispDeg },
+        u_ovTex0: { value: this._dummyTex },
+        u_ovTex1: { value: this._dummyTex },
+        u_ovBounds0: { value: new THREE.Vector4(0, 0, 1, 1) },
+        u_ovBounds1: { value: new THREE.Vector4(0, 0, 1, 1) },
+        u_useOverview: { value: 0.0 },
+        u_excludeRect: { value: new THREE.Vector4(1, 0, 0, 0) }, // disabled
       },
     });
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.matrixAutoUpdate = false;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 1;
-    mesh.userData = { z, x, y };
-    this._scene.add(mesh);
-    this._tileMeshes.set(`${z}/${x}/${y}/${tiltIndex}`, mesh);
   }
 
   private _buildVolumeMesh(): void {
@@ -902,6 +1105,18 @@ export class RadarScene {
     const motionTex = entryA.has_motion ? this._motionCache.get(entryA) : null;
     const hasMotion = motionTex ? 1.0 : 0.0;
 
+    // Overview fallback (composite only): current frame's overview, plus the
+    // next frame's when loaded so the fallback animates/advects like tiles.
+    const ovA = this._mode === 'composite' ? this._overviewCache.get(entryA) : null;
+    const ovB = ovA && distinctB ? this._overviewCache.get(entryB) : null;
+    const applyOverview = (u: Record<string, THREE.IUniform>) => {
+      if (!ovA) return;
+      u.u_ovTex0.value = ovA.t;
+      u.u_ovBounds0.value = ovA.bounds;
+      u.u_ovTex1.value = (ovB ?? ovA).t;
+      u.u_ovBounds1.value = (ovB ?? ovA).bounds;
+    };
+
     let allTextured = true;
     for (const [, mesh] of this._tileMeshes) {
       const ud = mesh.userData as { z: number; x: number; y: number };
@@ -913,9 +1128,18 @@ export class RadarScene {
         u.u_tex0.value = texA;
         u.u_tex1.value = texB || texA;
         u.u_timeMix.value = texB ? this._timeMix : 0;
+        u.u_useOverview.value = 0.0;
+        mesh.visible = true;
+      } else if (ovA) {
+        // Tile for this frame not loaded yet: draw this area from the overview.
+        allTextured = false;
+        applyOverview(u);
+        u.u_timeMix.value = ovB ? this._timeMix : 0;
+        u.u_useOverview.value = 1.0;
         mesh.visible = true;
       } else {
         allTextured = false;
+        u.u_useOverview.value = 0.0;
         if (u.u_tex0.value === this._dummyTex) {
           mesh.visible = false;
         }
@@ -929,7 +1153,23 @@ export class RadarScene {
       u.u_maxDispDeg.value = this._maxDispDeg;
     }
 
-    if (allTextured && this._staleMeshes.length > 0) {
+    if (this._overviewMesh) {
+      const u = (this._overviewMesh.material as THREE.ShaderMaterial).uniforms;
+      this._overviewMesh.visible = !!ovA;
+      if (ovA) {
+        applyOverview(u);
+        u.u_useOverview.value = 1.0;
+        u.u_timeMix.value = ovB ? this._timeMix : 0;
+        u.u_opacity.value = this._opacity;
+        u.u_dbzMin.value = this._dbzMin;
+        u.u_dbzMax.value = this._dbzMax;
+        u.u_motionTex.value = motionTex || this._dummyTex;
+        u.u_hasMotion.value = hasMotion;
+        u.u_maxDispDeg.value = this._maxDispDeg;
+      }
+    }
+
+    if ((allTextured || ovA) && this._staleMeshes.length > 0) {
       this._purgeStale();
     }
   }
@@ -1030,5 +1270,11 @@ export class RadarScene {
       this._scene?.remove(mesh);
     }
     this._tileMeshes.clear();
+    if (this._overviewMesh) {
+      this._overviewMesh.geometry.dispose();
+      (this._overviewMesh.material as THREE.Material).dispose();
+      this._scene?.remove(this._overviewMesh);
+      this._overviewMesh = null;
+    }
   }
 }

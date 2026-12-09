@@ -7,7 +7,7 @@
  * the bytes upload straight into a DataTexture. URLs carry the frame rev
  * (`?v=`) so rebuilt frames never hit a stale immutable cache entry.
  */
-import { atlasTileUrl, compositeTileUrl, motionUrl, type FrameRef } from './radar.utils';
+import { atlasTileUrl, compositeTileUrl, motionUrl, overviewUrl, type FrameRef } from './radar.utils';
 
 export const TILE_SIZE_PX = 256;
 export const ATLAS_WIDTH = 256;
@@ -83,6 +83,40 @@ export async function loadMotionTexels(
     if ((err as Error)?.name !== 'AbortError') {
       // eslint-disable-next-line no-console
       console.warn('motion load failed', frame.timestamp, err);
+    }
+    return null;
+  }
+}
+
+export interface OverviewTexels {
+  data: Uint8Array<ArrayBuffer>; // R8, row-major, north-first
+  width: number;
+  height: number;
+  bounds: { west: number; south: number; east: number; north: number };
+}
+
+/** Fetch the low-resolution full-CONUS composite (max-pooled) for a frame. */
+export async function loadOverviewTexels(
+  apiBase: string,
+  frame: FrameRef,
+  factor: number,
+  signal?: AbortSignal,
+): Promise<OverviewTexels | null> {
+  try {
+    const res = await fetch(overviewUrl(apiBase, frame, factor), { signal });
+    if (!res.ok) return null;
+    const h = (k: string) => parseFloat(res.headers.get(k) ?? 'NaN');
+    const width = h('X-Width');
+    const height = h('X-Height');
+    const bounds = { west: h('X-West'), south: h('X-South'), east: h('X-East'), north: h('X-North') };
+    const buf = await res.arrayBuffer();
+    if (!width || !height || buf.byteLength < width * height) return null;
+    if (![bounds.west, bounds.south, bounds.east, bounds.north].every(Number.isFinite)) return null;
+    return { data: new Uint8Array(buf), width, height, bounds };
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError') {
+      // eslint-disable-next-line no-console
+      console.warn('overview load failed', frame.timestamp, err);
     }
     return null;
   }

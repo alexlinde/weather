@@ -51,11 +51,39 @@ export const RADAR_FRAG = `
   uniform vec4  u_motionBounds;
   uniform float u_maxDispDeg;
 
+  // Overview fallback (composite mode): low-res lat/lon rasters for frames A/B.
+  // Bounds are outer edges (west, south, east, north) in degrees.
+  uniform sampler2D u_ovTex0;
+  uniform sampler2D u_ovTex1;
+  uniform vec4  u_ovBounds0;
+  uniform vec4  u_ovBounds1;
+  uniform float u_useOverview;
+  // Mercator rect (x0, y0, x1, y1) drawn by tile meshes; the full-CONUS
+  // background mesh discards inside it so no area is drawn twice. x0 > x1 = off.
+  uniform vec4  u_excludeRect;
+
   varying vec2 v_uv;
 
   ${COLORIZE_GLSL}
 
   #define M_PI 3.14159265359
+
+  // Tile uv → lon/lat. With u_tileZ = u_tileX = u_tileY = 0 the uv is world
+  // mercator (background mesh).
+  vec2 uvToLonLat(vec2 uv) {
+    float n = pow(2.0, u_tileZ);
+    float lon = (u_tileX + uv.x) / n * 360.0 - 180.0;
+    float mercY = (u_tileY + 1.0 - uv.y) / n;
+    float lat = atan(sinh(M_PI * (1.0 - 2.0 * mercY))) * 180.0 / M_PI;
+    return vec2(lon, lat);
+  }
+
+  // The overview is a regular lat/lon grid, row-major north-first, unflipped.
+  float sampleOverview(sampler2D tex, vec4 b, vec2 lonLat) {
+    vec2 t = vec2((lonLat.x - b.x) / (b.z - b.x), (b.w - lonLat.y) / (b.w - b.y));
+    if (t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0) return 0.0;
+    return texture2D(tex, t).r;
+  }
 
   // band < 0: single-band composite tile (256×256); else one of 8 atlas bands.
   float sampleBand(sampler2D tex, vec2 uv, int band) {
@@ -107,14 +135,39 @@ export const RADAR_FRAG = `
     return mix(sampleBand(u_tex0, uv, band), sampleBand(u_tex1, uv, band), alpha);
   }
 
+  // Same semi-Lagrangian advection as sampleInterp, on the overview rasters.
+  float sampleOverviewInterp(vec2 uv, vec2 uvDisp, float conf) {
+    float alpha = u_timeMix;
+    float crossfade = mix(sampleOverview(u_ovTex0, u_ovBounds0, uvToLonLat(uv)),
+                          sampleOverview(u_ovTex1, u_ovBounds1, uvToLonLat(uv)), alpha);
+    if (conf > 0.01) {
+      float advected = mix(
+        sampleOverview(u_ovTex0, u_ovBounds0, uvToLonLat(uv - alpha * uvDisp)),
+        sampleOverview(u_ovTex1, u_ovBounds1, uvToLonLat(uv + (1.0 - alpha) * uvDisp)),
+        alpha);
+      return mix(crossfade, advected, conf);
+    }
+    return crossfade;
+  }
+
   void main() {
+    if (u_excludeRect.x <= u_excludeRect.z) {
+      float n = pow(2.0, u_tileZ);
+      vec2 m = vec2((u_tileX + v_uv.x) / n, (u_tileY + 1.0 - v_uv.y) / n);
+      if (m.x >= u_excludeRect.x && m.x < u_excludeRect.z &&
+          m.y >= u_excludeRect.y && m.y < u_excludeRect.w) discard;
+    }
+
     vec2 uvDisp;
     float conf;
     getMotion(v_uv, uvDisp, conf);
 
     // Composite mode (u_tiltIndex < 0) samples the precomputed 33-level
-    // composite tile; 3D mode samples its level's atlas band.
-    float encoded = sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
+    // composite tile — or the overview where that tile isn't loaded yet;
+    // 3D mode samples its level's atlas band.
+    float encoded = u_useOverview > 0.5
+      ? sampleOverviewInterp(v_uv, uvDisp, conf)
+      : sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
     vec4 col = colorize(encoded);
     if (col.a < 0.01) discard;
     if (u_tiltIndex < 0) {
