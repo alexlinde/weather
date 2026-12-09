@@ -1,6 +1,6 @@
 # GR2Analyst-Inspired Radar Interpretation Features
 
-**Status: wishlist, none of this is implemented.** Written when the radar was a MapLibre/DOM
+**Status: partly implemented.** The cursor readout (item 1), distance/bearing (item 5, in the readout) and VIL / Echo Tops / MESH / rotation tracks (item 2, via MRMS's own products) are done; the rest is wishlist. Written when the radar was a MapLibre/DOM
 frontend; the file/function names below have been updated to the current stack (custom
 three.js GL radar in `apps/mobile/features/radar/`, no MapLibre). The pipeline now
 fetches all 33 altitude levels (km MSL, not tilt angles), serves the composite as its own tile
@@ -13,7 +13,9 @@ The app already handles several GR2Analyst concepts: multi-level reflectivity, c
 
 ## Recommended features, in priority order
 
-### 1. Cursor data readout (highest priority)
+### 1. Cursor data readout (highest priority) — IMPLEMENTED
+
+**Implemented as a tap readout** (see `MRMS.md` → *Tap readout*): a tap drops a pin, a 350 ms long-press then drag moves it (`useRadarGestures.ts`), and web also has a hover bar. It shows the value of the selected product in its display units, lat/lon, and distance/bearing from the selected location (`RadarReadout.tsx`, `RadarPinMarker.tsx`, `radarReadout.store.ts`; `RadarCamera.project()` for the marker, `RadarScene.sampleAt` for the value from the loaded tile bytes). There is no always-visible bottom bar and no altitude (composite only). The original design notes follow.
 
 GR2Analyst's readout bar is always visible at the bottom of the screen, showing the exact dBZ, lat/lon, and altitude under the mouse. This is the single most useful feature for interpretation — without it, the user is guessing from color alone.
 
@@ -23,7 +25,9 @@ GR2Analyst's readout bar is always visible at the bottom of the screen, showing 
 - Add a readout bar to `features/radar/components/` next to `RadarControls`
 - Wire pointer-move (web) / long-press (native) in `useRadarGestures.ts` to update it
 
-### 2. Derived products: VIL and Echo Tops
+### 2. Derived products: VIL and Echo Tops — IMPLEMENTED (as MRMS products)
+
+**Implemented without any GPU computation:** MRMS publishes `VIL`, `EchoTop_18`, `MESH`, `RotationTrack60min` and `RadarOnly_QPE_01H` itself, so they are fetched and served as 2D layers (see `MRMS.md` → *Products*), not derived from our 33 levels. Rotation tracks are an MRMS proxy for rotation (max 0–2 km azimuthal shear); true velocity still needs NEXRAD Level II/III. The GPU/backend-derived designs below were not used and are kept for reference only.
 
 GR2Analyst displays VIL (Vertically Integrated Liquid) and Echo Tops alongside reflectivity. These are the primary tools for assessing storm severity without dual-pol data:
 
@@ -68,7 +72,9 @@ GR2Analyst's cross-section lets you draw a line across a storm and see reflectiv
 - Add cross-section sampling logic to backend (interpolate along the line in each level's sparse grid)
 - Add a draw-line interaction mode and overlay panel to the radar UI
 
-### 5. Distance / bearing measurement tool
+### 5. Distance / bearing measurement tool — PARTLY IMPLEMENTED
+
+The readout card shows distance and bearing from the selected location to the pin. A two-point ruler with a drawn line is not implemented.
 
 GR2Analyst has a ruler tool for measuring distances. Simple but frequently used (e.g., "how far is that hook echo from town?").
 
@@ -90,9 +96,10 @@ GR2Analyst shows county lines prominently because NWS warnings are issued by cou
 
 - **Velocity / dual-pol products (ZDR, CC, KDP):** Requires individual radar site data (Level-II or Level-III), not MRMS. Completely different data pipeline. Major architectural change.
 - **Storm cell tracking / IDs:** MRMS publishes tracking products but they're a different format. Large scope.
-- **Hail size (MESH):** Requires VIL + echo top height + temperature profile. The temp profile isn't available from MRMS alone.
+- **Hail size (MESH):** ~~needs a temperature profile~~ — wrong: MRMS publishes MESH directly. Implemented (see *Products* in `MRMS.md`).
+- **Rotation / velocity:** MRMS's 60-minute rotation track is implemented as a proxy for rotation. True radial velocity and storm-relative velocity still need NEXRAD Level II/III.
 - **Storm Relative Motion:** Requires velocity data.
 
 ## Suggested implementation order
 
-The cursor readout is low-effort / high-value and should go first. Derived products (VIL/ET) add the most new analytical capability. Warning polygons add the most situational awareness. Cross-section and measurement are power-user tools.
+The cursor readout and the MRMS products (VIL/ET/MESH/rotation/QPE) are done. Warning polygons add the most situational awareness. Cross-section and measurement are power-user tools.

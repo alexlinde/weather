@@ -42,7 +42,7 @@ The client uses `LEVEL_HEIGHTS_M = [500, 1000, 1500, 2500, 4000, 7000, 10000, 19
 - **Publication timing.** All 33 levels of a stamp usually land ~33–103 s after the stamp time (NOAA's composite lands at ~45 s). This is publication latency, not radar scan order: higher levels do not systematically arrive later.
 - **A frame is built once all 33 levels are listed**, or `COMPLETE_TIMEOUT_S = 240` s after its stamp, after which it is built with whatever exists. Frames are built strictly oldest-first, and building stops at the first frame that is still waiting, so frames are published in time order.
 - **Late levels.** Each refresh lists every level for the last `REFRESH_LOOKBACK_S = 30` min (one `list_objects_v2` with `StartAfter` per level, ~0.4 s for all 33). If NOAA published a level after the frame was built, the frame is **rebuilt** (`decide_frame_action` → `rebuild`). Levels that failed to decode are recorded in `level_failed` so they can't cause a rebuild loop.
-- **Revisions and immutable caching.** Tile URLs are cached `public, max-age=3600, immutable`. Every build stamps `meta.rev` (ms epoch), and every motion computation stamps `meta.motion_rev`. Both are returned by `/api/radar/timestamps`. The client appends `?v={rev}` to tile URLs and `?v={motion_rev}` to motion URLs, and keys its texture caches by them, so a rebuilt frame always gets fresh URLs. A rebuild also drops the frame's backend tile-cache entries (keyed `(ts, rev, z, x, y)`) and deletes the motion fields prev→frame and frame→next, which are then recomputed.
+- **Revisions and immutable caching.** Tile URLs are cached `public, max-age=3600, immutable`. Every build stamps `meta.rev` (ms epoch), and every motion computation stamps `meta.motion_rev`. Both are returned by `/api/radar/timestamps`, together with a per-product rev (`products: {id: rev}`, see *Products*). The client appends `?v={rev}` to tile URLs and `?v={motion_rev}` to motion URLs, and keys its texture caches by them, so a rebuilt frame always gets fresh URLs. A rebuild also drops the frame's backend tile-cache entries (keyed `(ts, product, rev, z, x, y)`; a rebuild keeps the frame's attached products and only the reflectivity entries are dropped) and deletes the motion fields prev→frame and frame→next, which are then recomputed.
 - **Legacy frames** (built before the composite existed, without `composite.npz`) are never served. They are excluded from `/timestamps` and `composite-raw` returns 404. Within the refresh/seed window they are rebuilt from S3; in DEV_MODE they are rebuilt offline from the raw cache with the levels on disk, and the provenance records how many.
 
 ### File naming convention
@@ -95,7 +95,9 @@ The pipeline works on one principle: **fetch every level once, fold it into the 
 4. `_carry_forward_composite()` folds carried-forward data for every level NOAA **didn't publish** into the composite (below).
 5. Save to `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz`, `composite.npz` and `meta.json`, written atomically with `meta.json` last.
 
-Measured per frame (M-series laptop, 3500×7000 grid): ~3.2 s including downloads in a 60-frame seed (the whole seed took ~3.2 min), ~3–4 s rebuilt from the raw cache; peak RSS ~1.5 GB during a build, ~570 MB steady state with 30 frames in memory.
+Measured per frame (M-series laptop, 3500×7000 grid): ~3.2 s including downloads in a 60-frame seed (the whole seed took ~3.2 min), ~3–4 s rebuilt from the raw cache; peak RSS ~1.5 GB during a build, ~570 MB steady state with 30 frames in memory (before products; see *Products → Cost*).
+
+Products are **not** part of the build: they are attached to the published frame afterwards by `sync_products` (see *Products*).
 
 ### Seed flow (startup)
 
@@ -103,8 +105,9 @@ Measured per frame (M-series laptop, 3500×7000 grid): ~3.2 s including download
 2. Run `_sync_frames` oldest-first: frames already on disk with a composite and no late levels are skipped, so a restart only fetches what's new. Legacy frames are upgraded.
 3. Pre-render z=4 composite tiles for the 30 most recent frames (CONUS default viewport: 8 tiles × ~5 ms).
 4. Compute motion fields for consecutive frame pairs from the stored composites.
+5. Attach products to the published frames (`sync_products`, below).
 
-In `DEV_MODE`, `warm_from_disk()` does the same offline from the raw cache (no S3) and never downloads.
+In `DEV_MODE`, `warm_from_disk()` does the same offline from the raw cache (no S3) and never downloads (product sync runs offline too, from `data/raw/{S3 product name}/`).
 
 ### Periodic refresh (every 30 s)
 
@@ -112,30 +115,102 @@ In `DEV_MODE`, `warm_from_disk()` does the same offline from the raw cache (no S
 2. **Build / rebuild**: build frames that are complete or past the 4-min timeout, and rebuild frames with late levels (see *Stamps and completeness*).
 3. **Pre-render** z=4 composite tiles for built frames.
 4. **Motion**: compute motion fields for new or invalidated pairs.
-5. **Purge**: remove frame grids older than 3 hours, raw GRIB2 older than 1 hour (`RAW_MAX_AGE_H`), and trim to 60 frames.
+5. **Products**: start `sync_products` in a background thread unless one is already running (`start_product_sync`).
+6. **Purge**: remove frame grids older than 3 hours, raw GRIB2 older than 1 hour (`RAW_MAX_AGE_H`), and trim to 60 frames.
 
 Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while a seed runs.
 
 ### Caching architecture
 
 **ConusTiltCache (`cache.py`):**
-- Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR, "composite": CSR, "meta"}`
-- ~19 MB per frame in RAM (display levels ~13 MB plus composite ~6 MB on a stormy frame); max 30 entries
-- `put` replaces the entry when a frame is rebuilt; misses fall back to disk
+- Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
+- RAM per frame: **~19 MB** for the 8 display levels plus composite (first measurement), **66 MB** measured on an active-weather day (2026-12-09, local 10-frame seed). It depends on how much echo there is: sparse CSR memory scales with the number of non-zero cells. Attached products add **~22 MB** per frame (VIL 8.7, QPE 8.6, echo tops 4.6, rotation 0.5, MESH ~0 MB on that day). Max 30 entries
+- `put` replaces the entry when a frame is rebuilt (a rebuilt frame keeps its products); `set_product` attaches or replaces one product; misses fall back to disk
 
-**Tile caches (`tiles.py`):** `composite_tile_cache` (max 3000 × 64 KB) and `raw_tile_cache` (atlas, max 2000 × 512 KB). Both are keyed `(timestamp, rev, z, x, y)`, so a rebuilt frame can never hit a stale tile, and `drop_timestamp()` frees the old entries. Empty tiles share one zero buffer.
+**Tile caches (`tiles.py`):** `composite_tile_cache` (max 3000 × 64 KB; holds the 2D tiles of every product) and `raw_tile_cache` (atlas, max 2000 × 512 KB). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer.
 
 **On-disk (`disk_cache.py`):**
 - `data/raw/{level}/`: raw `.grib2.gz` from S3 for all 33 levels (~11 MB per frame, 1 h retention ≈ 330 MB in steady state; ~650 MB for the first hour after a full 60-frame seed, because retention is by file mtime). Used for late-level rebuilds, composite carry-forward and offline DEV rebuilds.
-- `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz` + `composite.npz` + `meta.json` (~2.8 MB per frame, of which the composite is ~0.9 MB), plus `motion.npz` / `motion.png`.
+- `data/raw/{S3 product name}/` (e.g. `MESH_00.50/`, `RotationTrack60min_00.50/`): raw `.grib2.gz` of each MRMS product, ~2.3 MB per frame for all five, same 1 h retention.
+- `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz` + `composite.npz` + `meta.json` (~2.8 MB per frame, of which the composite is ~0.9 MB), plus `motion.npz` / `motion.png`, plus `products/{id}.npz` (+2.0 MB per frame for all five products).
 - 24-hour eviction on startup; rolling eviction (grids 3 h, raw 1 h) every refresh.
 
 ### Sparse storage rationale
 
 MRMS data is extremely sparse: 95-99.3% of grid cells are NaN/sentinel after masking. scipy.sparse CSR exploits this:
-- Memory: ~19 MB per frame for 8 levels + composite (vs ~880 MB dense)
-- Disk: ~2.8 MB per frame (60 frames ≈ 170 MB)
-- The LRU holds 30 frames in well under 1 GB.
+- Memory: ~19 MB per frame for 8 levels + composite on a quiet frame, 66 MB on an active day (2026-12-09), plus ~22 MB for the products (vs ~880 MB dense)
+- Disk: ~2.8 MB per frame, ~4.8 MB with products (60 frames ≈ 290 MB)
+- The LRU holds 30 frames in roughly 1–3 GB on an active day (30 × ~88 MB), well under 1 GB on a quiet one. Size `TILT_CACHE_SIZE` accordingly.
+
+## Products (`products.py`, `pipeline.sync_products`)
+
+Besides reflectivity, five MRMS products are served as 2D layers. They are 2D only: there is no 3D/volume representation.
+
+| id | label | S3 product | align | native units (codec) | display | interpolation |
+|---|---|---|---|---|---|---|
+| `reflectivity` | Reflectivity | (the 33-level composite) | n/a | dBZ (historical) | dBZ | advect |
+| `mesh` | Hail (MESH) | `CONUS/MESH_00.50` | exact | mm, 0–76.2 (scale 0.3) | in | advect |
+| `vil` | VIL | `CONUS/VIL_00.50` | exact | kg/m², 0–76.2 (scale 0.3) | kg/m² | advect |
+| `echotop18` | Echo tops | `CONUS/EchoTop_18_00.50` | exact | km, 0–25.4 (scale 0.1) | kft | advect |
+| `rotation60` | Rotation (60 min) | `CONUS/RotationTrack60min_00.50` | nearest | 0.001 s⁻¹, 0.5–64 (scale 0.25) | 0.001 s⁻¹ | none |
+| `qpe1h` | Rain (1 h) | `CONUS/RadarOnly_QPE_01H_00.00` | nearest | mm, 0–127 (scale 0.5) | in | none |
+
+Rotation is the 60-minute track of max 0–2 km AGL azimuthal shear, an MRMS proxy for rotation; it is not velocity.
+
+### Registry
+
+`backend/products.py` is the **single source of truth**: id, label, S3 product, alignment, native/display units and scale, readout decimals, `Codec`, interpolation mode, color-ramp stops (in native units) and legend ticks. `GET /api/radar/products` serves it (`public_registry()`, minus the internal S3, alignment and no-data fields) and the client builds everything from it: no ramp or codec is duplicated in the app, except the historical reflectivity path (`colors.ts`, kept bit-identical).
+
+- **Codec**: `byte 0` = no data, `byte 1..255` → `value = offset + (byte − 1) × scale`; encode is `clip(round((v − offset) / scale) + 1, 1, 255)`. Zero/NaN encode to 0. Reflectivity keeps its original encoder (`encode_dbz`, same bytes as before products existed), which the same formula decodes with offset −29.5 / scale 0.5. Every codec is monotonic, so max-pooled overviews of encoded bytes equal the encoding of the max value.
+- **Ramps**: stops come from the AWIPS II colormaps (Unidata `awips2` mirror, `colormaps/mrms/*.cmap`, branch `unidata_23.4.3`) converted from the style rules' display-unit ranges back to native units; each product's `ramp_source` names its file. 256-entry maps are subsampled to band endpoints plus a few interior points. Colors interpolate linearly between stops, below the first stop is transparent, above the last clamps; band breaks are stop pairs a fraction of a unit apart.
+
+### Stamp alignment
+
+Products are published as their own S3 files, not with the reflectivity volume, so each product's key is matched to a reflectivity frame stamp (`match_key`):
+
+- `exact` (MESH, VIL, echo tops carry the volume stamp): within ±15 s.
+- `nearest` (rotation, QPE are on their own even-minute cadence): the nearest key within ±60 s.
+
+The closest key wins (ties go to the earlier key); none in range means the product is not available for that frame yet. Each listing reaches back 2 min further than the lookback window so edge frames still find their key.
+
+### Grids, sentinels, pooling
+
+All products end up as sparse CSR matrices on the reflectivity grid (0.01°, 3500×7000), **sparse zero = no data**. Products use `-3` (no coverage) and `-1` (no data) sentinels, so the reflectivity mask (`< -30`) is not used: each product has its own rule (`mask_nodata`: `<= -0.5` for MESH, `< 0` for VIL and echo tops and QPE, `< 0.5` for rotation) that sets those cells to 0. A real zero (no hail, no rain) is therefore stored as nothing and reads as "None".
+
+`RotationTrack60min` is published on a **0.005°** grid (7000×14000). It shares the outer edge (N 55.0 / W −130.0) with the 0.01° grid, so `pool_to_grid` takes the **2×2 max-pool** (fine rows/cols 2i, 2i+1 → coarse i; worst rotation in the cell) after masking. Any other mismatched grid is rejected (`same_grid`) and the product is not attached.
+
+### Sync flow and concurrency
+
+`sync_products(lookback_s, offline, blocking, timestamps)` runs after frames are published, never inside `_build_lock`, so products never delay a frame:
+
+1. List each product's keys since the lookback (5 listings, concurrent; offline: the raw product cache).
+2. For each published frame (newest first) and product, `match_key` picks a candidate and `decide_product_action(state, candidate, age_s)` returns `fetch` (new key, or a different key than the attached one), `skip`, `wait` (no key yet, frame younger than `COMPLETE_TIMEOUT_S`) or `fail`.
+3. Fetch jobs run on 6 workers (`PRODUCT_WORKERS`). A decode takes one slot of the shared decode semaphore (`DECODE_CONCURRENCY = 3`); the 0.005° rotation decode takes **all** slots (`_all_decode_slots`, serialised by its own lock so two exclusive decoders cannot deadlock) because its dense decode peaks at ~1.5 GB, and releases them after pooling.
+4. `_attach_product` writes `products/{id}.npz` atomically, then `meta.json`, bumps only **that product's rev** (`max(now_ms, previous + 1)`), updates the frame in the LRU (`set_product`) and drops only that product's tile and overview entries. Frame rev, other products and reflectivity tiles are untouched.
+
+`sync_products` is called by the seed/warm paths (blocking) and by every refresh (`start_product_sync`, background thread, skipped if a sync is already running).
+
+### Failure handling
+
+- No key in range after the frame is `COMPLETE_TIMEOUT_S` (240 s) old: recorded as given up (`key: null`) so the frame is not retried forever. The client then sees no entry for that product on that frame.
+- A key that fails to download or decode: retried each sync until the frame is `COMPLETE_TIMEOUT_S` old, then added to `failed` (never retried); an existing good attachment is kept.
+- `fetch_raw` retries an **empty S3 body** (NOAA still writing the object) a few times, never caches it, and then reports the key as not found, so it is treated as "not available yet".
+- A later, closer key for an attached product triggers a refetch (rev bump) instead of a skip.
+
+### Storage
+
+- `data/tilt_grids/{ts}/products/{id}.npz`: the product CSR in native units (float), one per attached product; removed with the frame.
+- `meta.json` → `products`: `{id: {"key": s3_key | null, "rev": ms_epoch, "failed": [s3_keys]}}`. `key: null` means never appeared (given up); `failed` lists keys that did not decode. A rebuild of the frame keeps this field.
+- Raw files: `data/raw/{S3 product name}/` (see *On-disk*).
+
+### Cost
+
+Measured on a local 10-frame seed (2026-12-09, active weather):
+
+- ~2.5 s of work per frame for all five products.
+- Peak RSS 1.74 GB while building frames, **2.22 GB while attaching products**: the rotation decode is the peak (~1.5 GB for the decoder alone, while holding every decode slot).
+- RAM ~22 MB per cached frame for the products (VIL 8.7, QPE 8.6, echo tops 4.6, rotation 0.5, MESH ~0).
+- Disk: +2.0 MB per frame for `products/*.npz`, ~2.3 MB per frame of raw product files.
 
 ## Tile Rendering (`tiles.py`)
 
@@ -145,16 +220,20 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 |---|---|---|
 | `/api/radar/composite-raw/{ts}/{z}/{x}/{y}.bin` | 256×256 (64 KB): the 33-level composite | composite (2D) mode |
 | `/api/radar/atlas-raw/{ts}/{z}/{x}/{y}.bin` | 256×2048 (512 KB): 8 stacked display-level bands | 3D and volume modes |
+| `/api/radar/product-raw/{product}/{ts}/{z}/{x}/{y}.bin?v={rev}` | 256×256 (64 KB): any registry product, encoded with its codec (`product=reflectivity` equals `composite-raw`) | composite (2D) mode, non-reflectivity products |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
-| `/api/radar/overview-raw/{ts}.bin?factor=4\|8` | low-res full-CONUS composite (`X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
+| `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
+| `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks | client LUTs, legend, readout |
 
-For each tile, `_TileSampler` computes the Mercator-correct nearest-neighbour sampling once (pixel positions span [0, 1] inclusive, so adjacent tiles agree at their seams), then samples each sparse grid. Encoding: `uint8 = round((dBZ + 30) * 2)`, NaN/zero → 0 (no echo); rows are north-first. The GPU reverses this with `dBZ = pixel / 2 - 30`. Atlas bands are ordered bottom-up: rows 0–255 = 00.50 (0.5 km) … rows 1792–2047 = 19.00 (19 km).
+`product-raw` and `overview-raw` return 404 for an unknown product or a frame without it. `/api/radar/timestamps` lists, per frame, the attached products as `products: {id: rev}`; the client appends `?v={rev}` with that product's rev (the frame rev for reflectivity). A missing id means the product is not available for that frame.
+
+For each tile, `_TileSampler` computes the Mercator-correct nearest-neighbour sampling once (pixel positions span [0, 1] inclusive, so adjacent tiles agree at their seams), then samples each sparse grid. Reflectivity encoding: `uint8 = round((dBZ + 30) * 2)`, NaN/zero → 0 (no echo); rows are north-first. The GPU reverses this with `dBZ = pixel / 2 - 30`. Other products use their registry codec (see *Products*), rendered by the same sampler (`render_product_raw`). Atlas bands are ordered bottom-up: rows 0–255 = 00.50 (0.5 km) … rows 1792–2047 = 19.00 (19 km).
 
 Render cost: composite ~5 ms per z4 tile (~1 ms at z5+); atlas ~30 ms per z4 tile. On-demand rendering is fast enough, but z=4 composite tiles (8 per frame) are pre-rendered for new frames because it is nearly free (~40 ms and ~0.5 MB per frame) and removes the cold-start latency of the default viewport. The old PNG atlas endpoint and its z4/z5 PNG pre-render had no callers and were removed.
 
 ### Overview (low-resolution full-CONUS composite)
 
-`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~15 ms). It uses the same uint8 encoding as the tiles and is cached per `(ts, rev, factor)`.
+`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~15 ms). It uses the same uint8 encoding as the tiles (the product's codec for `?product=`) and is cached per `(ts, product, rev, factor)`.
 
 | factor | resolution | raster | raw | gzip (storm stamp 20261208-224842) | 30 frames on GPU |
 |---|---|---|---|---|---|
@@ -170,8 +249,22 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 ### Tile textures
 
 - **Composite mode** fetches `/composite-raw` tiles, one 64 KB R8 texture per tile and frame. The shader samples it once, with no per-band max, and keeps the semi-Lagrangian motion-advected interpolation between frames.
+- **Other products** (`product-raw`) use the same 64 KB R8 tiles and the same composite cache, keyed by product: the cache key includes the product and its rev, and switching product drops the previous product's tiles and overviews (same texture budget). A frame without the product loads nothing (no 404s).
 - **3D / volume** fetch `/atlas-raw` (512 KB R8 per tile) only while one of those modes is active. The atlas cache is cleared when switching back to composite.
-- Cache keys and URLs include the frame `rev` (`?v=`), and motion keys/URLs include `motion_rev`.
+- Cache keys and URLs include the frame `rev` (`?v=`) (the product's rev for other products), and motion keys/URLs include `motion_rev`.
+
+### Product rendering
+
+- **Registry and selection**: `radarProduct.store.ts` loads `/api/radar/products` once (session only) and persists only the selected product id (`weather.radar.product`); an id the server no longer offers falls back to reflectivity. `radarProducts.utils.ts` holds the pure helpers (codec decode, ramp colors, legend rows, readout formatting).
+- **LUT path**: reflectivity keeps its original `colorize()` shader path. Any other product is colored by `u_productMode`: `buildProductLut` makes a 256×1 RGBA table (entry b = ramp color at the codec value of byte b; byte 0 transparent) uploaded as a nearest-filtered texture, and the composite shader looks up the nearest byte, so hard ramp steps stay hard. Alpha = LUT alpha × the opacity slider.
+- **Interpolation**: products with `interpolate: "advect"` (MESH, VIL, echo tops) use the same motion-advected blend between frames as reflectivity; `"none"` (rotation, QPE) shows frame A only, with no advection or blend.
+- **2D only**: picking a product while in 3D/volume switches to composite; switching to 3D/volume resets the product to reflectivity. The dBZ preset chips are shown for reflectivity only; the legend lists the registry's ticks for other products and keeps the NWS dBZ bands for reflectivity.
+
+### Tap readout
+
+A tap drops a pin and a 350 ms long-press followed by a drag moves it (`useRadarGestures.ts`, `Gesture.Race(pinDrag, Simultaneous(pan, pinch), tap)`); on web a hover bar follows the pointer. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
+
+The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. Outside composite mode there is no overview fallback, so the readout only finds a value where a composite tile is loaded.
 
 ### Tile cache sizing (`tileCacheTarget` in `radar.utils.ts`)
 
@@ -324,7 +417,7 @@ Each frame's `meta.json` includes `level_keys` (the native levels' S3 keys, so n
 
 Provenance types: `native` (decoded from NOAA), `advected` (carried forward with motion correction), `carried_forward` (carried forward without motion data), `missing` (no data within staleness cap).
 
-The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 33/33), `composite_levels` (native + carried forward), the display-level `native_tilts` / `total_tilts` (of 8), and `rev` / `motion_rev`.
+The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 33/33), `composite_levels` (native + carried forward), the display-level `native_tilts` / `total_tilts` (of 8), and `rev` / `motion_rev`, and `products` (`{product id: rev}` of the attached MRMS products).
 
 ## Design Decisions
 
