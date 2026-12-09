@@ -1,0 +1,132 @@
+import { describe, expect, it } from '@jest/globals';
+
+import {
+  atlasTileUrl,
+  compositeTileUrl,
+  frameKey,
+  LEVEL_HEIGHTS_M,
+  levelHeightFractions,
+  lonLatToOverviewUV,
+  motionUrl,
+  overviewFactor,
+  overviewUrl,
+  tileSetMercatorRect,
+  tileUvToLonLat,
+  tileCacheTarget,
+  tileKindForMode,
+} from './radar.utils';
+
+describe('level heights', () => {
+  it('are the MRMS level names in km', () => {
+    const names = ['00.50', '01.00', '01.50', '02.50', '04.00', '07.00', '10.00', '19.00'];
+    expect([...LEVEL_HEIGHTS_M]).toEqual(names.map((n) => parseFloat(n) * 1000));
+  });
+
+  it('normalise to the top level', () => {
+    const f = levelHeightFractions();
+    expect(f).toHaveLength(8);
+    expect(f[7]).toBe(1);
+    expect(f[0]).toBeCloseTo(500 / 19000);
+    for (let i = 1; i < f.length; i++) expect(f[i]).toBeGreaterThan(f[i - 1]);
+  });
+});
+
+describe('tile URLs', () => {
+  const frame = { timestamp: '2026-12-08T23:08:36Z', rev: 1765235316000, motion_rev: 42 };
+
+  it('carry the frame rev so rebuilt frames bypass immutable caches', () => {
+    expect(compositeTileUrl('http://h', frame, 4, 3, 6)).toBe(
+      'http://h/api/radar/composite-raw/2026-12-08T23%3A08%3A36Z/4/3/6.bin?v=1765235316000',
+    );
+    expect(atlasTileUrl('', frame, 5, 1, 2)).toBe(
+      '/api/radar/atlas-raw/2026-12-08T23%3A08%3A36Z/5/1/2.bin?v=1765235316000',
+    );
+    expect(motionUrl('', frame)).toBe('/api/radar/motion-raw/2026-12-08T23%3A08%3A36Z.bin?v=42');
+  });
+
+  it('omit the query without a rev', () => {
+    expect(compositeTileUrl('', { timestamp: 't' }, 4, 0, 0)).toBe('/api/radar/composite-raw/t/4/0/0.bin');
+  });
+
+  it('frame keys change with the rev', () => {
+    expect(frameKey({ timestamp: 't', rev: 1 })).not.toBe(frameKey({ timestamp: 't', rev: 2 }));
+    expect(frameKey({ timestamp: 't' })).toBe('t@0');
+  });
+});
+
+describe('tileCacheTarget', () => {
+  it('fits the whole loop for composite tiles', () => {
+    expect(tileCacheTarget({ kind: 'composite', visibleTiles: 12, frameCount: 30, isMobile: false })).toBe(360);
+    expect(tileCacheTarget({ kind: 'composite', visibleTiles: 12, frameCount: 30, isMobile: true })).toBe(360);
+  });
+
+  it('caps composite tiles', () => {
+    expect(tileCacheTarget({ kind: 'composite', visibleTiles: 40, frameCount: 30, isMobile: true })).toBe(450);
+    expect(tileCacheTarget({ kind: 'composite', visibleTiles: 40, frameCount: 30, isMobile: false })).toBe(900);
+  });
+
+  it('keeps the 6-frame window for atlas tiles', () => {
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 12, frameCount: 30, isMobile: false })).toBe(72);
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 20, frameCount: 30, isMobile: true })).toBe(80);
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 1, frameCount: 30, isMobile: true })).toBe(24);
+  });
+
+  it('maps modes to tile kinds', () => {
+    expect(tileKindForMode('composite')).toBe('composite');
+    expect(tileKindForMode('3d')).toBe('atlas');
+    expect(tileKindForMode('volume')).toBe('atlas');
+  });
+});
+
+describe('overview', () => {
+  // Server bounds for factor 8 on the 0.01° MRMS grid (outer edges, padded last row).
+  const b = { west: -130, east: -60, north: 55, south: 55 - 438 * 0.08 };
+
+  it('picks a coarser raster on mobile', () => {
+    expect(overviewFactor(true)).toBe(8);
+    expect(overviewFactor(false)).toBe(4);
+  });
+
+  it('builds a versioned URL', () => {
+    expect(overviewUrl('', { timestamp: 't', rev: 9 }, 8)).toBe('/api/radar/overview-raw/t.bin?factor=8&v=9');
+    expect(overviewUrl('', { timestamp: 't' }, 4)).toBe('/api/radar/overview-raw/t.bin?factor=4');
+  });
+
+  it('maps lon/lat to texel centres of the max-pooled blocks', () => {
+    // Block (row 10, col 20) spans cells 80..87 × 160..167; its centre:
+    const lon = -130 + (20 + 0.5) * 0.08;
+    const lat = 55 - (10 + 0.5) * 0.08;
+    const uv = lonLatToOverviewUV(lon, lat, b);
+    expect(uv).not.toBeNull();
+    expect(uv!.u * 875).toBeCloseTo(20.5, 6);
+    expect(uv!.v * 438).toBeCloseTo(10.5, 6);
+  });
+
+  it('is north-first and null outside', () => {
+    expect(lonLatToOverviewUV(-130, 55, b)).toEqual({ u: 0, v: 0 });
+    expect(lonLatToOverviewUV(-140, 40, b)).toBeNull();
+    expect(lonLatToOverviewUV(-100, 60, b)).toBeNull();
+  });
+
+  it('tile uv → lon/lat matches slippy-map tile edges', () => {
+    // z4 tile (3, 6): NW corner is uv (0, 1).
+    const nw = tileUvToLonLat(4, 3, 6, 0, 1);
+    expect(nw.lon).toBeCloseTo(-112.5, 9);
+    expect(nw.lat).toBeCloseTo(40.979898, 5);
+    // z=0 with uv = world mercator (background mesh) round-trips the same point.
+    const mx = 3 / 16;
+    const my = 6 / 16;
+    const w = tileUvToLonLat(0, 0, 0, mx, 1 - my);
+    expect(w.lon).toBeCloseTo(nw.lon, 9);
+    expect(w.lat).toBeCloseTo(nw.lat, 9);
+  });
+
+  it('computes the mercator rect of the visible tile set', () => {
+    const rect = tileSetMercatorRect([
+      { z: 4, x: 3, y: 6 },
+      { z: 4, x: 4, y: 5 },
+    ]);
+    expect(rect).toEqual([3 / 16, 5 / 16, 5 / 16, 7 / 16]);
+    expect(tileSetMercatorRect([])).toBeNull();
+  });
+});

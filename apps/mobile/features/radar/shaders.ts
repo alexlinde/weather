@@ -51,13 +51,43 @@ export const RADAR_FRAG = `
   uniform vec4  u_motionBounds;
   uniform float u_maxDispDeg;
 
+  // Overview fallback (composite mode): low-res lat/lon rasters for frames A/B.
+  // Bounds are outer edges (west, south, east, north) in degrees.
+  uniform sampler2D u_ovTex0;
+  uniform sampler2D u_ovTex1;
+  uniform vec4  u_ovBounds0;
+  uniform vec4  u_ovBounds1;
+  uniform float u_useOverview;
+  // Mercator rect (x0, y0, x1, y1) drawn by tile meshes; the full-CONUS
+  // background mesh discards inside it so no area is drawn twice. x0 > x1 = off.
+  uniform vec4  u_excludeRect;
+
   varying vec2 v_uv;
 
   ${COLORIZE_GLSL}
 
   #define M_PI 3.14159265359
 
+  // Tile uv → lon/lat. With u_tileZ = u_tileX = u_tileY = 0 the uv is world
+  // mercator (background mesh).
+  vec2 uvToLonLat(vec2 uv) {
+    float n = pow(2.0, u_tileZ);
+    float lon = (u_tileX + uv.x) / n * 360.0 - 180.0;
+    float mercY = (u_tileY + 1.0 - uv.y) / n;
+    float lat = atan(sinh(M_PI * (1.0 - 2.0 * mercY))) * 180.0 / M_PI;
+    return vec2(lon, lat);
+  }
+
+  // The overview is a regular lat/lon grid, row-major north-first, unflipped.
+  float sampleOverview(sampler2D tex, vec4 b, vec2 lonLat) {
+    vec2 t = vec2((lonLat.x - b.x) / (b.z - b.x), (b.w - lonLat.y) / (b.w - b.y));
+    if (t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0) return 0.0;
+    return texture2D(tex, t).r;
+  }
+
+  // band < 0: single-band composite tile (256×256); else one of 8 atlas bands.
   float sampleBand(sampler2D tex, vec2 uv, int band) {
+    if (band < 0) return texture2D(tex, vec2(uv.x, 1.0 - uv.y)).r;
     float bandF = float(band);
     float bandStart = bandF / 8.0;
     float halfTexel = 0.5 / 2048.0;
@@ -105,21 +135,38 @@ export const RADAR_FRAG = `
     return mix(sampleBand(u_tex0, uv, band), sampleBand(u_tex1, uv, band), alpha);
   }
 
-  float getComposite(vec2 uv, vec2 uvDisp, float conf) {
-    float maxVal = 0.0;
-    for (int i = 0; i < 8; i++) {
-      maxVal = max(maxVal, sampleInterp(uv, i, uvDisp, conf));
+  // Same semi-Lagrangian advection as sampleInterp, on the overview rasters.
+  float sampleOverviewInterp(vec2 uv, vec2 uvDisp, float conf) {
+    float alpha = u_timeMix;
+    float crossfade = mix(sampleOverview(u_ovTex0, u_ovBounds0, uvToLonLat(uv)),
+                          sampleOverview(u_ovTex1, u_ovBounds1, uvToLonLat(uv)), alpha);
+    if (conf > 0.01) {
+      float advected = mix(
+        sampleOverview(u_ovTex0, u_ovBounds0, uvToLonLat(uv - alpha * uvDisp)),
+        sampleOverview(u_ovTex1, u_ovBounds1, uvToLonLat(uv + (1.0 - alpha) * uvDisp)),
+        alpha);
+      return mix(crossfade, advected, conf);
     }
-    return maxVal;
+    return crossfade;
   }
 
   void main() {
+    if (u_excludeRect.x <= u_excludeRect.z) {
+      float n = pow(2.0, u_tileZ);
+      vec2 m = vec2((u_tileX + v_uv.x) / n, (u_tileY + 1.0 - v_uv.y) / n);
+      if (m.x >= u_excludeRect.x && m.x < u_excludeRect.z &&
+          m.y >= u_excludeRect.y && m.y < u_excludeRect.w) discard;
+    }
+
     vec2 uvDisp;
     float conf;
     getMotion(v_uv, uvDisp, conf);
 
-    float encoded = u_tiltIndex < 0
-      ? getComposite(v_uv, uvDisp, conf)
+    // Composite mode (u_tiltIndex < 0) samples the precomputed 33-level
+    // composite tile — or the overview where that tile isn't loaded yet;
+    // 3D mode samples its level's atlas band.
+    float encoded = u_useOverview > 0.5
+      ? sampleOverviewInterp(v_uv, uvDisp, conf)
       : sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
     vec4 col = colorize(encoded);
     if (col.a < 0.01) discard;
@@ -157,6 +204,8 @@ export const VOLUME_FRAG = `
   uniform vec2  u_tileOrigin;
   uniform vec2  u_tileCount;
   uniform float u_numAtlasCols;
+  // Display-level altitudes as fractions of the box top (bands 0..7).
+  uniform float u_levelFrac[8];
 
   varying vec3 v_origin;
   varying vec3 v_direction;
@@ -189,11 +238,23 @@ export const VOLUME_FRAG = `
                sampleAtlasBand(u_tex1, worldXY, band), u_timeMix);
   }
 
+  // Fractional band index for a normalised altitude: piecewise-linear between
+  // the real (non-uniform) level heights; below the lowest level uses band 0.
+  float bandPosition(float h) {
+    if (h <= u_levelFrac[0]) return 0.0;
+    for (int i = 0; i < 7; i++) {
+      float h0 = u_levelFrac[i];
+      float h1 = u_levelFrac[i + 1];
+      if (h <= h1) return float(i) + (h - h0) / max(h1 - h0, 1e-6);
+    }
+    return 7.0;
+  }
+
   float sampleVolume(vec3 worldPos) {
     vec3 boxSize = u_boxMax - u_boxMin;
     vec3 tc = (worldPos - u_boxMin) / boxSize;
     if (any(lessThan(tc, vec3(0.0))) || any(greaterThan(tc, vec3(1.0)))) return 0.0;
-    float zSlice = tc.z * 7.0;
+    float zSlice = bandPosition(tc.z);
     float lower = floor(zSlice);
     float upper = min(7.0, lower + 1.0);
     return mix(sampleInterp(worldPos.xy, lower),

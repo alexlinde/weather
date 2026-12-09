@@ -266,11 +266,11 @@
         }
       }
     },
-    "/api/radar/atlas/{timestamp}/{z}/{x}/{y}.png": {
+    "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
       "get": {
-        "summary": "Radar Atlas Tile",
-        "description": "Serve a 256\u00d72048 grayscale PNG atlas tile with 8 tilt bands.",
-        "operationId": "radar_atlas_tile_api_radar_atlas__timestamp___z___x___y__png_get",
+        "summary": "Radar Composite Tile Raw",
+        "description": "Serve a 256\u00d7256 single-channel uint8 composite tile as raw bytes.\n\nComposite = fmax over all 33 MRMS levels (precomputed per frame).\nEncoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.",
+        "operationId": "radar_composite_tile_raw_api_radar_composite_raw__timestamp___z___x___y__bin_get",
         "parameters": [
           {
             "name": "timestamp",
@@ -334,7 +334,7 @@
     "/api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin": {
       "get": {
         "summary": "Radar Atlas Tile Raw",
-        "description": "Serve a 256\u00d72048 single-channel uint8 atlas tile as raw bytes.\n\nIdentical payload to the ``.png`` endpoint but undecoded, so React Native\n(which lacks ``createImageBitmap``/canvas) can upload it straight to an R8\n``DataTexture`` without a client-side PNG decode.",
+        "description": "Serve a 256\u00d72048 single-channel uint8 atlas tile as raw bytes.\n\n8 vertically-stacked 256\u00d7256 bands, one per display level (0.5, 1, 1.5,\n2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.",
         "operationId": "radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get",
         "parameters": [
           {
@@ -371,6 +371,54 @@
             "schema": {
               "type": "integer",
               "title": "Y"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/overview-raw/{timestamp}.bin": {
+      "get": {
+        "summary": "Radar Overview Raw",
+        "description": "Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon composite grid\n(4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0). Same encoding as the tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
+        "operationId": "radar_overview_raw_api_radar_overview_raw__timestamp__bin_get",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 8,
+              "title": "Factor"
             }
           }
         ],
@@ -482,7 +530,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RadarTimestampsResponse"
+                }
               }
             }
           }
@@ -1255,6 +1305,236 @@
           "data"
         ],
         "title": "LocationSearchResponse"
+      },
+      "RadarBounds": {
+        "properties": {
+          "north": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "North"
+          },
+          "south": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "South"
+          },
+          "east": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "East"
+          },
+          "west": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "West"
+          }
+        },
+        "type": "object",
+        "title": "RadarBounds"
+      },
+      "RadarGapInfo": {
+        "properties": {
+          "expected_cadence_s": {
+            "type": "number",
+            "title": "Expected Cadence S"
+          },
+          "gap_count": {
+            "type": "integer",
+            "title": "Gap Count"
+          },
+          "max_gap_s": {
+            "type": "number",
+            "title": "Max Gap S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_cadence_s",
+          "gap_count",
+          "max_gap_s"
+        ],
+        "title": "RadarGapInfo"
+      },
+      "RadarMotionConfig": {
+        "properties": {
+          "max_disp_deg": {
+            "type": "number",
+            "title": "Max Disp Deg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_disp_deg"
+        ],
+        "title": "RadarMotionConfig"
+      },
+      "RadarTimestampEntry": {
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/RadarBounds"
+          },
+          "has_motion": {
+            "type": "boolean",
+            "title": "Has Motion",
+            "default": false
+          },
+          "has_composite": {
+            "type": "boolean",
+            "title": "Has Composite",
+            "default": false
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev",
+            "description": "Frame revision (ms epoch of last build); tile URLs carry it as ?v=",
+            "default": 0
+          },
+          "motion_rev": {
+            "type": "integer",
+            "title": "Motion Rev",
+            "description": "Motion-field revision; motion URLs carry it as ?v=",
+            "default": 0
+          },
+          "native_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Levels",
+            "description": "MRMS levels NOAA published for this frame"
+          },
+          "total_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Levels",
+            "description": "MRMS levels in the product (33)"
+          },
+          "composite_levels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composite Levels",
+            "description": "Levels in the composite: native + carried forward"
+          },
+          "native_tilts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Tilts",
+            "description": "Display levels (of 8) native for 3D/volume"
+          },
+          "total_tilts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tilts",
+            "description": "Display levels present incl. carry-forward"
+          },
+          "gap_before_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Before S"
+          },
+          "is_gap": {
+            "type": "boolean",
+            "title": "Is Gap",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "bounds"
+        ],
+        "title": "RadarTimestampEntry"
+      },
+      "RadarTimestampsResponse": {
+        "properties": {
+          "timestamps": {
+            "items": {
+              "$ref": "#/components/schemas/RadarTimestampEntry"
+            },
+            "type": "array",
+            "title": "Timestamps"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "motion": {
+            "$ref": "#/components/schemas/RadarMotionConfig"
+          },
+          "gap_info": {
+            "$ref": "#/components/schemas/RadarGapInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamps",
+          "count",
+          "motion",
+          "gap_info"
+        ],
+        "title": "RadarTimestampsResponse"
       },
       "ValidationError": {
         "properties": {

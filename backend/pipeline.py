@@ -1,11 +1,18 @@
 """
-MRMS data pipeline: fetch tilt-level reflectivity, store as sparse grids.
+MRMS data pipeline: fetch all 33 reflectivity levels per frame, store sparse grids.
 
-Single fetch path: tilt-level MergedReflectivityQC files from S3.
-Output: sparse CSR tilt grids on disk + in-memory LRU cache.
+Source: ``CONUS/MergedReflectivityQC_{XX.XX}`` — 33 constant-altitude levels
+(``XX.XX`` is the height in km MSL, 0.5 … 19 km).
 
-Binary voxel tiles for the default CONUS viewport (z=4) are pre-rendered
-after seeding/warming so the bulk endpoint serves instantly on first request.
+Per frame we fetch all 33 levels and store:
+
+* the 8 display levels (``TILT_LEVELS``) as sparse CSR grids — 3D / volume;
+* the composite (fmax over all 33 levels) as one sparse CSR grid — 2D mode.
+
+A frame is only built once all 33 levels are in the bucket, or once
+``COMPLETE_TIMEOUT_S`` has passed since its stamp; if more levels appear later
+the frame is rebuilt with a new ``rev`` (tile URLs carry the rev, so immutable
+HTTP caches never serve a superseded frame).
 """
 
 from __future__ import annotations
@@ -13,8 +20,12 @@ from __future__ import annotations
 import gzip
 import logging
 import re
+import threading
 import time
-from datetime import datetime
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Iterable
 
 import numpy as np
 import scipy.sparse as sp
@@ -22,58 +33,247 @@ import scipy.sparse as sp
 from . import disk_cache
 from .cache import tilt_cache
 from .grib2.decoder import decode_grib2
-from .mrms import S3KeyNotFound, fetch_raw, list_latest_files, mask_sentinel_values
+from .mrms import S3KeyNotFound, fetch_raw, list_keys_since, mask_sentinel_values
 
 logger = logging.getLogger(__name__)
 
+# All 33 MergedReflectivityQC levels, named by altitude in km MSL.
+ALL_LEVELS = [
+    "00.50", "00.75", "01.00", "01.25", "01.50", "01.75", "02.00", "02.25",
+    "02.50", "02.75", "03.00", "03.50", "04.00", "04.50", "05.00", "05.50",
+    "06.00", "06.50", "07.00", "07.50", "08.00", "08.50", "09.00", "10.00",
+    "11.00", "12.00", "13.00", "14.00", "15.00", "16.00", "17.00", "18.00",
+    "19.00",
+]
+# The 8 display levels stored per frame for 3D / volume rendering (atlas bands).
 TILT_LEVELS = ["00.50", "01.00", "01.50", "02.50", "04.00", "07.00", "10.00", "19.00"]
-MAX_CARRY_FORWARD_S = 600  # 10 minutes — don't use tilt data older than this
+
+MAX_CARRY_FORWARD_S = 600   # 10 minutes — don't use level data older than this
+COMPLETE_TIMEOUT_S = 240    # build with whatever exists this long after the stamp
+STAMP_CLUSTER_S = 30        # level stamps of one volume jitter by a few seconds
+REFRESH_LOOKBACK_S = 30 * 60  # how far back refresh looks for new / late levels
+LEVEL_WORKERS = 8           # concurrent level downloads (I/O bound)
+DECODE_CONCURRENCY = 3      # concurrent GRIB2 decodes: each peaks at ~450 MB RSS
+RAW_MAX_AGE_H = 1.0         # raw GRIB2 retention (late rebuilds + carry-forward)
 
 VOLUME_PRODUCT_TEMPLATE = "CONUS/MergedReflectivityQC_{tilt}"
 
 _TS_RE = re.compile(r"_(\d{8})-(\d{6})\.grib2")
+_LEVEL_RE = re.compile(r"MergedReflectivityQC_(\d{2}\.\d{2})")
+
+# Serialises seed / refresh / warm so two threads never build the same frame.
+_build_lock = threading.Lock()
+# Bounds concurrent decodes (memory), independently of download concurrency.
+_decode_sem = threading.BoundedSemaphore(DECODE_CONCURRENCY)
 
 
 # ── S3 key helpers ────────────────────────────────────────────────────────────
 
 
-def list_tilt_files(tilt: str, count: int = 60) -> list[str]:
-    """List the most recent GRIB2 keys for a given tilt level, newest-first."""
-    product = VOLUME_PRODUCT_TEMPLATE.format(tilt=tilt)
-    return list_latest_files(product, count=count)
+def _stamp_from_key(s3_key: str) -> str | None:
+    """Return the ``YYYYMMDD-HHMMSS`` stamp of an MRMS key."""
+    m = _TS_RE.search(s3_key)
+    return f"{m.group(1)}-{m.group(2)}" if m else None
 
 
-def derive_tilt_key(ref_key: str, tilt: str) -> str:
-    """Derive the S3 key for a different tilt level from a reference 00.50 key."""
-    ref_tilt = ref_key.split("/")[1].split("_")[-1]
-    return ref_key.replace(f"MergedReflectivityQC_{ref_tilt}", f"MergedReflectivityQC_{tilt}")
+def _level_from_key(s3_key: str) -> str | None:
+    m = _LEVEL_RE.search(s3_key)
+    return m.group(1) if m else None
+
+
+def _iso_from_stamp(stamp: str) -> str:
+    d, t = stamp.split("-")
+    return f"{d[:4]}-{d[4:6]}-{d[6:8]}T{t[:2]}:{t[2:4]}:{t[4:6]}Z"
+
+
+def _stamp_dt(stamp: str) -> datetime:
+    return datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
 
 
 def _timestamp_from_key(s3_key: str) -> str | None:
     """Parse an ISO timestamp from an MRMS S3 key filename."""
-    m = _TS_RE.search(s3_key)
-    if not m:
-        return None
-    d, t = m.group(1), m.group(2)
-    return f"{d[:4]}-{d[4:6]}-{d[6:8]}T{t[:2]}:{t[2:4]}:{t[4:6]}Z"
+    stamp = _stamp_from_key(s3_key)
+    return _iso_from_stamp(stamp) if stamp else None
 
 
-# ── Per-tilt fetch + decode ───────────────────────────────────────────────────
+# ── Composite ────────────────────────────────────────────────────────────────
 
 
-def _decode_tilt_full(s3_key: str, retries: int = 1) -> tuple[np.ndarray, dict] | None:
-    """Fetch + decode one tilt to the full CONUS grid. Returns (grid, metadata) or None.
+def composite_accumulate(acc: np.ndarray | None, grid: np.ndarray) -> np.ndarray:
+    """Fold one level into a running composite: ``acc = fmax(acc, grid)``.
+
+    NaN = no data; ``fmax`` ignores NaN so a level without echo at a pixel never
+    masks another level's echo. Mutates and returns *acc* (or a copy of *grid*
+    when *acc* is None).
+    """
+    if acc is None:
+        return np.array(grid, dtype=np.float32, copy=True)
+    np.fmax(acc, grid, out=acc)
+    return acc
+
+
+def composite_of(grids: Iterable[np.ndarray]) -> np.ndarray | None:
+    """Composite reflectivity = per-pixel fmax over level grids (NaN = no data).
+
+    This is the exact reduction the pipeline applies to the 33 levels of a frame
+    (via :func:`composite_accumulate`), and it reproduces NOAA's
+    ``MergedReflectivityQCComposite`` far better than the 8 display levels do.
+    """
+    acc: np.ndarray | None = None
+    for g in grids:
+        acc = composite_accumulate(acc, g)
+    return acc
+
+
+def _dense_with_nan(matrix: sp.csr_matrix) -> np.ndarray:
+    dense = matrix.toarray().astype(np.float32, copy=False)
+    dense[dense == 0] = np.nan
+    return dense
+
+
+# ── Frame discovery (S3 listing → per-frame level keys) ───────────────────────
+
+
+@dataclass
+class FrameGroup:
+    """One radar volume: the level keys NOAA published for it."""
+
+    stamp: str                                   # YYYYMMDD-HHMMSS (frame id)
+    level_keys: dict[str, str] = field(default_factory=dict)
+    first_dt: datetime | None = None             # earliest level stamp in the group
+
+    @property
+    def timestamp(self) -> str:
+        return _iso_from_stamp(self.stamp)
+
+
+def group_level_keys(
+    keys: Iterable[str],
+    existing_stamps: set[str] | None = None,
+    tolerance_s: float = STAMP_CLUSTER_S,
+) -> list[FrameGroup]:
+    """Cluster level keys into frames, oldest-first.
+
+    NOAA stamps the levels of one volume a few seconds apart (e.g. 14 levels at
+    ``…230634`` and 19 at ``…230635``), so keys are grouped by time proximity
+    (``tolerance_s`` from the first stamp in the group) rather than by exact
+    stamp. The frame's stamp is, in order of preference: a stamp that already
+    has a frame on disk (keeps ids stable across rebuilds), the 00.50 level's
+    stamp (matches pre-clustering frame ids), else the most common stamp.
+    """
+    existing_stamps = existing_stamps or set()
+    items: list[tuple[datetime, str, str, str]] = []
+    for key in keys:
+        stamp = _stamp_from_key(key)
+        level = _level_from_key(key)
+        if stamp is None or level is None or level not in ALL_LEVELS:
+            continue
+        items.append((_stamp_dt(stamp), stamp, level, key))
+    items.sort()
+
+    clusters: list[list[tuple[datetime, str, str, str]]] = []
+    for item in items:
+        if clusters and (item[0] - clusters[-1][0][0]).total_seconds() <= tolerance_s:
+            clusters[-1].append(item)
+        else:
+            clusters.append([item])
+
+    groups: list[FrameGroup] = []
+    for cluster in clusters:
+        stamps = [c[1] for c in cluster]
+        on_disk = [s for s in stamps if s in existing_stamps]
+        ref = [c[1] for c in cluster if c[2] == "00.50"]
+        if on_disk:
+            stamp = on_disk[0]
+        elif ref:
+            stamp = ref[0]
+        else:
+            counts = Counter(stamps)
+            stamp = min(counts, key=lambda s: (-counts[s], s))
+        group = FrameGroup(stamp=stamp, first_dt=cluster[0][0])
+        for _, _, level, key in cluster:  # later duplicates win
+            group.level_keys[level] = key
+        groups.append(group)
+    return groups
+
+
+def _existing_stamps() -> set[str]:
+    return {
+        disk_cache._ts_to_stem(e["timestamp"])
+        for e in disk_cache.list_tilt_grid_timestamps()
+        if e.get("timestamp")
+    }
+
+
+def discover_frames(lookback_s: float, offline: bool = False) -> list[FrameGroup]:
+    """List every level's keys in the last *lookback_s* and group them into frames.
+
+    One ``list_objects_v2`` (with ``StartAfter``) per level, run concurrently.
+    With *offline*, scans the raw disk cache instead of S3. Groups that may be
+    truncated by the window start are dropped.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    since = datetime.now(timezone.utc) - timedelta(seconds=lookback_s)
+    if offline:
+        keys = [k for lvl in ALL_LEVELS for k in disk_cache.list_raw_keys(lvl)]
+        keys = [k for k in keys if _stamp_dt(_stamp_from_key(k)) > since]
+    else:
+        products = [VOLUME_PRODUCT_TEMPLATE.format(tilt=lvl) for lvl in ALL_LEVELS]
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            listed = list(ex.map(lambda p: list_keys_since(p, since), products))
+        keys = [k for ks in listed for k in ks]
+
+    groups = group_level_keys(keys, _existing_stamps())
+    edge = since + timedelta(seconds=STAMP_CLUSTER_S)
+    return [g for g in groups if g.first_dt and g.first_dt > edge]
+
+
+def decide_frame_action(
+    meta: dict | None,
+    available_keys: dict[str, str],
+    age_s: float,
+    timeout_s: float = COMPLETE_TIMEOUT_S,
+) -> str:
+    """Decide what to do with a discovered frame.
+
+    Returns ``"build"`` (not on disk / legacy frame without composite),
+    ``"rebuild"`` (NOAA has published levels we didn't use), ``"wait"``
+    (incomplete and still inside the completeness window) or ``"skip"``.
+    """
+    complete = all(lvl in available_keys for lvl in ALL_LEVELS)
+    if meta is None or not meta.get("has_composite"):
+        return "build" if complete or age_s >= timeout_s else "wait"
+    used = set((meta.get("level_keys") or {}).values())
+    failed = set(meta.get("level_failed") or [])
+    late = set(available_keys.values()) - used - failed
+    return "rebuild" if late else "skip"
+
+
+# ── Per-level fetch + decode ──────────────────────────────────────────────────
+
+
+def _decode_level(
+    s3_key: str, retries: int = 1, offline: bool = False, limit: bool = True,
+) -> tuple[np.ndarray, dict] | None:
+    """Fetch + decode one level to the full CONUS grid. Returns (grid, metadata) or None.
 
     Retries once on S3KeyNotFound to handle files still propagating in S3.
+    The decode runs under ``_decode_sem`` unless *limit* is False (caller
+    already holds it).
     """
+    import contextlib
     for attempt in range(1 + retries):
         try:
-            raw_gz = fetch_raw(s3_key)
-            raw = gzip.decompress(raw_gz)
-            metadata, grid = decode_grib2(raw)
-            grid = mask_sentinel_values(grid)
+            raw_gz = fetch_raw(s3_key, allow_download=not offline)
+            with _decode_sem if limit else contextlib.nullcontext():
+                raw = gzip.decompress(raw_gz)
+                metadata, grid = decode_grib2(raw)
+                grid = mask_sentinel_values(grid)
             return grid, metadata
         except S3KeyNotFound:
+            if offline:
+                return None
             if attempt < retries:
                 time.sleep(3)
                 continue
@@ -204,62 +404,278 @@ def _fill_from_recent(
     return tilt_sources
 
 
-# ── Per-timestep frame builder ────────────────────────────────────────────────
+# ── Composite carry-forward for levels NOAA didn't publish ───────────────────
 
 
-def _build_frame(ref_key: str, pool=None) -> tuple[str, dict[str, sp.csr_matrix], dict] | None:
-    """Fetch all tilts, convert to sparse, return (timestamp, sparse_grids, metadata).
+def _frame_interval_after(ts: str, all_ts: list[str]) -> float:
+    try:
+        idx = all_ts.index(ts)
+        if idx + 1 < len(all_ts):
+            dt = (_parse_iso(all_ts[idx + 1]) - _parse_iso(ts)).total_seconds()
+            if dt > 0:
+                return dt
+    except ValueError:
+        pass
+    return 120.0
 
-    If tilt grids already exist on disk for this timestamp, skips entirely.
+
+def _carry_forward_composite(
+    timestamp: str,
+    composite: np.ndarray,
+    missing_levels: list[str],
+    display_grids: dict[str, sp.csr_matrix],
+    tilt_sources: dict[str, dict],
+) -> dict[str, dict]:
+    """Fold carried-forward data for *missing_levels* into *composite* (in place).
+
+    Carry-forward uses the same rules as the 3D virtual volume: a level missing
+    from this frame takes the most recent prior frame's data for that level, no
+    older than ``MAX_CARRY_FORWARD_S``, advected along that frame's motion field
+    when available. So a frame where NOAA genuinely skipped levels doesn't lose
+    echoes that only those levels see.
+
+    * Display levels already filled by :func:`_fill_from_recent` are reused.
+    * Other levels are decoded from the raw disk cache of the most recent prior
+      frame where the level was native (never downloaded); levels from the same
+      source frame are fmax-merged and advected once.
+
+    Returns provenance per missing level (``advected`` / ``carried_forward`` /
+    ``missing``).
+    """
+    from .motion import advect_tilt
+
+    sources: dict[str, dict] = {}
+    remaining: list[str] = []
+    for level in missing_levels:
+        src = tilt_sources.get(level, {})
+        if level in display_grids and src.get("origin") in ("advected", "carried_forward"):
+            composite_accumulate(composite, _dense_with_nan(display_grids[level]))
+            sources[level] = dict(src)
+        else:
+            remaining.append(level)
+    if not remaining:
+        return sources
+
+    current_dt = _parse_iso(timestamp)
+    entries = disk_cache.list_tilt_grid_timestamps()
+    all_ts = [e["timestamp"] for e in entries if e.get("timestamp")]
+    prior = [t for t in all_ts if t < timestamp]
+
+    by_source: dict[str, list[tuple[str, str]]] = {}
+    for prior_ts in reversed(prior):
+        if not remaining:
+            break
+        age_s = (current_dt - _parse_iso(prior_ts)).total_seconds()
+        if age_s > MAX_CARRY_FORWARD_S:
+            break
+        keys = (disk_cache.get_meta(prior_ts) or {}).get("level_keys") or {}
+        for level in list(remaining):
+            key = keys.get(level)
+            if key and disk_cache.get(key) is not None:
+                by_source.setdefault(prior_ts, []).append((level, key))
+                remaining.remove(level)
+
+    for prior_ts, pairs in by_source.items():
+        partial: np.ndarray | None = None
+        used: list[str] = []
+        for level, key in pairs:
+            res = _decode_level(key, offline=True)
+            if res is None:
+                remaining.append(level)
+                continue
+            partial = composite_accumulate(partial, res[0])
+            used.append(level)
+        if partial is None:
+            continue
+
+        age_s = (current_dt - _parse_iso(prior_ts)).total_seconds()
+        origin = "carried_forward"
+        motion = disk_cache.get_motion_arrays(prior_ts) if disk_cache.has_motion(prior_ts) else None
+        if motion is not None and age_s > 0:
+            u, v, conf = motion
+            try:
+                warped = advect_tilt(
+                    sp.csr_matrix(np.nan_to_num(partial, nan=0.0)), u, v, conf,
+                    age_s / _frame_interval_after(prior_ts, all_ts),
+                )
+                partial = _dense_with_nan(warped)
+                origin = "advected"
+            except Exception:
+                logger.warning("Composite advection failed for %s, using raw carry-forward",
+                               prior_ts, exc_info=True)
+        composite_accumulate(composite, partial)
+        for level in used:
+            sources[level] = {"origin": origin, "from": prior_ts, "age_s": age_s}
+
+    for level in remaining:
+        sources[level] = {"origin": "missing"}
+    return sources
+
+
+# ── Per-frame builder ─────────────────────────────────────────────────────────
+
+
+def _build_frame(
+    group: FrameGroup, pool=None, offline: bool = False,
+) -> tuple[str, dict[str, sp.csr_matrix], dict, sp.csr_matrix] | None:
+    """Fetch + decode every available level of *group* and store the frame.
+
+    Levels are decoded concurrently and folded into a running composite as each
+    finishes, so at most ``LEVEL_WORKERS`` dense grids are alive at once (all 33
+    would be ~3.2 GB). Only the 8 display levels are kept as sparse grids.
+
+    Returns (timestamp, display_grids, meta, composite) or None.
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    timestamp = _timestamp_from_key(ref_key)
-    if timestamp is None:
-        return None
+    timestamp = group.timestamp
+    comp_lock = threading.Lock()
+    state: dict[str, np.ndarray | None] = {"comp": None}
 
-    if disk_cache.has_tilt_grids(timestamp):
-        result = disk_cache.get_tilt_grids(timestamp)
-        if result is not None:
-            grids, meta = result
-            return timestamp, grids, meta
+    def _do_level(level: str, key: str):
+        if not offline:
+            try:  # download concurrently (I/O); decoding is bounded below
+                fetch_raw(key)
+            except Exception:
+                pass  # _decode_level retries / logs
+        # Hold the decode slot until the dense grid is folded in and dropped,
+        # so at most DECODE_CONCURRENCY dense grids are ever alive.
+        with _decode_sem:
+            res = _decode_level(key, offline=offline, limit=False)
+            if res is None:
+                return level, key, None, None
+            grid, md = res
+            with comp_lock:
+                comp = state["comp"]
+                if comp is not None and comp.shape != grid.shape:
+                    logger.warning("Shape mismatch for %s: %s vs %s", key, grid.shape, comp.shape)
+                    return level, key, None, None
+                state["comp"] = composite_accumulate(comp, grid)
+            sparse = sp.csr_matrix(np.nan_to_num(grid, nan=0.0)) if level in TILT_LEVELS else None
+            del grid
+        return level, key, sparse, md
 
-    tilt_keys = [(tilt, derive_tilt_key(ref_key, tilt)) for tilt in TILT_LEVELS]
-    decoded: dict[str, tuple[np.ndarray, dict]] = {}
-
-    def _do_tilt(tilt_key_pair):
-        tilt, key = tilt_key_pair
-        return tilt, _decode_tilt_full(key)
-
-    executor = pool or ThreadPoolExecutor(max_workers=8)
+    executor = pool or ThreadPoolExecutor(max_workers=LEVEL_WORKERS)
     own_pool = pool is None
+    native_keys: dict[str, str] = {}
+    failed: list[str] = []
+    display: dict[str, sp.csr_matrix] = {}
+    metas: dict[str, dict] = {}
     try:
-        futures = {executor.submit(_do_tilt, tk): tk for tk in tilt_keys}
+        futures = [executor.submit(_do_level, lvl, key) for lvl, key in group.level_keys.items()]
         for f in as_completed(futures):
-            tilt, result = f.result()
-            if result is not None:
-                decoded[tilt] = result
+            level, key, sparse, md = f.result()
+            if md is None:
+                failed.append(key)
+                continue
+            native_keys[level] = key
+            metas[level] = md
+            if sparse is not None:
+                display[level] = sparse
     finally:
         if own_pool:
             executor.shutdown(wait=False)
 
-    if not decoded:
+    composite = state["comp"]
+    if composite is None or not native_keys:
         return None
 
-    meta = next(iter(decoded.values()))[1]
+    meta = dict(metas.get("00.50") or next(iter(metas.values())))
+    for k in ("level_type", "level_value"):
+        meta.pop(k, None)
 
-    sparse_grids: dict[str, sp.csr_matrix] = {}
-    for tilt, (grid, _) in decoded.items():
-        sparse_grids[tilt] = sp.csr_matrix(np.nan_to_num(grid, nan=0.0))
+    tilt_sources = _fill_from_recent(timestamp, display)
+    missing = [lvl for lvl in ALL_LEVELS if lvl not in native_keys]
+    composite_sources = _carry_forward_composite(
+        timestamp, composite, missing, display, tilt_sources,
+    )
 
-    tilt_sources = _fill_from_recent(timestamp, sparse_grids)
     meta["tilt_sources"] = tilt_sources
+    meta["level_keys"] = {lvl: native_keys[lvl] for lvl in ALL_LEVELS if lvl in native_keys}
+    meta["level_failed"] = sorted(failed)
+    meta["total_levels"] = len(ALL_LEVELS)
+    meta["composite_sources"] = composite_sources
+    meta["rev"] = time.time_ns() // 1_000_000
 
-    disk_cache.put_tilt_grids(timestamp, sparse_grids, meta)
-    return timestamp, sparse_grids, meta
+    composite_sparse = sp.csr_matrix(np.nan_to_num(composite, nan=0.0))
+    del composite, state["comp"]
+
+    disk_cache.put_tilt_grids(timestamp, display, meta, composite=composite_sparse)
+    return timestamp, display, meta, composite_sparse
+
+
+def _invalidate_frame(timestamp: str) -> None:
+    """Drop derived data for a (re)built frame: tile caches and affected motion.
+
+    Motion for the previous frame (prev → this) and for this frame
+    (this → next) was computed against the old grids, so both are deleted and
+    recomputed by :func:`compute_all_motion`.
+    """
+    from .tiles import composite_tile_cache, overview_cache, raw_tile_cache
+
+    raw_tile_cache.drop_timestamp(timestamp)
+    composite_tile_cache.drop_timestamp(timestamp)
+    overview_cache.drop_timestamp(timestamp)
+    published = [e["timestamp"] for e in _published_entries()]
+    if timestamp in published:
+        i = published.index(timestamp)
+        disk_cache.delete_motion(timestamp)
+        if i > 0:
+            disk_cache.delete_motion(published[i - 1])
+
+
+def _sync_frames(groups: list[FrameGroup], pool, offline: bool = False) -> list[str]:
+    """Build / rebuild discovered frames, oldest-first. Returns built timestamps.
+
+    Stops at the first frame that is still waiting for levels, so frames are
+    always published in time order (motion fields and carry-forward assume
+    no later insertions).
+    """
+    now = datetime.now(timezone.utc)
+    built: list[str] = []
+    for group in groups:
+        ts = group.timestamp
+        meta = disk_cache.get_meta(ts)
+        age_s = (now - _stamp_dt(group.stamp)).total_seconds()
+        action = decide_frame_action(meta, group.level_keys, age_s)
+        if action == "wait":
+            break
+        if action == "skip":
+            continue
+
+        is_new = meta is None
+        later_exists = any(e["timestamp"] > ts for e in _published_entries())
+        t0 = time.monotonic()
+        result = _build_frame(group, pool=pool, offline=offline)
+        if result is None:
+            logger.warning("Could not build frame %s", ts)
+            continue
+        _, grids, new_meta, composite = result
+        tilt_cache.put(ts, grids, new_meta, composite)
+        if action == "rebuild" or not is_new or later_exists:
+            _invalidate_frame(ts)
+        built.append(ts)
+        n_native = len(new_meta["level_keys"])
+        n_carried = sum(
+            1 for v in new_meta["composite_sources"].values() if v.get("origin") != "missing"
+        )
+        logger.info(
+            "  %s %s: %d/%d levels native, %d carried, composite nnz=%d (%.1fs)",
+            "Rebuilt" if action == "rebuild" else "Built", ts, n_native, len(ALL_LEVELS),
+            n_carried, composite.nnz, time.monotonic() - t0,
+        )
+    return built
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
+
+
+def _published_entries() -> list[dict]:
+    """Frames that are servable: built by the 33-level pipeline (have a composite)."""
+    return [
+        e for e in disk_cache.list_tilt_grid_timestamps()
+        if e.get("timestamp") and e.get("has_composite")
+    ]
 
 
 def _conus_tile_coords(z: int = 4) -> list[tuple[int, int, int]]:
@@ -277,172 +693,59 @@ def _conus_tile_coords(z: int = 4) -> list[tuple[int, int, int]]:
     return [(z, x, y) for x in range(x_min, x_max + 1) for y in range(y_min, y_max + 1)]
 
 
-def _rebuild_from_raw(limit: int = 30) -> int:
-    """Rebuild tilt grids from raw GRIB2 files when tilt_grids/ is missing.
+def _prerender_composite_tiles(timestamps: list[str], z: int = 4) -> int:
+    """Pre-render composite-raw tiles for the default CONUS viewport."""
+    from .tiles import composite_tile_cache, render_composite_raw
 
-    Scans data/raw/ for available timestamps, decodes, and stores as
-    sparse grids — no S3 access required.
-    """
-    from concurrent.futures import ThreadPoolExecutor
-
-    raw_dir = disk_cache.RAW_DIR
-    if not raw_dir.exists():
-        return 0
-
-    ref_tilt_dir = raw_dir / "00.50"
-    if not ref_tilt_dir.exists():
-        return 0
-
-    raw_files = sorted(ref_tilt_dir.glob("MRMS_*.grib2.gz"))
-    if not raw_files:
-        return 0
-
-    raw_files = raw_files[-limit:]
-    logger.info("Rebuilding %d frames from raw GRIB2 files…", len(raw_files))
-
-    rebuilt = 0
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for raw_path in raw_files:
-            m = _TS_RE.search(raw_path.name)
-            if not m:
-                continue
-            d, t = m.group(1), m.group(2)
-            timestamp = f"{d[:4]}-{d[4:6]}-{d[6:8]}T{t[:2]}:{t[2:4]}:{t[4:6]}Z"
-
-            if disk_cache.has_tilt_grids(timestamp):
-                result = disk_cache.get_tilt_grids(timestamp)
-                if result:
-                    grids, meta = result
-                    tilt_cache.put(timestamp, grids, meta)
-                    rebuilt += 1
-                    continue
-
-            ref_key = f"CONUS/MergedReflectivityQC_00.50/{d}/{raw_path.name}"
-            result = _build_frame(ref_key, pool=pool)
-            if result is None:
-                continue
-            ts, sparse_grids, meta = result
-            tilt_cache.put(ts, sparse_grids, meta)
-            rebuilt += 1
-            logger.info("  Rebuilt %s: %d tilts", ts, len(sparse_grids))
-
-    return rebuilt
-
-
-def _prerender_atlas_tiles(entries: list[dict], tile_coords: list[tuple[int, int, int]]) -> int:
-    """Pre-render atlas PNG tiles for the given timestamps and tile coordinates."""
-    from .tiles import atlas_tile_cache, render_atlas_tile
-
+    coords = _conus_tile_coords(z=z)
     count = 0
-    for entry in entries:
-        ts = entry["timestamp"]
-        tilt_entry = tilt_cache.get(ts)
-        if tilt_entry is None:
+    for ts in timestamps:
+        entry = tilt_cache.get(ts)
+        if entry is None or entry.get("composite") is None:
             continue
-        grids, meta = tilt_entry["grids"], tilt_entry["meta"]
-        for z, x, y in tile_coords:
-            cache_key = (ts, z, x, y)
-            if atlas_tile_cache.get(cache_key) is None:
-                data = render_atlas_tile(grids, meta, z, x, y)
-                atlas_tile_cache.put(cache_key, data)
+        rev = entry["meta"].get("rev")
+        for tz, tx, ty in coords:
+            key = (ts, rev, tz, tx, ty)
+            if composite_tile_cache.get(key) is None:
+                composite_tile_cache.put(
+                    key, render_composite_raw(entry["composite"], entry["meta"], tz, tx, ty),
+                )
                 count += 1
     return count
 
 
 def warm_from_disk(limit: int = 30) -> int:
-    """Load the most recent frames from disk into the in-memory cache.
+    """DEV_MODE: load recent frames from disk without touching S3.
 
-    Skips all S3 fetching — useful for dev mode when you already have
-    cached data and don't want to wait for a full re-seed.
-    Pre-renders atlas tiles for CONUS z=4.
-
-    Falls back to rebuilding from raw GRIB2 files if tilt_grids/ is
-    empty (e.g. after a cache wipe).
+    Frames written before composites existed (and frames whose grids are
+    missing) are rebuilt offline from the raw GRIB2 cache — using only the
+    levels present on disk, recorded in the frame's provenance.
     """
-    entries = disk_cache.list_tilt_grid_timestamps()
-    if not entries:
-        logger.info("No tilt grids on disk — attempting rebuild from raw files")
-        rebuilt = _rebuild_from_raw(limit=limit)
-        if rebuilt == 0:
-            logger.warning("No raw files found either — nothing to warm")
-            return 0
-        entries = disk_cache.list_tilt_grid_timestamps()
+    from concurrent.futures import ThreadPoolExecutor
 
-    recent = entries[-limit:]
-    loaded = 0
-    for entry in recent:
-        ts = entry["timestamp"]
-        if tilt_cache.get(ts) is not None:
-            loaded += 1
-            continue
-        result = disk_cache.get_tilt_grids(ts)
-        if result is None:
-            continue
-        grids, meta = result
-        tilt_cache.put(ts, grids, meta)
-        loaded += 1
+    with _build_lock:
+        groups = discover_frames(lookback_s=10 * 365 * 86400, offline=True)[-limit:]
+        if groups:
+            with ThreadPoolExecutor(max_workers=LEVEL_WORKERS) as pool:
+                built = _sync_frames(groups, pool, offline=True)
+            if built:
+                logger.info("Rebuilt %d frames offline from raw GRIB2", len(built))
 
+    recent = _published_entries()[-limit:]
+    loaded = sum(1 for e in recent if tilt_cache.get(e["timestamp"]) is not None)
     logger.info("Warmed %d/%d frames from disk into memory", loaded, len(recent))
+    if not recent:
+        logger.warning("No servable frames on disk (and no raw files to rebuild from)")
 
-    backfill_virtual_volumes()
-
-    tile_coords_z4 = _conus_tile_coords(z=4)
-    atlas_count = _prerender_atlas_tiles(recent, tile_coords_z4)
-    tile_coords_z5 = _conus_tile_coords(z=5)
-    recent_z5 = recent[-10:]
-    atlas_count += _prerender_atlas_tiles(recent_z5, tile_coords_z5)
-    logger.info("Pre-rendered %d atlas tiles (z=4 full + z=5 recent)", atlas_count)
-
+    n = _prerender_composite_tiles([e["timestamp"] for e in recent])
+    logger.info("Pre-rendered %d composite tiles (z=4)", n)
     compute_all_motion()
     return loaded
 
 
-def backfill_virtual_volumes() -> int:
-    """Walk the disk cache chronologically and fill missing tilts from prior frames.
-
-    For each timestamp with fewer than 8 tilts (or no ``tilt_sources`` metadata),
-    runs ``_fill_from_recent`` to carry forward data, then updates both the disk
-    and in-memory caches.  Returns the number of frames that gained new tilts.
-    """
-    entries = disk_cache.list_tilt_grid_timestamps()
-    if not entries:
-        return 0
-
-    backfilled = 0
-    for entry in entries:
-        ts = entry["timestamp"]
-        if not ts:
-            continue
-
-        result = disk_cache.get_tilt_grids(ts)
-        if result is None:
-            continue
-        grids, meta = result
-
-        if len(grids) >= len(TILT_LEVELS) and "tilt_sources" in meta:
-            continue
-
-        original_count = len(grids)
-        tilt_sources = _fill_from_recent(ts, grids)
-        meta["tilt_sources"] = tilt_sources
-
-        disk_cache.put_tilt_grids(ts, grids, meta)
-        tilt_cache.put(ts, grids, meta)
-
-        if len(grids) > original_count:
-            backfilled += 1
-            filled = [t for t, s in tilt_sources.items() if s.get("origin") == "carried_forward"]
-            logger.info("  Backfill %s: %d→%d tilts (+%s)",
-                        ts, original_count, len(grids), ", ".join(filled))
-
-    if backfilled:
-        logger.info("Backfilled %d frames with carried-forward tilts", backfilled)
-    return backfilled
-
-
 def _log_gap_stats() -> None:
     """Log frame gap statistics for diagnostics."""
-    entries = disk_cache.list_tilt_grid_timestamps()
+    entries = _published_entries()
     timestamps = [e["timestamp"] for e in entries if e.get("timestamp")]
     if len(timestamps) < 2:
         return
@@ -460,64 +763,46 @@ def _log_gap_stats() -> None:
 
 
 def seed_frames(count: int = 60) -> int:
-    """Pre-fetch and cache tilt grids for the most recent timestamps.
+    """Build (or upgrade) the most recent *count* frames from S3.
 
-    After fetching, pre-renders atlas and legacy voxel tiles for the
-    default CONUS viewport (z=4).  Returns number of timestamps cached.
+    Frames already on disk with a composite and no late levels are skipped,
+    so a restart only fetches what is new. Returns the number of frames in memory.
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    logger.info("Seeding frame cache (%d frames across %d tilts)…", count, len(TILT_LEVELS))
-    ref_keys = list_tilt_files("00.50", count=count)
-
-    if not ref_keys:
-        logger.warning("No 00.50 tilt files found — seeding skipped")
-        return 0
-
-    ordered = list(reversed(ref_keys))  # oldest-first
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for i, ref_key in enumerate(ordered):
-            result = _build_frame(ref_key, pool=pool)
-            if result is None:
-                logger.warning("Could not build frame for %s", ref_key)
-                continue
-            timestamp, sparse_grids, meta = result
-            tilt_cache.put(timestamp, sparse_grids, meta)
-            n_nnz = sum(s.nnz for s in sparse_grids.values())
-            logger.info("  [%d/%d] %s: %d tilts, %d active cells",
-                        i + 1, len(ordered), timestamp, len(sparse_grids), n_nnz)
+    logger.info("Seeding frame cache (%d frames × %d levels)…", count, len(ALL_LEVELS))
+    lookback = count * 120 + 600
+    with _build_lock:
+        groups = discover_frames(lookback)[-count:]
+        if not groups:
+            logger.warning("No MRMS level files found — seeding skipped")
+            return 0
+        with ThreadPoolExecutor(max_workers=LEVEL_WORKERS) as pool:
+            built = _sync_frames(groups, pool)
 
     total = tilt_cache.count()
-    logger.info("Frame cache seeded: %d timestamps in memory, %d on disk",
-                total, len(disk_cache.list_tilt_grid_timestamps()))
-
-    backfill_virtual_volumes()
+    logger.info("Frame cache seeded: %d built, %d in memory, %d servable on disk",
+                len(built), total, len(_published_entries()))
     _log_gap_stats()
 
-    tile_coords_z4 = _conus_tile_coords(z=4)
-    entries = disk_cache.list_tilt_grid_timestamps()
-    recent = entries[-30:]
-    atlas_count = _prerender_atlas_tiles(recent, tile_coords_z4)
-    tile_coords_z5 = _conus_tile_coords(z=5)
-    recent_z5 = recent[-10:]
-    atlas_count += _prerender_atlas_tiles(recent_z5, tile_coords_z5)
-    logger.info("Pre-rendered %d atlas tiles for default viewport (z=4 + z=5)", atlas_count)
+    recent = [e["timestamp"] for e in _published_entries()[-30:]]
+    n = _prerender_composite_tiles(recent)
+    logger.info("Pre-rendered %d composite tiles for default viewport (z=4)", n)
 
     compute_all_motion()
     return total
 
 
 def compute_all_motion() -> int:
-    """Compute motion fields for all consecutive frame pairs.
+    """Compute motion fields for all consecutive servable frame pairs.
 
-    Skips pairs that already have motion data on disk.
-    Returns the number of pairs computed.
+    Uses the stored 33-level composites. Skips pairs that already have motion
+    data on disk. Returns the number of pairs computed.
     """
     import time as _time
-    from .motion import compute_composite, compute_motion_field, encode_motion_png
+    from .motion import compute_motion_field, encode_motion_png
 
-    entries = disk_cache.list_tilt_grid_timestamps()
+    entries = _published_entries()
     if len(entries) < 2:
         return 0
 
@@ -527,8 +812,6 @@ def compute_all_motion() -> int:
     for i in range(len(entries) - 1):
         ts_a = entries[i]["timestamp"]
         ts_b = entries[i + 1]["timestamp"]
-        if not ts_a or not ts_b:
-            continue
         if disk_cache.has_motion(ts_a):
             continue
 
@@ -536,10 +819,14 @@ def compute_all_motion() -> int:
         entry_b = tilt_cache.get(ts_b)
         if entry_a is None or entry_b is None:
             continue
+        if entry_a.get("composite") is None or entry_b.get("composite") is None:
+            continue
 
         try:
-            comp_a = compute_composite(entry_a["grids"])
-            comp_b = compute_composite(entry_b["grids"])
+            # Sparse zero == no echo, exactly what compute_motion_field's
+            # nan_to_num(…, 0) produced from the old NaN composite.
+            comp_a = entry_a["composite"].toarray()
+            comp_b = entry_b["composite"].toarray()
             u, v, conf = compute_motion_field(comp_a, comp_b)
             png = encode_motion_png(u, v, conf)
             disk_cache.put_motion(ts_a, u, v, conf, png)
@@ -554,72 +841,51 @@ def compute_all_motion() -> int:
     return computed
 
 
-def refresh_new_frames(count: int = 10) -> int:
-    """Incrementally fetch only new frames from S3 that aren't already cached.
+def refresh_new_frames(lookback_s: float = REFRESH_LOOKBACK_S) -> int:
+    """Incremental refresh: build complete / timed-out frames, rebuild late ones.
 
-    Checks for the most recent *count* timestamps, skips those already on
-    disk, fetches/decodes/caches only the new ones, pre-renders atlas tiles,
-    and computes motion fields for new consecutive pairs.
+    Lists every level for the last *lookback_s* (cheap ``StartAfter`` listings),
+    builds frames once all 33 levels exist or ``COMPLETE_TIMEOUT_S`` passed,
+    rebuilds frames for which NOAA published more levels after they were built,
+    pre-renders z=4 composite tiles and computes new motion fields.
 
-    Returns the number of newly fetched frames.
+    Returns the number of frames built or rebuilt. Skips (returns 0) while a
+    seed is running.
     """
     from concurrent.futures import ThreadPoolExecutor
 
-    ref_keys = list_tilt_files("00.50", count=count)
-    if not ref_keys:
+    if not _build_lock.acquire(blocking=False):
+        return 0
+    try:
+        groups = discover_frames(lookback_s)
+        if not groups:
+            return 0
+        with ThreadPoolExecutor(max_workers=LEVEL_WORKERS) as pool:
+            built = _sync_frames(groups, pool)
+    finally:
+        _build_lock.release()
+
+    if not built:
         return 0
 
-    new_keys = []
-    for key in ref_keys:
-        ts = _timestamp_from_key(key)
-        if ts and not disk_cache.has_tilt_grids(ts):
-            new_keys.append(key)
-
-    if not new_keys:
-        return 0
-
-    logger.info("Refresh: %d new frames to fetch", len(new_keys))
-    ordered = list(reversed(new_keys))  # oldest-first
-
-    fetched = 0
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for ref_key in ordered:
-            result = _build_frame(ref_key, pool=pool)
-            if result is None:
-                continue
-            timestamp, sparse_grids, meta = result
-            tilt_cache.put(timestamp, sparse_grids, meta)
-            fetched += 1
-            logger.info("  Refresh: fetched %s (%d tilts)", timestamp, len(sparse_grids))
-
-    if fetched == 0:
-        return 0
-
-    tile_coords_z4 = _conus_tile_coords(z=4)
-    tile_coords_z5 = _conus_tile_coords(z=5)
-    entries = disk_cache.list_tilt_grid_timestamps()
-    recent = entries[-fetched:]
-    atlas_count = _prerender_atlas_tiles(recent, tile_coords_z4)
-    atlas_count += _prerender_atlas_tiles(recent, tile_coords_z5)
-    if atlas_count:
-        logger.info("  Refresh: pre-rendered %d atlas tiles", atlas_count)
+    n = _prerender_composite_tiles(built)
+    if n:
+        logger.info("  Refresh: pre-rendered %d composite tiles", n)
 
     motion_count = compute_all_motion()
     if motion_count:
         logger.info("  Refresh: computed %d motion fields", motion_count)
 
-    return fetched
+    return len(built)
 
 
 def purge_stale_data(max_age_hours: float = 3.0, max_frames: int = 60) -> int:
-    """Remove frames older than *max_age_hours* from disk, memory, and ts_list.
+    """Remove frames older than *max_age_hours* from disk (raw GRIB2 after
+    ``RAW_MAX_AGE_H``) and trim the frame cache to *max_frames* entries.
 
-    Also trims disk cache to at most *max_frames* entries.
     Returns the total number of entries removed.
     """
-    from .tiles import atlas_tile_cache
-
-    removed = disk_cache.evict_older_than(hours=max_age_hours)
+    removed = disk_cache.evict_older_than(hours=max_age_hours, raw_hours=RAW_MAX_AGE_H)
 
     entries = disk_cache.list_tilt_grid_timestamps()
     if len(entries) > max_frames:
@@ -628,18 +894,21 @@ def purge_stale_data(max_age_hours: float = 3.0, max_frames: int = 60) -> int:
             ts = entry.get("timestamp")
             if ts:
                 disk_cache.evict_timestamp(ts)
+                tilt_cache.drop(ts)
                 removed += 1
 
     if removed:
         disk_cache.invalidate_ts_list_cache()
-        atlas_tile_cache.clear()
 
     return removed
 
 
 def invalidate_all() -> None:
     """Clear all in-memory caches."""
+    from .tiles import composite_tile_cache, overview_cache, raw_tile_cache
+
     tilt_cache.clear()
-    from .tiles import atlas_tile_cache
-    atlas_tile_cache.clear()
+    raw_tile_cache.clear()
+    composite_tile_cache.clear()
+    overview_cache.clear()
     disk_cache.invalidate_ts_list_cache()

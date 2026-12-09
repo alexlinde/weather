@@ -72,7 +72,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/radar/atlas/{timestamp}/{z}/{x}/{y}.png": {
+    "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
         parameters: {
             query?: never;
             header?: never;
@@ -80,10 +80,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Radar Atlas Tile
-         * @description Serve a 256×2048 grayscale PNG atlas tile with 8 tilt bands.
+         * Radar Composite Tile Raw
+         * @description Serve a 256×256 single-channel uint8 composite tile as raw bytes.
+         *
+         *     Composite = fmax over all 33 MRMS levels (precomputed per frame).
+         *     Encoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.
          */
-        get: operations["radar_atlas_tile_api_radar_atlas__timestamp___z___x___y__png_get"];
+        get: operations["radar_composite_tile_raw_api_radar_composite_raw__timestamp___z___x___y__bin_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -103,11 +106,35 @@ export interface paths {
          * Radar Atlas Tile Raw
          * @description Serve a 256×2048 single-channel uint8 atlas tile as raw bytes.
          *
-         *     Identical payload to the ``.png`` endpoint but undecoded, so React Native
-         *     (which lacks ``createImageBitmap``/canvas) can upload it straight to an R8
-         *     ``DataTexture`` without a client-side PNG decode.
+         *     8 vertically-stacked 256×256 bands, one per display level (0.5, 1, 1.5,
+         *     2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.
          */
         get: operations["radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/overview-raw/{timestamp}.bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Overview Raw
+         * @description Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).
+         *
+         *     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon composite grid
+         *     (4 → 0.04°, 8 → 0.08°). Same encoding as the tiles. Dimensions are in
+         *     ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
+         *     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
+         */
+        get: operations["radar_overview_raw_api_radar_overview_raw__timestamp__bin_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -432,6 +459,100 @@ export interface components {
             /** Data */
             data: components["schemas"]["LocationResult"][];
         };
+        /** RadarBounds */
+        RadarBounds: {
+            /** North */
+            north?: number | null;
+            /** South */
+            south?: number | null;
+            /** East */
+            east?: number | null;
+            /** West */
+            west?: number | null;
+        };
+        /** RadarGapInfo */
+        RadarGapInfo: {
+            /** Expected Cadence S */
+            expected_cadence_s: number;
+            /** Gap Count */
+            gap_count: number;
+            /** Max Gap S */
+            max_gap_s: number;
+        };
+        /** RadarMotionConfig */
+        RadarMotionConfig: {
+            /** Max Disp Deg */
+            max_disp_deg: number;
+        };
+        /** RadarTimestampEntry */
+        RadarTimestampEntry: {
+            /** Timestamp */
+            timestamp: string;
+            bounds: components["schemas"]["RadarBounds"];
+            /**
+             * Has Motion
+             * @default false
+             */
+            has_motion: boolean;
+            /**
+             * Has Composite
+             * @default false
+             */
+            has_composite: boolean;
+            /**
+             * Rev
+             * @description Frame revision (ms epoch of last build); tile URLs carry it as ?v=
+             * @default 0
+             */
+            rev: number;
+            /**
+             * Motion Rev
+             * @description Motion-field revision; motion URLs carry it as ?v=
+             * @default 0
+             */
+            motion_rev: number;
+            /**
+             * Native Levels
+             * @description MRMS levels NOAA published for this frame
+             */
+            native_levels?: number | null;
+            /**
+             * Total Levels
+             * @description MRMS levels in the product (33)
+             */
+            total_levels?: number | null;
+            /**
+             * Composite Levels
+             * @description Levels in the composite: native + carried forward
+             */
+            composite_levels?: number | null;
+            /**
+             * Native Tilts
+             * @description Display levels (of 8) native for 3D/volume
+             */
+            native_tilts?: number | null;
+            /**
+             * Total Tilts
+             * @description Display levels present incl. carry-forward
+             */
+            total_tilts?: number | null;
+            /** Gap Before S */
+            gap_before_s?: number | null;
+            /**
+             * Is Gap
+             * @default false
+             */
+            is_gap: boolean;
+        };
+        /** RadarTimestampsResponse */
+        RadarTimestampsResponse: {
+            /** Timestamps */
+            timestamps: components["schemas"]["RadarTimestampEntry"][];
+            /** Count */
+            count: number;
+            motion: components["schemas"]["RadarMotionConfig"];
+            gap_info: components["schemas"]["RadarGapInfo"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -584,7 +705,7 @@ export interface operations {
             };
         };
     };
-    radar_atlas_tile_api_radar_atlas__timestamp___z___x___y__png_get: {
+    radar_composite_tile_raw_api_radar_composite_raw__timestamp___z___x___y__bin_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -627,6 +748,39 @@ export interface operations {
                 z: number;
                 x: number;
                 y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_overview_raw_api_radar_overview_raw__timestamp__bin_get: {
+        parameters: {
+            query?: {
+                factor?: number;
+            };
+            header?: never;
+            path: {
+                timestamp: string;
             };
             cookie?: never;
         };
@@ -729,7 +883,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RadarTimestampsResponse"];
                 };
             };
         };

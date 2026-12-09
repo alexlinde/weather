@@ -1,0 +1,158 @@
+/**
+ * Pure helpers for the radar feature: level heights, tile URLs, cache sizing.
+ */
+import type { ViewMode } from './types';
+
+/**
+ * Altitude (m MSL) of the 8 display levels packed into each atlas tile, bottom
+ * to top. MRMS `MergedReflectivityQC_{XX.XX}` levels are named by their height
+ * in km: 00.50, 01.00, 01.50, 02.50, 04.00, 07.00, 10.00, 19.00.
+ */
+export const LEVEL_HEIGHTS_M = [500, 1000, 1500, 2500, 4000, 7000, 10000, 19000] as const;
+
+/** Level heights as fractions of the top level (volume-box z ∈ [0, 1]). */
+export function levelHeightFractions(heights: readonly number[] = LEVEL_HEIGHTS_M): number[] {
+  const top = heights[heights.length - 1];
+  return heights.map((h) => h / top);
+}
+
+/** Minimal frame reference: timestamp + server revision (bumped on rebuild). */
+export interface FrameRef {
+  timestamp: string;
+  rev?: number;
+  motion_rev?: number;
+}
+
+/** Cache key for a frame's tiles — changes when the server rebuilds the frame. */
+export function frameKey(frame: FrameRef): string {
+  return `${frame.timestamp}@${frame.rev ?? 0}`;
+}
+
+function revQuery(rev: number | undefined): string {
+  return rev ? `?v=${rev}` : '';
+}
+
+/**
+ * Tile URLs are immutable-cached by the server, so they carry the frame rev:
+ * a rebuilt frame (late MRMS levels) gets a fresh URL instead of a stale hit.
+ */
+export function compositeTileUrl(apiBase: string, frame: FrameRef, z: number, x: number, y: number): string {
+  return `${apiBase}/api/radar/composite-raw/${encodeURIComponent(frame.timestamp)}/${z}/${x}/${y}.bin${revQuery(frame.rev)}`;
+}
+
+export function atlasTileUrl(apiBase: string, frame: FrameRef, z: number, x: number, y: number): string {
+  return `${apiBase}/api/radar/atlas-raw/${encodeURIComponent(frame.timestamp)}/${z}/${x}/${y}.bin${revQuery(frame.rev)}`;
+}
+
+export function motionUrl(apiBase: string, frame: FrameRef): string {
+  return `${apiBase}/api/radar/motion-raw/${encodeURIComponent(frame.timestamp)}.bin${revQuery(frame.motion_rev)}`;
+}
+
+/** Which tile texture kind a view mode renders from. */
+export type TileKind = 'composite' | 'atlas';
+
+export function tileKindForMode(mode: ViewMode): TileKind {
+  return mode === 'composite' ? 'composite' : 'atlas';
+}
+
+/** Absolute texture-count ceilings per kind. */
+export const MAX_COMPOSITE_TEXTURES = { mobile: 450, desktop: 900 } as const; // 64 KB each
+export const MAX_ATLAS_TEXTURES = { mobile: 80, desktop: 150 } as const; // 512 KB each
+
+/**
+ * LRU target for the tile texture cache.
+ *
+ * Composite tiles are single-band 256×256 R8 (64 KB), so the whole animation
+ * loop fits: visible tiles × frame count (capped ≈ 29 MB mobile / 58 MB desktop
+ * of VRAM). Atlas tiles (3D/volume) are 8× larger and keep the old
+ * ~6-frame window.
+ */
+export function tileCacheTarget(opts: {
+  kind: TileKind;
+  visibleTiles: number;
+  frameCount: number;
+  isMobile: boolean;
+}): number {
+  const { kind, visibleTiles, frameCount, isMobile } = opts;
+  if (kind === 'composite') {
+    const cap = isMobile ? MAX_COMPOSITE_TEXTURES.mobile : MAX_COMPOSITE_TEXTURES.desktop;
+    return Math.min(cap, Math.max(24, visibleTiles * Math.max(1, frameCount)));
+  }
+  const cap = isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop;
+  return Math.min(cap, Math.max(24, visibleTiles * 6));
+}
+
+// ── Overview (low-res full-CONUS composite) ──────────────────────────────────
+
+/**
+ * Max-pool factor of the overview raster requested from the server.
+ * 8 → 0.08° (438×875, 383 KB R8; 30 frames ≈ 11.5 MB) on mobile;
+ * 4 → 0.04° (875×1750, 1.5 MB R8; 30 frames ≈ 46 MB) on desktop, which
+ * matches z5 tile resolution so the fallback is barely distinguishable there.
+ */
+export function overviewFactor(isMobile: boolean): 4 | 8 {
+  return isMobile ? 8 : 4;
+}
+
+export function overviewUrl(apiBase: string, frame: FrameRef, factor: number): string {
+  const v = frame.rev ? `&v=${frame.rev}` : '';
+  return `${apiBase}/api/radar/overview-raw/${encodeURIComponent(frame.timestamp)}.bin?factor=${factor}${v}`;
+}
+
+/** Outer edges (degrees) of an overview raster. */
+export interface OverviewBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * Texture coordinate of a lon/lat in the (row-major, north-first, unflipped)
+ * overview texture, or null outside it. Mirrors `sampleOverview` in the shader.
+ */
+export function lonLatToOverviewUV(
+  lon: number,
+  lat: number,
+  b: OverviewBounds,
+): { u: number; v: number } | null {
+  const u = (lon - b.west) / (b.east - b.west);
+  const v = (b.north - lat) / (b.north - b.south);
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  return { u, v };
+}
+
+/**
+ * Tile-local uv (uv.y = 1 at the tile's north edge) → lon/lat. Mirrors
+ * `uvToLonLat` in the shader; with z = x = y = 0 the uv is world mercator
+ * (u = mx, v = 1 - my), which the full-CONUS background mesh uses.
+ */
+export function tileUvToLonLat(
+  z: number,
+  x: number,
+  y: number,
+  u: number,
+  v: number,
+): { lon: number; lat: number } {
+  const n = 2 ** z;
+  const lon = ((x + u) / n) * 360 - 180;
+  const mercY = (y + 1 - v) / n;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * mercY))) * 180) / Math.PI;
+  return { lon, lat };
+}
+
+/** Mercator rect (x0, y0, x1, y1) covered by a set of same-zoom tiles. */
+export function tileSetMercatorRect(
+  tiles: readonly { z: number; x: number; y: number }[],
+): [number, number, number, number] | null {
+  if (tiles.length === 0) return null;
+  const n = 2 ** tiles[0].z;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const t of tiles) {
+    minX = Math.min(minX, t.x);
+    maxX = Math.max(maxX, t.x);
+    minY = Math.min(minY, t.y);
+    maxY = Math.max(maxY, t.y);
+  }
+  return [minX / n, minY / n, (maxX + 1) / n, (maxY + 1) / n];
+}
