@@ -16,9 +16,9 @@ The weather radar app runs on a single GCE (Google Compute Engine) VM with Docke
 │  └──────────────────┬──────────────────────────┘        │
 │                     │                                   │
 │  ┌──────────────────▼──────────────────────────┐        │
-│  │  App (weather-radar-app)                    │        │
+│  │  App (weather-app-1)                        │        │
 │  │  Python 3.15 + FastAPI + uvicorn :8080      │        │
-│  │  Serves API + frontend dist                 │        │
+│  │  Serves API + Expo web export (backend/web) │        │
 │  │  Volume: ./data:/data (persistent cache)    │        │
 │  └─────────────────────────────────────────────┘        │
 └─────────────────────────────────────────────────────────┘
@@ -60,11 +60,11 @@ A dedicated service account handles non-interactive deployments so you never nee
 | `roles/iap.tunnelResourceAccessor` | SSH tunnel access |
 
 **Auth flow in `deploy.sh`:**
-1. Reads `GCP_SA_KEY` from `.env` (or falls back to `.gcp-key.json` in project root)
+1. Reads `GCP_SA_KEY` from the local `.env` (or falls back to `.gcp-key.json` in project root)
 2. Calls `gcloud auth activate-service-account --key-file=...`
 3. When SSHing as the SA, OS Login creates user `sa_XXXXXXXXXX` which requires `sudo` for docker/git
 4. `deploy.sh` detects SA auth and automatically prefixes remote commands with `sudo`
-5. If no key file is found, falls back to whatever gcloud credentials are active
+5. If no key file is found, falls back to whatever gcloud credentials are active. In that case no `sudo` prefix is added, so `git pull` in `/opt/weather` (and docker) fail with permission errors on the VM. Provide the SA key, or run the commands by hand via `./deploy.sh ssh` with `sudo`.
 
 **Regenerating the key** (if compromised or expired):
 ```bash
@@ -83,14 +83,14 @@ gcloud iam service-accounts keys create .gcp-key.json \
 
 ### Dockerfile (multi-stage)
 
-1. **Stage 1 (frontend):** `node:26-slim` — runs `npm ci` + `npm run build` to produce the minified frontend bundle in `dist/`
-2. **Stage 2 (runtime):** `python:3.15-slim` — installs backend pip dependencies, copies backend code + frontend dist, runs uvicorn on port 8080
+1. **Stage 1 (web):** `node:26-slim` — installs the pnpm version pinned in `package.json#packageManager` via `npm install -g` (Node 25+ has no corepack), `pnpm install --frozen-lockfile`, then `expo export --platform web`. The web bundle uses its own origin as the API base, so no URL is baked in.
+2. **Stage 2 (runtime):** `python:3.15-slim` — installs `backend/requirements.txt`, copies `backend/` and the web export into `backend/web/`, runs uvicorn on port 8080 (`DATA_DIR=/data`)
 
 ### docker-compose.prod.yml
 
 Two services:
 - **caddy** — Caddy 2 reverse proxy. Listens on ports 80/443, auto-provisions TLS certificates for `wx.somefamilies.com` via Let's Encrypt. Config in `Caddyfile`. Persistent volumes for TLS certs (`caddy_data`, `caddy_config`).
-- **app** — The weather radar application. Exposes port 8080 to the Docker network only (not host). Mounts `./data:/data` for persistent MRMS cache. Reads API keys from `.env` on the VM.
+- **app** — The weather radar application. Exposes port 8080 to the Docker network only (not host). Mounts `./data:/data` for persistent MRMS cache. Reads its configuration (`WU_API_KEY`, `MAPTILER_API_KEY`, ...) from `.env` on the VM.
 
 ### docker-compose.yml (local dev)
 
@@ -106,11 +106,11 @@ Single `app` service, maps host port 8000 → container port 8080. No Caddy, no 
 
 This:
 1. Authenticates via the service account key
-2. SSHs into the VM and runs `git pull` in `/opt/weather-radar/`
+2. SSHs into the VM and runs `git pull` in `/opt/weather/`
 3. Runs `docker compose -f docker-compose.prod.yml up -d --build` to rebuild the image and restart the app container
 4. Waits 5 seconds and checks `/health`
 
-The Docker build is fast (~10s) because pip dependencies and npm dependencies are cached in Docker layers. Only the `COPY backend/` and `COPY frontend/` steps re-run when code changes.
+Docker layers cache the pip and pnpm installs (manifests are copied first), so a code-only change re-runs just the `COPY packages/ apps/` + `expo export` and `COPY backend/` steps; the web export is the slow part.
 
 After restart the app seeds its MRMS frame cache from S3 (1-2 minutes for 60 frames). The frontend retries automatically during this time.
 
@@ -128,8 +128,8 @@ After restart the app seeds its MRMS frame cache from S3 (1-2 minutes for 60 fra
 ### Typical workflow
 
 ```bash
-# 1. Make changes locally, test with local dev server
-uvicorn backend.main:app
+# 1. Make changes locally, test with the local dev servers
+pnpm dev:backend   # and pnpm dev:mobile; `pnpm build:web` to check the static export
 
 # 2. Commit and push to GitHub
 git add -A && git commit -m "description" && git push
@@ -144,19 +144,17 @@ git add -A && git commit -m "description" && git push
 ## VM Layout
 
 ```
-/opt/weather-radar/              ← git repo (cloned from GitHub)
+/opt/weather/                    ← git repo (cloned from GitHub)
 ├── backend/                     ← Python backend
-├── frontend/                    ← Frontend source (dist/ built inside Docker)
-├── data/                        ← Persistent MRMS cache (mounted as Docker volume)
-│   ├── raw/{tilt}/              ← Raw .grib2.gz from S3
-│   └── tilt_grids/{timestamp}/  ← Sparse CSR grids + motion fields
-├── .env                         ← API keys (STADIA_API_KEY, MAPTILER_API_KEY)
+├── apps/, packages/             ← Expo app + shared TS (web export built inside Docker)
+├── data/                        ← Persistent MRMS cache (bind-mounted at /data); layout in backend/disk_cache.py
+├── .env                         ← production secrets/config (WU_API_KEY, WU_DEFAULT_STATION, MAPTILER_API_KEY, ...)
 ├── Caddyfile                    ← Caddy reverse proxy config
 ├── docker-compose.prod.yml      ← Production compose (Caddy + app)
 └── Dockerfile                   ← Multi-stage build
 ```
 
-The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (~300-400 MB for 60 frames). On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
+The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (raw GRIB2 + decoded grids; a few hundred MB, see Disk space). On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
 
 ## TLS / HTTPS
 
@@ -180,7 +178,7 @@ An A record points `wx.somefamilies.com` to the VM's static IP (`34.150.245.96`)
 
 ## Memory & Swap
 
-The app's startup seed is the memory high-water mark. Seeding 60 frames builds the sparse `ConusTiltCache` (~1.2 GB for 30 frames) while also pre-rendering atlas tiles, computing motion fields, and running virtual-volume advection — each of which allocates transient dense 3500×7000 arrays (~98 MB each) across 8 worker threads.
+The app's startup seed is the memory high-water mark. Seeding 60 frames builds the sparse in-memory tilt cache (`TILT_CACHE_SIZE`, default 30 frames, ~1.2 GB at the time of writing) while also pre-rendering atlas tiles, computing motion fields, and running virtual-volume advection — each of which allocates transient dense 3500×7000 arrays (~98 MB each) across 8 worker threads.
 
 On the original `e2-medium` (4 GB, no swap) this peaked at ~3.4 GB RSS and the kernel OOM-killer repeatedly killed `uvicorn` (exit 137) mid-seed, leaving Caddy up but the backend dead in a restart loop. Two changes fixed this:
 
@@ -197,8 +195,10 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-Diagnosing an OOM kill: `sudo dmesg -T | grep -i "killed process"` shows the kernel OOM events; `sudo docker inspect weather-radar-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` confirms the container was OOM-killed.
+Diagnosing an OOM kill: `sudo dmesg -T | grep -i "killed process"` shows the kernel OOM events; `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` confirms the container was OOM-killed.
 
+> Memory figures here predate the radar pipeline rework (see `MRMS.md` for current levels/caching); re-measure before relying on them.
+>
 > **Notes:**
 > - `deploy.sh` defaults `MACHINE_TYPE="e2-standard-2"`, but that value is only consumed by `cmd_setup` when first creating the VM. For an existing VM the machine type is changed in place via `gcloud compute instances set-machine-type` (stop → set-machine-type → start) and is not managed by `deploy.sh`.
 > - `setup` does **not** create the swapfile — run the swap commands above manually on a fresh VM.
@@ -213,16 +213,16 @@ The `e2-standard-2` VM in `us-east4-c` costs approximately $50/month when runnin
 The app takes 1-2 minutes to seed its MRMS cache from S3 on startup. Check logs with `./deploy.sh logs`.
 
 **Site loads slowly/then stops, or `status` shows only the caddy container:**
-The app container was likely OOM-killed and is down (Caddy stays up, so the site returns 502 with no backend). Confirm with `sudo docker inspect weather-radar-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` and `sudo dmesg -T | grep -i "killed process"`. See the **Memory & Swap** section. With the `e2-standard-2` + swapfile this should no longer happen; if it recurs, the seed's transient allocation has grown and the VM may need more RAM or reduced seed concurrency.
+The app container was likely OOM-killed and is down (Caddy stays up, so the site returns 502 with no backend). Confirm with `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` and `sudo dmesg -T | grep -i "killed process"`. See the **Memory & Swap** section. With the `e2-standard-2` + swapfile this should no longer happen; if it recurs, the seed's transient allocation has grown and the VM may need more RAM or reduced seed concurrency.
 
-**Docker permission denied:**
-If using the service account, commands are automatically prefixed with `sudo`. If SSHing manually, your user needs to be in the docker group: `sudo usermod -aG docker $USER` (then re-login).
+**Docker/git permission denied:**
+With the service account key, commands are automatically prefixed with `sudo`; without it they are not (see Auth flow). If SSHing manually, your user needs to be in the docker group: `sudo usermod -aG docker $USER` (then re-login).
 
 **TLS certificate issues:**
-Caddy manages certificates automatically. If something goes wrong, check Caddy logs: `./deploy.sh ssh` then `docker logs weather-radar-caddy-1`.
+Caddy manages certificates automatically. If something goes wrong, check Caddy logs: `./deploy.sh ssh` then `sudo docker logs weather-caddy-1`.
 
 **Disk space:**
-The MRMS cache is bounded by the pipeline's 3-hour eviction policy and 60-frame cap. Total disk use is typically under 1 GB. Check with `./deploy.sh ssh` then `du -sh /opt/weather-radar/data/`.
+The MRMS cache is bounded by the pipeline's 3-hour eviction policy and 60-frame cap. Total disk use is typically under 1 GB. Check with `./deploy.sh ssh` then `du -sh /opt/weather/data/`.
 
 **Regenerating the service account key:**
 See the "Service Account" section above. After generating a new `.gcp-key.json`, no other changes are needed.
