@@ -7,9 +7,14 @@ On-disk cache with per-tilt-level folder organisation:
 
 Layout:
     data/raw/{level}/MRMS_...grib2.gz                (all 33 levels, short retention)
+    data/raw/{S3 product}/MRMS_...grib2.gz           (MRMS products, e.g. MESH_00.50)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/{level}.npz    (8 display levels)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/composite.npz  (33-level composite)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/meta.json      (+ motion.npz / motion.png)
+    data/tilt_grids/{YYYYMMDD-HHMMSS}/products/{id}.npz  (MRMS products, 0.01° grid)
+
+meta.json ``products``: ``{id: {"key": s3_key | None, "rev": ms, "failed": [keys]}}``.
+``key`` None means the product never appeared for the frame (given up).
 """
 
 from __future__ import annotations
@@ -42,15 +47,21 @@ _TILT_RE = re.compile(r"MergedReflectivityQC(?!Composite)_(\d{2}\.\d{2})")
 
 # .npz stems inside a frame directory that are not display-level grids.
 _NON_LEVEL_STEMS = {"motion", "composite"}
+PRODUCTS_SUBDIR = "products"
+
+# Serialises meta.json read-modify-write (frame builds, product attaches, motion).
+_meta_lock = threading.RLock()
 
 
 def _key_to_path(s3_key: str) -> Path:
-    """Extract tilt subfolder and filename from an S3 key."""
+    """Raw-cache path of an S3 key: ``{level}/file`` for reflectivity levels,
+    ``{S3 product}/file`` (e.g. ``MESH_00.50/…``) for every other product."""
     parts = s3_key.split("/")
     product = parts[1]
-    tilt = product.split("_")[-1]
     filename = parts[-1]
-    return Path(tilt) / filename
+    if product.startswith("MergedReflectivityQC_"):
+        return Path(product.split("_")[-1]) / filename
+    return Path(product) / filename
 
 
 # ── Raw GRIB2 cache ──────────────────────────────────────────────────────────
@@ -88,6 +99,21 @@ def list_raw_keys(level: str) -> list[str]:
         if not m:
             continue
         keys.append(f"CONUS/MergedReflectivityQC_{level}/{m.group(1)}/{path.name}")
+    return keys
+
+
+def list_raw_product_keys(s3_product: str) -> list[str]:
+    """Pseudo S3 keys of every raw file cached for an MRMS product
+    (``CONUS/MESH_00.50`` → ``CONUS/MESH_00.50/{date}/MRMS_MESH_00.50_….grib2.gz``)."""
+    name = s3_product.split("/")[-1]
+    product_dir = RAW_DIR / name
+    if not product_dir.exists():
+        return []
+    keys: list[str] = []
+    for path in sorted(product_dir.glob("MRMS_*.grib2.gz")):
+        m = re.search(r"_(\d{8})-\d{6}\.grib2\.gz$", path.name)
+        if m:
+            keys.append(f"{s3_product}/{m.group(1)}/{path.name}")
     return keys
 
 
@@ -138,12 +164,14 @@ def put_tilt_grids(
     sparse_grids: dict[str, sp.csr_matrix],
     metadata: dict[str, Any],
     composite: sp.csr_matrix | None = None,
-) -> None:
+) -> dict[str, Any]:
     """Save a frame: display-level grids (+ composite) as sparse .npz, then meta.json.
 
     Files are written atomically (temp + rename) and meta.json last, so a frame
     being rebuilt in place never exposes a half-written grid. Display-level
-    files not present in *sparse_grids* are removed.
+    files not present in *sparse_grids* are removed. A rebuild keeps the
+    frame's products (they come from other files): the ``products`` field of
+    the meta on disk is carried over. Returns the meta written.
     """
     stem = _ts_to_stem(timestamp)
     ts_dir = TILT_GRIDS_DIR / stem
@@ -160,9 +188,84 @@ def put_tilt_grids(
     if composite is not None:
         _save_npz_atomic(ts_dir / "composite.npz", composite)
         meta["has_composite"] = True
-    _write_meta_atomic(ts_dir, meta)
+    with _meta_lock:
+        if "products" not in meta:
+            old = get_meta(timestamp)
+            if old and old.get("products"):
+                meta["products"] = old["products"]
+        _write_meta_atomic(ts_dir, meta)
+        _notify_ts_list(meta)
+    return meta
 
-    _notify_ts_list(meta)
+
+def _product_path(timestamp: str, product_id: str) -> Path:
+    return TILT_GRIDS_DIR / _ts_to_stem(timestamp) / PRODUCTS_SUBDIR / f"{product_id}.npz"
+
+
+def put_product(
+    timestamp: str, product_id: str, grid: sp.csr_matrix, key: str, rev: int,
+) -> dict[str, Any] | None:
+    """Attach a product grid to a frame and record ``meta.products[id] = {key, rev}``.
+
+    The .npz is written atomically before meta.json. Returns the updated meta,
+    or None if the frame is not on disk (e.g. purged meanwhile).
+    """
+    ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
+    with _meta_lock:
+        meta = get_meta(timestamp)
+        if meta is None:
+            return None
+        path = _product_path(timestamp, product_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _save_npz_atomic(path, grid)
+        products = dict(meta.get("products") or {})
+        products[product_id] = {"key": key, "rev": int(rev), "failed": []}
+        meta["products"] = products
+        _write_meta_atomic(ts_dir, meta)
+        _notify_ts_list(meta)
+        return meta
+
+
+def record_product_failure(
+    timestamp: str, product_id: str, key: str | None,
+) -> dict[str, Any] | None:
+    """Record that a product can't be attached so it is not retried forever.
+
+    *key* None: no matching key appeared before the completeness timeout.
+    Otherwise *key* failed to download/decode and is added to ``failed``; an
+    existing good key/rev is kept.
+    """
+    ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
+    with _meta_lock:
+        meta = get_meta(timestamp)
+        if meta is None:
+            return None
+        products = dict(meta.get("products") or {})
+        state = dict(products.get(product_id) or {"key": None, "rev": 0, "failed": []})
+        failed = list(state.get("failed") or [])
+        if key is not None and key not in failed:
+            failed.append(key)
+        state["failed"] = failed
+        products[product_id] = state
+        meta["products"] = products
+        _write_meta_atomic(ts_dir, meta)
+        _notify_ts_list(meta)
+        return meta
+
+
+def get_products(timestamp: str) -> tuple[dict[str, sp.csr_matrix], dict[str, int]]:
+    """Load a frame's attached products: ``({id: csr}, {id: rev})``."""
+    meta = get_meta(timestamp) or {}
+    grids: dict[str, sp.csr_matrix] = {}
+    revs: dict[str, int] = {}
+    for pid, state in (meta.get("products") or {}).items():
+        if not state.get("key") or not state.get("rev"):
+            continue
+        path = _product_path(timestamp, pid)
+        if path.exists():
+            grids[pid] = sp.load_npz(path)
+            revs[pid] = int(state["rev"])
+    return grids, revs
 
 
 def get_composite(timestamp: str) -> sp.csr_matrix | None:
@@ -177,14 +280,15 @@ def update_meta(timestamp: str, **fields: Any) -> dict[str, Any] | None:
     """Merge *fields* into a frame's meta.json (atomic) and refresh the ts list."""
     ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
     meta_path = ts_dir / "meta.json"
-    if not meta_path.exists():
-        return None
-    with open(meta_path) as f:
-        meta = json.load(f)
-    meta.update(_serialise_meta(fields))
-    _write_meta_atomic(ts_dir, meta)
-    _notify_ts_list(meta)
-    return meta
+    with _meta_lock:
+        if not meta_path.exists():
+            return None
+        with open(meta_path) as f:
+            meta = json.load(f)
+        meta.update(_serialise_meta(fields))
+        _write_meta_atomic(ts_dir, meta)
+        _notify_ts_list(meta)
+        return meta
 
 
 def get_tilt_grids(timestamp: str) -> tuple[dict[str, sp.csr_matrix], dict[str, Any]] | None:
@@ -344,6 +448,13 @@ def _meta_to_entry(meta: dict[str, Any]) -> dict[str, Any]:
         entry["composite_levels"] = len(level_keys) + sum(
             1 for v in csrc.values() if v.get("origin") != "missing"
         )
+
+    # Attached products available for this frame: {id: rev} (missing = not available).
+    entry["products"] = {
+        pid: int(st["rev"])
+        for pid, st in (meta.get("products") or {}).items()
+        if st.get("key") and st.get("rev")
+    }
 
     tilt_sources = meta.get("tilt_sources")
     if tilt_sources:
