@@ -269,9 +269,83 @@
     "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
       "get": {
         "summary": "Radar Composite Tile Raw",
-        "description": "Serve a 256\u00d7256 single-channel uint8 composite tile as raw bytes.\n\nComposite = fmax over all 33 MRMS levels (precomputed per frame).\nEncoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.",
+        "description": "Serve a 256\u00d7256 single-channel uint8 composite tile as raw bytes.\n\nComposite = fmax over all 33 MRMS levels (precomputed per frame).\nEncoding: uint8 = round((dBZ + 30) * 2), 0 = no echo; row-major, north-first.\nSame bytes as ``product-raw/reflectivity``.",
         "operationId": "radar_composite_tile_raw_api_radar_composite_raw__timestamp___z___x___y__bin_get",
         "parameters": [
+          {
+            "name": "timestamp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Z"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "X"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Y"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin": {
+      "get": {
+        "summary": "Radar Product Tile Raw",
+        "description": "Serve a 256\u00d7256 single-channel uint8 tile of a 2D product as raw bytes.\n\nEncoding per the product's codec (``/api/radar/products``): byte 0 = no\ndata, else value = offset + (byte \u2212 1) \u00d7 scale; row-major, north-first.\nClients add ``?v={rev}`` with the product's rev from ``/timestamps``\n(``products[id]``; the frame ``rev`` for reflectivity). 404 for an unknown\nproduct or a frame without it.",
+        "operationId": "radar_product_tile_raw_api_radar_product_raw__product___timestamp___z___x___y__bin_get",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product"
+            }
+          },
           {
             "name": "timestamp",
             "in": "path",
@@ -399,7 +473,7 @@
     "/api/radar/overview-raw/{timestamp}.bin": {
       "get": {
         "summary": "Radar Overview Raw",
-        "description": "Serve a low-resolution full-CONUS composite as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon composite grid\n(4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0). Same encoding as the tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
+        "description": "Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon grid of\n*product* (default reflectivity = the composite; 4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0).\nSame encoding as the product's tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
         "operationId": "radar_overview_raw_api_radar_overview_raw__timestamp__bin_get",
         "parameters": [
           {
@@ -419,6 +493,16 @@
               "type": "integer",
               "default": 8,
               "title": "Factor"
+            }
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "reflectivity",
+              "title": "Product"
             }
           }
         ],
@@ -532,6 +616,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RadarTimestampsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/products": {
+      "get": {
+        "summary": "Radar Products",
+        "description": "The product registry: ids, codecs, units, color ramps and legends.",
+        "operationId": "radar_products_api_radar_products_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarProductsResponse"
                 }
               }
             }
@@ -1306,6 +1409,81 @@
         ],
         "title": "LocationSearchResponse"
       },
+      "ProductCodec": {
+        "properties": {
+          "offset": {
+            "type": "number",
+            "title": "Offset",
+            "description": "Value of byte 1"
+          },
+          "scale": {
+            "type": "number",
+            "title": "Scale",
+            "description": "Value step per byte: value = offset + (byte - 1) * scale; byte 0 = no data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offset",
+          "scale"
+        ],
+        "title": "ProductCodec"
+      },
+      "ProductLegendTick": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "Physical value (product units)"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "Label in display units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ProductLegendTick"
+      },
+      "ProductRampStop": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "Physical value (product units)"
+          },
+          "r": {
+            "type": "integer",
+            "title": "R"
+          },
+          "g": {
+            "type": "integer",
+            "title": "G"
+          },
+          "b": {
+            "type": "integer",
+            "title": "B"
+          },
+          "a": {
+            "type": "number",
+            "title": "A",
+            "description": "Alpha 0-255 (may be fractional)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "r",
+          "g",
+          "b",
+          "a"
+        ],
+        "title": "ProductRampStop"
+      },
       "RadarBounds": {
         "properties": {
           "north": {
@@ -1391,6 +1569,109 @@
           "max_disp_deg"
         ],
         "title": "RadarMotionConfig"
+      },
+      "RadarProduct": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "units": {
+            "type": "string",
+            "title": "Units",
+            "description": "Units of the codec values"
+          },
+          "display_units": {
+            "type": "string",
+            "title": "Display Units"
+          },
+          "display_scale": {
+            "type": "number",
+            "title": "Display Scale",
+            "description": "display = value * display_scale + display_offset"
+          },
+          "display_offset": {
+            "type": "number",
+            "title": "Display Offset"
+          },
+          "decimals": {
+            "type": "integer",
+            "title": "Decimals",
+            "description": "Readout precision in display units"
+          },
+          "codec": {
+            "$ref": "#/components/schemas/ProductCodec"
+          },
+          "interpolate": {
+            "type": "string",
+            "enum": [
+              "advect",
+              "none"
+            ],
+            "title": "Interpolate",
+            "description": "advect: motion-compensated interpolation between frames; none: step (accumulations)"
+          },
+          "ramp": {
+            "items": {
+              "$ref": "#/components/schemas/ProductRampStop"
+            },
+            "type": "array",
+            "title": "Ramp",
+            "description": "Color stops, ascending. Linear interpolation between stops (round to nearest); below the first stop transparent; above the last stop clamps."
+          },
+          "legend": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLegendTick"
+            },
+            "type": "array",
+            "title": "Legend"
+          },
+          "ramp_source": {
+            "type": "string",
+            "title": "Ramp Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "description",
+          "units",
+          "display_units",
+          "display_scale",
+          "display_offset",
+          "decimals",
+          "codec",
+          "interpolate",
+          "ramp",
+          "legend",
+          "ramp_source"
+        ],
+        "title": "RadarProduct"
+      },
+      "RadarProductsResponse": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/RadarProduct"
+            },
+            "type": "array",
+            "title": "Products"
+          }
+        },
+        "type": "object",
+        "required": [
+          "products"
+        ],
+        "title": "RadarProductsResponse"
       },
       "RadarTimestampEntry": {
         "properties": {
@@ -1482,6 +1763,14 @@
             ],
             "title": "Total Tilts",
             "description": "Display levels present incl. carry-forward"
+          },
+          "products": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Products",
+            "description": "Attached MRMS products: {product id: rev}; product tile URLs carry the rev as ?v=. A missing id means the product isn't available for this frame. Reflectivity is always available and uses the frame rev."
           },
           "gap_before_s": {
             "anyOf": [
