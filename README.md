@@ -84,4 +84,5 @@ Single Docker image (Expo web export built on Node 26 + FastAPI on Python 3.15) 
 - [`docs/GRIB2.md`](docs/GRIB2.md) — custom GRIB2 decoder
 - [`docs/CLOUD.md`](docs/CLOUD.md) — GCE deployment and operations
 - [`docs/GR2Analyst.md`](docs/GR2Analyst.md) — radar interpretation feature wishlist (not implemented)
+- [`docs/FORECAST.md`](docs/FORECAST.md) — parked side project: own point forecasts from NOAA AIGFS
 - [`CLAUDE.md`](CLAUDE.md) — agent/contributor conventions
