@@ -17,8 +17,8 @@ import {
   lonLatToTileFraction,
   tilePixel,
   overviewPixel,
-  decodeReflectivity,
-  formatReflectivity,
+  productFrameRef,
+  productTileUrl,
   haversineKm,
   haversineMi,
   initialBearingDeg,
@@ -53,12 +53,35 @@ describe('readout sampling math', () => {
     expect(overviewPixel(-140, 40, b, 100, 50)).toBeNull();
   });
 
-  it('decodes reflectivity bytes', () => {
-    expect(decodeReflectivity(0)).toBeNull();
-    expect(decodeReflectivity(145)).toBe(42.5);
-    expect(formatReflectivity(145)).toBe('42.5 dBZ');
-    expect(formatReflectivity(0)).toBe('No echo');
-    expect(formatReflectivity(null)).toBe('—');
+});
+
+describe('product frame refs and URLs', () => {
+  const frame = { timestamp: '2026-12-09T17:52:39Z', rev: 11, motion_rev: 3, products: { mesh: 42 } };
+
+  it('reflectivity uses the frame itself; products their own rev; missing = null', () => {
+    expect(productFrameRef(frame, 'reflectivity')).toBe(frame);
+    expect(productFrameRef(frame, 'mesh')).toEqual({ timestamp: frame.timestamp, rev: 42, motion_rev: 3 });
+    expect(productFrameRef(frame, 'vil')).toBeNull();
+    expect(productFrameRef({ timestamp: 't' }, 'vil')).toBeNull();
+  });
+
+  it('reflectivity stays on composite-raw; products use product-raw with the product rev', () => {
+    expect(productTileUrl('', 'reflectivity', frame, 6, 1, 2)).toBe(
+      compositeTileUrl('', frame, 6, 1, 2),
+    );
+    const ref = productFrameRef(frame, 'mesh')!;
+    expect(productTileUrl('http://h', 'mesh', ref, 6, 1, 2)).toBe(
+      'http://h/api/radar/product-raw/mesh/2026-12-09T17%3A52%3A39Z/6/1/2.bin?v=42',
+    );
+  });
+
+  it('overview URLs carry the product and its rev', () => {
+    expect(overviewUrl('', { timestamp: 't', rev: 42 }, 4, 'mesh')).toBe(
+      '/api/radar/overview-raw/t.bin?factor=4&product=mesh&v=42',
+    );
+    expect(overviewUrl('', { timestamp: 't', rev: 9 }, 8, 'reflectivity')).toBe(
+      '/api/radar/overview-raw/t.bin?factor=8&v=9',
+    );
   });
 });
 

@@ -62,6 +62,12 @@ export const RADAR_FRAG = `
   // background mesh discards inside it so no area is drawn twice. x0 > x1 = off.
   uniform vec4  u_excludeRect;
 
+  // Generic 2D product path (composite mode, non-reflectivity products):
+  // u_productMode > 0.5 colors the sampled byte through a 256×1 RGBA LUT built
+  // from the product registry (codec + ramp). Reflectivity keeps colorize().
+  uniform float u_productMode;
+  uniform sampler2D u_productLut;
+
   varying vec2 v_uv;
 
   ${COLORIZE_GLSL}
@@ -168,6 +174,19 @@ export const RADAR_FRAG = `
     float encoded = u_useOverview > 0.5
       ? sampleOverviewInterp(v_uv, uvDisp, conf)
       : sampleInterp(v_uv, u_tiltIndex, uvDisp, conf);
+
+    if (u_productMode > 0.5) {
+      // Exact LUT entry of the nearest byte (nearest-filtered LUT, texel
+      // centre), so hard ramp steps stay hard. Alpha = LUT alpha × opacity.
+      float idx = floor(encoded * 255.0 + 0.5);
+      if (idx < 0.5) discard;
+      vec4 pc = texture2D(u_productLut, vec2((idx + 0.5) / 256.0, 0.5));
+      if (pc.a < 0.01) discard;
+      float pa = pc.a * u_opacity;
+      gl_FragColor = vec4(pc.rgb * pa, pa);
+      return;
+    }
+
     vec4 col = colorize(encoded);
     if (col.a < 0.01) discard;
     if (u_tiltIndex < 0) {

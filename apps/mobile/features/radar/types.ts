@@ -32,6 +32,8 @@ export interface TimestampEntry {
   /** Display levels (of 8) native / present incl. carry-forward — 3D/volume. */
   native_tilts?: number;
   total_tilts?: number;
+  /** Attached MRMS products for this frame: {product id: rev}. Reflectivity isn't listed. */
+  products?: Record<string, number>;
 }
 
 export interface GapInfo {

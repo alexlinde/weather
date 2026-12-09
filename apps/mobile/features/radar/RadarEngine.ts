@@ -6,6 +6,7 @@
  * RadarScene (the three.js renderer) and emits state changes to any UI layer.
  */
 
+import type { RadarProduct } from './radarProducts.utils';
 import type { RadarScene } from './RadarScene';
 import type {
   FrameUpdate,
@@ -81,6 +82,7 @@ export class RadarEngine {
   private _frameWeights: Float32Array | null = null;
   private _expectedCadence = 120;
   private _retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private _pendingProduct: RadarProduct | null | undefined;
 
   private _listeners = new Map<keyof EngineEvents, Set<(detail: never) => void>>();
 
@@ -115,6 +117,10 @@ export class RadarEngine {
     this._scene = scene;
     scene.setTimestamps(this.timestamps);
     if (this.viewMode !== 'composite') scene.setMode(this.viewMode);
+    if (this._pendingProduct !== undefined) {
+      scene.setProduct(this._pendingProduct);
+      this._pendingProduct = undefined;
+    }
   }
 
   async start(): Promise<void> {
@@ -336,6 +342,20 @@ export class RadarEngine {
     // Composite and 3D/volume render from different tile kinds: load them.
     void this.loadAndShowFrame();
     this._emit('viewmode', { mode });
+  }
+
+  /** Select the 2D product (composite mode); null = reflectivity. */
+  setProduct(product: RadarProduct | null): void {
+    if (!this._scene) {
+      this._pendingProduct = product;
+      return;
+    }
+    const before = this._scene.productId;
+    this._scene.setProduct(product);
+    if (this._scene.productId !== before) {
+      this.showFrame();
+      void this.loadAndShowFrame();
+    }
   }
 
   setOpacity(val: number): void {

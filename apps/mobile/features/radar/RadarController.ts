@@ -10,6 +10,7 @@ import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
 import type { LngLat } from './mercator';
+import type { RadarProduct } from './radarProducts.utils';
 import type { RadarConfig, ViewMode } from './types';
 
 interface CamAnim {
@@ -211,8 +212,14 @@ export class RadarController {
     return this.camera.project(lng, lat);
   }
 
-  /** Raw composite byte under a lng/lat for the frame being shown. */
-  sampleAt(lng: number, lat: number): { byte: number; source: 'tile' | 'overview' } | null {
+  /** Raw byte of the active 2D product under a lng/lat for the frame being shown. */
+  sampleAt(lng: number, lat: number): ReturnType<RadarScene['sampleAt']> {
     return this.scene.sampleAt(lng, lat);
+  }
+
+  /** Select the 2D product (null = reflectivity). */
+  setProduct(product: RadarProduct | null): void {
+    this.engine.setProduct(product);
+    this._needsRender = true;
   }
 }

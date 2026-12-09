@@ -2,25 +2,40 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 
 import { selectSelectedLocation, useLocationsStore } from '../../locations/locations.store';
 import type { RadarController } from '../RadarController';
+import { compassLabel, haversineMi, initialBearingDeg } from '../radar.utils';
 import {
-  compassLabel,
-  formatReflectivity,
-  haversineMi,
-  initialBearingDeg,
-} from '../radar.utils';
+  formatProductValue,
+  REFLECTIVITY,
+  REFLECTIVITY_FALLBACK,
+  type RadarProduct,
+} from '../radarProducts.utils';
 import { useRadarReadoutStore } from '../radarReadout.store';
 import { useRadarViewTick } from '../useRadarViewTick';
 
 interface RadarReadoutProps {
   controller: RadarController;
   frameIndex: number;
+  /** Product registry (null until loaded: reflectivity still reads out). */
+  products?: RadarProduct[] | null;
   testID?: string;
 }
 
-/** Value text for a point: "42.5 dBZ" / "No echo" / em dash when nothing is loaded. */
-function valueText(controller: RadarController, lng: number, lat: number): string {
+/**
+ * Value text for a point in the active product's display units: "42.5 dBZ",
+ * "1.25 in", "No echo" / "None" (no data where the frame has the product), or
+ * an em dash when nothing is loaded or the frame lacks the product.
+ */
+function valueText(
+  controller: RadarController,
+  products: RadarProduct[] | null | undefined,
+  lng: number,
+  lat: number,
+): string {
   const s = controller.sampleAt(lng, lat);
-  return formatReflectivity(s ? s.byte : null);
+  if (!s) return formatProductValue(null, null);
+  const product =
+    products?.find((p) => p.id === s.product) ?? (s.product === REFLECTIVITY ? REFLECTIVITY_FALLBACK : null);
+  return formatProductValue(product, s.byte);
 }
 
 const fmtCoord = (lat: number, lng: number) => `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
@@ -29,7 +44,12 @@ const fmtCoord = (lat: number, lng: number) => `${lat.toFixed(3)}, ${lng.toFixed
  * Pin readout card (value, lat/lon, distance + bearing from the selected
  * location, close button) and, on web, a compact hover bar.
  */
-export function RadarReadout({ controller, frameIndex, testID = 'radar-readout' }: RadarReadoutProps) {
+export function RadarReadout({
+  controller,
+  frameIndex,
+  products,
+  testID = 'radar-readout',
+}: RadarReadoutProps) {
   const pin = useRadarReadoutStore((s) => s.pin);
   const hover = useRadarReadoutStore((s) => s.hover);
   const clearPin = useRadarReadoutStore((s) => s.clearPin);
@@ -43,7 +63,7 @@ export function RadarReadout({ controller, frameIndex, testID = 'radar-readout' 
       {hover && (
         <View style={styles.hoverBar} pointerEvents="none" testID={`${testID}-hover`}>
           <Text style={styles.value} testID={`${testID}-hover-value`}>
-            {valueText(controller, hover.lng, hover.lat)}
+            {valueText(controller, products, hover.lng, hover.lat)}
           </Text>
           <Text style={styles.sub}>{fmtCoord(hover.lat, hover.lng)}</Text>
         </View>
@@ -53,7 +73,7 @@ export function RadarReadout({ controller, frameIndex, testID = 'radar-readout' 
         <View style={styles.card} testID={testID}>
           <View style={styles.row}>
             <Text style={styles.value} testID={`${testID}-value`}>
-              {valueText(controller, pin.lng, pin.lat)}
+              {valueText(controller, products, pin.lng, pin.lat)}
             </Text>
             <TouchableOpacity
               onPress={clearPin}
