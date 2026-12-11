@@ -15,16 +15,27 @@ describe('NowcastCard', () => {
     useNowcastStore.setState({ byLocation: {} });
   });
 
-  it('renders the summary, precip type and bars', async () => {
+  it('renders the summary on one line, the bars, and no radar age', async () => {
     mockApi.getNowcast.mockResolvedValue(makeNowcast());
     await render(<NowcastCard locationId="home" lat={38.5} lon={-98} testID="nowcast-card" />);
-    expect(await screen.findByText('Rain starting in ~13 min')).toBeTruthy();
-    expect(screen.getByTestId('nowcast-precip-type')).toHaveTextContent('Rain');
+    expect(await screen.findByTestId('nowcast-summary')).toHaveTextContent('Rain starting in ~13 min');
+    expect(screen.getByTestId('nowcast-summary').props.numberOfLines).toBe(1);
+    // The summary already names the type; the radar age lives on the timeline.
+    expect(screen.queryByTestId('nowcast-precip-type')).toBeNull();
+    expect(screen.queryByText(/ago|just now/)).toBeNull();
     expect(screen.getByTestId('nowcast-chart')).toBeTruthy();
     expect(screen.queryByTestId('nowcast-bar-0')).toBeNull(); // dry now
     expect(screen.getByTestId('nowcast-bar-15')).toBeTruthy();
     expect(screen.getByTestId('nowcast-bar-60')).toBeTruthy();
     expect(mockApi.getNowcast).toHaveBeenCalledWith(38.5, -98);
+  });
+
+  it('appends the precip type when the summary does not name it', async () => {
+    mockApi.getNowcast.mockResolvedValue(
+      makeNowcast({ precip_type: 'snow', summary: 'Precipitation starting in ~10 min' }),
+    );
+    await render(<NowcastCard locationId="home" lat={38.5} lon={-98} testID="nowcast-card" />);
+    expect(await screen.findByTestId('nowcast-precip-type')).toHaveTextContent('· Snow');
   });
 
   it('renders a dry forecast without bars or type', async () => {

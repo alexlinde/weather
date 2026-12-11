@@ -6,10 +6,9 @@ import { useNowcastStore, EMPTY_LOCATION_NOWCAST, NOWCAST_POLL_MS } from '../now
 import {
   barHeightFraction,
   barOpacity,
-  frameAgeLabel,
   hasPrecip,
   intensityColor,
-  precipTypeLabel,
+  precipTypeSuffix,
   tickLabel,
   tickMinutes,
 } from '../nowcast.utils';
@@ -24,8 +23,9 @@ interface NowcastCardProps {
   testID?: string;
 }
 
-const CHART_HEIGHT = 60;
-const PAD = { top: 4, bottom: 20, left: 4, right: 4 };
+/** Bars 24 + tick row 16. */
+const CHART_HEIGHT = 40;
+const PAD = { top: 0, bottom: 16, left: 0, right: 4 };
 const BAR_GAP = 2;
 
 export function NowcastChart({ data, width, testID }: { data: NowcastResponse; width: number; testID?: string }) {
@@ -95,8 +95,9 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
 }
 
 /**
- * Next-hour nowcast for the today block: one line (summary · age) when dry; the
- * summary, precip type and the 5-min bar chart when precipitation is expected.
+ * Next-hour nowcast for the today block: one line (icon column + summary; the
+ * radar age lives on the timeline below) and, when precipitation is expected,
+ * the 5-min bar chart indented to the text.
  */
 export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) {
   const [width, setWidth] = useState(0);
@@ -118,39 +119,40 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
   if (!data && !loading && !error) return null;
 
   const wet = data ? hasPrecip(data) : false;
-  const typeLabel = data && wet ? precipTypeLabel(data.precip_type) : null;
+  const typeLabel = data && wet ? precipTypeSuffix(data.summary, data.precip_type) : null;
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
   return (
-    <View className="mt-1" onLayout={onLayout} testID={testID}>
-      <View className="flex-row items-center gap-1.5">
-        <Icon name="umbrella-outline" size={16} role={wet ? 'precip' : 'text-3'} />
+    <View className="mt-2" testID={testID}>
+      <View className="min-h-[18px] flex-row items-center">
+        <View className="w-6">
+          <Icon name="umbrella-outline" size={16} role={wet ? 'precip' : 'text-3'} />
+        </View>
         {data ? (
-          <Text className="flex-1 text-label text-text-1" numberOfLines={2} testID="nowcast-summary">
+          <Text className="flex-1 text-label text-text-1" numberOfLines={1} testID="nowcast-summary">
             {data.summary}
+            {typeLabel ? (
+              <Text className="text-precip" testID="nowcast-precip-type">{` · ${typeLabel}`}</Text>
+            ) : null}
           </Text>
         ) : loading ? (
-          <Text className="flex-1 text-label text-text-2" testID="nowcast-loading">
+          <Text className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-loading">
             Loading radar nowcast…
           </Text>
         ) : (
-          <Text className="flex-1 text-label text-text-2" testID="nowcast-error">
+          <Text className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-error">
             Radar nowcast unavailable
-          </Text>
-        )}
-        {typeLabel && (
-          <Text className="text-label font-medium text-precip" testID="nowcast-precip-type">
-            {typeLabel}
-          </Text>
-        )}
-        {data && (
-          <Text className="text-caption text-text-3" testID="nowcast-frame-age">
-            {frameAgeLabel(data.frame_timestamp, Date.now())}
           </Text>
         )}
       </View>
       {data && wet && (
-        <NowcastChart data={data} width={width > 0 ? width : Math.max(120, windowWidth - 32)} testID="nowcast-chart" />
+        <View className="ml-6 mt-1" onLayout={onLayout}>
+          <NowcastChart
+            data={data}
+            width={width > 0 ? width : Math.max(120, windowWidth - 56)}
+            testID="nowcast-chart"
+          />
+        </View>
       )}
     </View>
   );
