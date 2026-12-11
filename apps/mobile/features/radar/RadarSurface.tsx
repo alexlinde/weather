@@ -3,6 +3,7 @@
  * detector, with a loading/error overlay and an optional legend. Controls are
  * rendered by the parent so they can sit outside the map area.
  */
+import { useEffect, useRef } from 'react';
 import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
@@ -10,6 +11,7 @@ import { GLHost } from './GLHost';
 import { RadarLegend } from './components/RadarLegend';
 import { RadarPinMarker } from './components/RadarPinMarker';
 import { RadarReadout } from './components/RadarReadout';
+import { createHoverResampler, type HoverResampler } from './hoverResample';
 import { useRadarReadoutStore } from './radarReadout.store';
 import { useRadarGestures } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
@@ -18,20 +20,34 @@ interface RadarSurfaceProps {
   radar: ReturnType<typeof useRadarController>;
   style?: StyleProp<ViewStyle>;
   showLegend?: boolean;
+  /** Px at the bottom covered by floating controls; the pin card sits above it. */
+  bottomInset?: number;
   testID?: string;
 }
 
-export function RadarSurface({ radar, style, showLegend, testID }: RadarSurfaceProps) {
+export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID }: RadarSurfaceProps) {
   const gesture = useRadarGestures(radar.controller);
   const loading = radar.frame.total === 0 && radar.status.state !== 'error';
   const error = radar.status.state === 'error';
   const { controller } = radar;
 
-  const onHover = (x: number, y: number) => {
-    const ll = controller.screenToLngLat(x, y);
-    useRadarReadoutStore.getState().setHover(ll);
-  };
-  const onHoverEnd = () => useRadarReadoutStore.getState().setHover(null);
+  const hoverRef = useRef<HoverResampler | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const r = createHoverResampler(
+      controller,
+      (p) => useRadarReadoutStore.getState().setHover(p),
+      (cb) => requestAnimationFrame(cb),
+      (id) => cancelAnimationFrame(id),
+    );
+    hoverRef.current = r;
+    return () => {
+      r.dispose();
+      hoverRef.current = null;
+    };
+  }, [controller]);
+  const onHover = (x: number, y: number) => hoverRef.current?.move(x, y);
+  const onHoverEnd = () => hoverRef.current?.leave();
 
   return (
     <View style={[styles.container, style]} testID={testID}>
@@ -53,6 +69,7 @@ export function RadarSurface({ radar, style, showLegend, testID }: RadarSurfaceP
         controller={controller}
         frameIndex={radar.frame.index}
         products={radar.products}
+        bottomInset={bottomInset}
       />
 
       {showLegend && (

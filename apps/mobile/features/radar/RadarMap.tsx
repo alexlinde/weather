@@ -4,7 +4,8 @@
  * the full control chrome (mode, presets, intensity, legend).
  */
 import { useState } from 'react';
-import { View, Modal, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Modal, TouchableOpacity, Text, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
@@ -78,12 +79,26 @@ function FullscreenRadar({
 }) {
   const radar = useRadarController({ apiBase, center: { lng: lon, lat }, zoom: 7 });
   const [showLegend, setShowLegend] = useState(true);
+  const insets = useSafeAreaInsets();
+  // Controls float over the map; measure them so the pin card stacks above.
+  const [controlsHeight, setControlsHeight] = useState(0);
+  const controlsBottom = Math.max(insets.bottom, 16) + 16;
+  const onControlsLayout = (e: LayoutChangeEvent) => setControlsHeight(e.nativeEvent.layout.height);
 
   return (
     <GestureHandlerRootView style={styles.fullRoot}>
-      <RadarSurface radar={radar} style={StyleSheet.absoluteFill} showLegend={showLegend} />
+      <RadarSurface
+        radar={radar}
+        style={StyleSheet.absoluteFill}
+        showLegend={showLegend}
+        bottomInset={controlsBottom + controlsHeight}
+      />
 
-      <View style={styles.fullControls}>
+      <View
+        style={[styles.fullControls, { bottom: controlsBottom }]}
+        onLayout={onControlsLayout}
+        testID="radar-full-controls"
+      >
         <RadarControls
           variant="full"
           frame={radar.frame}
@@ -103,7 +118,11 @@ function FullscreenRadar({
         />
       </View>
 
-      <TouchableOpacity style={styles.closeButton} onPress={onClose} testID="radar-close-button">
+      <TouchableOpacity
+        style={[styles.closeButton, { top: Math.max(insets.top + 8, 16) }]}
+        onPress={onClose}
+        testID="radar-close-button"
+      >
         <Text style={styles.closeText}>{'\u2715'}</Text>
       </TouchableOpacity>
     </GestureHandlerRootView>
@@ -130,11 +149,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    bottom: 32,
   },
   closeButton: {
     position: 'absolute',
-    top: 50,
     right: 16,
     width: 40,
     height: 40,

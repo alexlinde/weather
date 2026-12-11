@@ -64,3 +64,21 @@ describe('RadarReadout warnings', () => {
     expect(screen.queryByTestId('radar-readout-warning-0')).toBeNull();
   });
 });
+
+describe('RadarReadout layout', () => {
+  it('lifts the pin card above floating controls via bottomInset', async () => {
+    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    await render(<RadarReadout controller={controller} frameIndex={0} bottomInset={120} />);
+    expect(screen.getByTestId('radar-readout').props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ bottom: 128 })]),
+    );
+  });
+
+  it('defaults to an 8px bottom offset', async () => {
+    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    await render(<RadarReadout controller={controller} frameIndex={0} />);
+    expect(screen.getByTestId('radar-readout').props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ bottom: 8 })]),
+    );
+  });
+});

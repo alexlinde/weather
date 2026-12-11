@@ -19,6 +19,8 @@ interface RadarReadoutProps {
   frameIndex: number;
   /** Product registry (null until loaded: reflectivity still reads out). */
   products?: RadarProduct[] | null;
+  /** Px at the bottom covered by floating controls (fullscreen); the card sits above. */
+  bottomInset?: number;
   testID?: string;
 }
 
@@ -50,6 +52,7 @@ export function RadarReadout({
   controller,
   frameIndex,
   products,
+  bottomInset = 0,
   testID = 'radar-readout',
 }: RadarReadoutProps) {
   const pin = useRadarReadoutStore((s) => s.pin);
@@ -74,7 +77,7 @@ export function RadarReadout({
       )}
 
       {pin && (
-        <View style={styles.card} testID={testID}>
+        <View style={[styles.card, { bottom: 8 + bottomInset }]} testID={testID}>
           <View style={styles.row}>
             <Text style={styles.value} testID={`${testID}-value`}>
               {valueText(controller, products, pin.lng, pin.lat)}
@@ -138,7 +141,6 @@ const styles = StyleSheet.create({
     ...panel,
     position: 'absolute',
     left: 8,
-    bottom: 8,
     maxWidth: 260,
   },
   hoverBar: {
