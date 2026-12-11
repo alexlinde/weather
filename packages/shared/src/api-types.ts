@@ -72,6 +72,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/nowcast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Nowcast
+         * @description Precipitation nowcast for the next hour at a point (radar extrapolation).
+         */
+        get: operations["radar_nowcast_api_radar_nowcast_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
         parameters: {
             query?: never;
@@ -507,6 +527,59 @@ export interface components {
             /** Data */
             data: components["schemas"]["LocationResult"][];
         };
+        /** NowcastResponse */
+        NowcastResponse: {
+            /**
+             * Issued
+             * @description When this forecast was computed (ISO UTC)
+             */
+            issued: string;
+            /**
+             * Frame Timestamp
+             * @description Radar frame the forecast starts from (ISO UTC)
+             */
+            frame_timestamp: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Step Min */
+            step_min: number;
+            /** Horizon Min */
+            horizon_min: number;
+            /** Steps */
+            steps: components["schemas"]["NowcastStep"][];
+            /**
+             * Precip Type
+             * @description From MRMS PrecipFlag near the point (next ~30 min); null = unknown/none
+             */
+            precip_type: ("rain" | "snow" | "hail" | "mix") | null;
+            /** Summary */
+            summary: string;
+        };
+        /** NowcastStep */
+        NowcastStep: {
+            /**
+             * Minutes
+             * @description Lead time in minutes from the radar frame
+             */
+            minutes: number;
+            /**
+             * Dbz
+             * @description Representative reflectivity (dBZ); null = no echo
+             */
+            dbz: number | null;
+            /**
+             * Probability
+             * @description Fraction (0-1) of the neighbourhood with precipitation
+             */
+            probability: number;
+            /**
+             * Intensity
+             * @enum {string}
+             */
+            intensity: "none" | "light" | "moderate" | "heavy";
+        };
         /** ProductCodec */
         ProductCodec: {
             /**
@@ -841,6 +914,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_nowcast_api_radar_nowcast_get: {
+        parameters: {
+            query: {
+                lat: number;
+                lon: number;
+                /** @description IANA time zone for clock times in the summary */
+                tz?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NowcastResponse"];
                 };
             };
             /** @description Validation Error */
