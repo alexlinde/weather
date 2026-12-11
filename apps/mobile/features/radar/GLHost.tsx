@@ -93,6 +93,9 @@ export function GLHost({
       onWheelZoomRef.current?.(focalX, focalY, dZoom);
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    // Right-button drag rotates / tilts the radar screen map: no context menu.
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    canvas.addEventListener('contextmenu', onContextMenu);
 
     // Mouse hover (readout bar). Touch/pen pointers are ignored.
     const onPointerMove = (e: PointerEvent) => {
@@ -110,6 +113,7 @@ export function GLHost({
     return () => {
       ro.disconnect();
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       renderer.dispose();
