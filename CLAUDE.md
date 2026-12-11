@@ -97,8 +97,13 @@ components read the selected one through `useSelectedLocationWeather`.
   from loaded tile bytes (`RadarScene.sampleAt`), plus lat/lon and distance/bearing from the
   selected location.
 - Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
-  dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is
-  origin-restricted: native iOS tile requests send no Origin header and get 403 (unresolved).
+  (Carto now requires a key, so the fallback fails). Style per scheme: `streets-v2-dark` /
+  `streets-v2-light` (Carto `dark_all` / `light_all`), swapped at runtime with the app scheme;
+  light mode tints the basemap darker for radar legibility (`radarTheme.ts`, docs/MRMS.md).
+  The MapTiler key is origin-restricted: native iOS tile requests send no Origin header and get
+  403 (unresolved), and on web only the allowed dev origin (localhost:8081) gets tiles.
+- Radar chrome uses theme roles (`components/radarChrome.ts`; `scrim` for panels over the map,
+  `accent` for every selected control); GL chrome colors come from `radarTheme.ts`.
 
 ## NWS warnings
 

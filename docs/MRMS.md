@@ -292,6 +292,10 @@ Two `DataTexture`s backed by `Uint8Array`s. `_drawVolAtlas()` copies R8 rows fro
 
 `PREFETCH_AHEAD` / `PREFETCH_BURST` in `RadarEngine.ts` are 3/5 on mobile and 5/10 on desktop.
 
+### Light and dark schemes
+
+The radar follows the app color scheme at runtime (`useRadarController` -> `RadarController.setScheme`). The basemap style switches (MapTiler `streets-v2-dark` / `streets-v2-light`; Carto `dark_all` / `light_all` without a key) and `BasemapLayer.setTemplate` disposes every old tile texture, mesh and in-flight load. `RadarScene.setTheme` applies the chrome-like GL colors from `features/radar/radarTheme.ts`: clear color (`surface-2`), warning halo (black 0.55 on dark; `text-1` at 0.4 on light, so bright yellow/green/orange outlines keep a dark edge on the near-white map) and a basemap tint. Light-mode legibility: on the untinted near-white map the 25-30 dBZ yellow and the 60-75 dBZ white / blue-white bands wash out, so in light mode the basemap texture is multiplied by `LIGHT_BASEMAP_TINT` (0.75 linear, about 0.88 in sRGB). Radar colors, alpha curves and product LUTs are identical in both schemes; readout values are unaffected. `streets-v2-light` was chosen over `dataviz-light` (too sparse: few labels and roads) and `streets-v2` (green/yellow/blue land and water fills compete with the radar colors).
+
 ### Warnings overlay
 
 `features/radar/WarningsLayer.ts` draws active NWS warning polygons (`GET /api/alerts/active`, from `features/alerts/warnings.store.ts`) as GL meshes in the radar scene: translucent fill, a wider soft halo and a crisp outline. Line width is constant in screen pixels (expanded in the shader), and polygons are trimmed against the camera near plane so tilted 3D views do not blow up. Render order is above the radar, below the readout pin. Colors come from `alerts.utils.ts`; Flash Flood Warning is deliberately green (#00FF00) rather than the NWS table's dark red, for contrast on the dark basemap. The Warnings toggle lives in `RadarControls`; `RadarReadout` lists the warnings covering the pinned point.
