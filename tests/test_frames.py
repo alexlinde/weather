@@ -157,14 +157,51 @@ def test_frame_roundtrip_with_composite_and_revs(tmp_frames):
     disk_cache.put_motion(ts, np.zeros((2, 2)), np.zeros((2, 2)), np.zeros((2, 2)), b"png")
     [entry] = disk_cache.list_tilt_grid_timestamps()
     assert entry["has_motion"] and entry["motion_rev"] > 0
+    assert disk_cache.get_motion_algo(ts) is None  # unversioned (pre-versioning write)
+    disk_cache.put_motion(ts, np.zeros((2, 2)), np.zeros((2, 2)), np.zeros((2, 2)), b"png",
+                          algo_version=7)
+    assert disk_cache.get_motion_algo(ts) == 7
     disk_cache.delete_motion(ts)
     [entry] = disk_cache.list_tilt_grid_timestamps()
     assert not entry["has_motion"] and entry["motion_rev"] == 0
+    assert disk_cache.get_motion_algo(ts) is None
 
     # A rebuild with fewer display levels removes the stale level file.
     disk_cache.put_tilt_grids(ts, {"00.50": g}, {**meta, "rev": 222}, composite=g)
     assert disk_cache.list_available_tilts(ts) == ["00.50"]
     assert disk_cache.list_tilt_grid_timestamps()[0]["rev"] == 222
+
+
+def test_motion_from_older_algorithm_is_recomputed_once(tmp_frames, monkeypatch):
+    from backend import motion
+
+    stamps = ["2026-12-08T23:06:34Z", "2026-12-08T23:08:36Z", "2026-12-08T23:10:35Z"]
+    comp = sp.csr_matrix(np.full((300, 300), 30.0, dtype=np.float32))
+    for i, ts in enumerate(stamps):
+        disk_cache.put_tilt_grids(ts, {"00.50": comp}, {"timestamp": ts, "rev": i + 1},
+                                  composite=comp)
+    entries = {ts: {"composite": comp} for ts in stamps}
+    monkeypatch.setattr(pipeline.tilt_cache, "get", lambda ts: entries.get(ts))
+    monkeypatch.setattr(pipeline, "_published_entries",
+                        lambda: [{"timestamp": ts} for ts in stamps])
+    calls = []
+    real = motion.compute_motion_field
+    monkeypatch.setattr(motion, "compute_motion_field",
+                        lambda a, b: calls.append(1) or real(a, b))
+
+    z = np.zeros((2, 2), dtype=np.float32)
+    disk_cache.put_motion(stamps[0], z, z, z, b"old")  # deployed before versioning
+    disk_cache.put_motion(stamps[1], z, z, z, b"cur", algo_version=motion.MOTION_ALGO_VERSION)
+    old_rev = disk_cache.get_meta(stamps[0])["motion_rev"]
+    cur_rev = disk_cache.get_meta(stamps[1])["motion_rev"]
+
+    assert pipeline.compute_all_motion() == 1 and len(calls) == 1
+    assert disk_cache.get_motion_algo(stamps[0]) == motion.MOTION_ALGO_VERSION
+    assert disk_cache.get_meta(stamps[0])["motion_rev"] > old_rev  # clients refetch
+    assert disk_cache.get_meta(stamps[1])["motion_rev"] == cur_rev  # current: untouched
+    assert disk_cache.get_motion_png(stamps[0]) != b"old"
+    # Only once: a second pass finds everything current.
+    assert pipeline.compute_all_motion() == 0 and len(calls) == 1
 
 
 def _client_with_entry(monkeypatch, entry):

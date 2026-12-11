@@ -7,11 +7,12 @@ recent motion fields (``motion.py``; read-only use of the radar pipeline).
 
 Algorithm (semi-Lagrangian extrapolation, Lagrangian persistence):
 
-1. **Motion.** ``motion.compute_motion_field`` (unchanged) is run from the
+1. **Motion.** ``motion.compute_motion_field`` is run from the
    frames ~10, 20 and 30 min before the newest frame to the newest one. The
-   stored per-frame fields (2-min pairs) are not used: block matching at 8×
-   subsampling moves in whole 0.08° steps, so over 2 min it only resolves
-   0 or ~4 km/min, and in the hindcast they scored no better than no motion.
+   stored per-frame fields (2-min pairs) are not used: before sub-pixel
+   refinement (motion algorithm v2) block matching at 8× subsampling moved in
+   whole 0.08° steps, so over 2 min it only resolved 0 or ~4 km/min, and in
+   the hindcast they scored no better than no motion.
    Each field is converted to grid pixels per minute with the interval it was
    computed over, and the fields are combined with a confidence-weighted
    (normalised) Gaussian smoothing over blocks. Blocks with no echo
@@ -484,10 +485,10 @@ def pick_baseline_pairs(timestamps: list[str], newest_index: int,
                         baselines_min: tuple[int, ...]) -> list[tuple[str, float]]:
     """Older frames (timestamp, seconds before the newest) closest to each baseline.
 
-    The stored per-frame motion fields (2-min pairs at 8× subsampling) are
-    quantised to 0.08° per frame interval, i.e. ~4 km/min: most storms read as
-    0 or 4 km/min. Matching across a longer baseline brings the quantum down to
-    0.08° / baseline, so the nowcast computes its own fields over 10-30 min.
+    The stored per-frame motion fields are 2-min pairs at 8× subsampling
+    (quantised to 0.08° per interval before sub-pixel refinement). Matching
+    across a longer baseline divides the displacement error by the baseline,
+    so the nowcast computes its own fields over 10-30 min.
     """
     newest_dt = _parse_iso(timestamps[newest_index])
     out: list[tuple[str, float]] = []

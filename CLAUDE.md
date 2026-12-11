@@ -115,7 +115,7 @@ basemap. Details: `docs/MRMS.md` (Warnings overlay).
 ## Nowcast
 
 `GET /api/radar/nowcast?lat=&lon=[&tz=]` (`backend/nowcast.py`): 5-min steps to 60 min with
-probability, dBZ and precip type (`PrecipFlag_00.00`). Motion is recomputed with the unchanged
+probability, dBZ and precip type (`PrecipFlag_00.00`). Motion is recomputed with the same
 `motion.compute_motion_field` from frames ~10/20/30 min back (the stored 2-min fields are
 too coarse to extrapolate with), built once per frame under a pipeline decode slot. UI:
 `features/nowcast/` `NowcastCard` below the hero. Snow thresholds are not yet verified against

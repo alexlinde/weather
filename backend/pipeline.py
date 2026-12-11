@@ -1028,10 +1028,13 @@ def compute_all_motion() -> int:
     """Compute motion fields for all consecutive servable frame pairs.
 
     Uses the stored 33-level composites. Skips pairs that already have motion
-    data on disk. Returns the number of pairs computed.
+    data on disk computed by the current algorithm; a field from an older
+    ``MOTION_ALGO_VERSION`` (or none recorded) is recomputed once, which bumps
+    the frame's ``motion_rev`` so clients refetch it. Until then the old field
+    stays servable. Returns the number of pairs computed.
     """
     import time as _time
-    from .motion import compute_motion_field, encode_motion_png
+    from .motion import MOTION_ALGO_VERSION, compute_motion_field, encode_motion_png
 
     entries = _published_entries()
     if len(entries) < 2:
@@ -1043,7 +1046,8 @@ def compute_all_motion() -> int:
     for i in range(len(entries) - 1):
         ts_a = entries[i]["timestamp"]
         ts_b = entries[i + 1]["timestamp"]
-        if disk_cache.has_motion(ts_a):
+        if (disk_cache.has_motion(ts_a)
+                and disk_cache.get_motion_algo(ts_a) == MOTION_ALGO_VERSION):
             continue
 
         entry_a = tilt_cache.get(ts_a)
@@ -1060,7 +1064,7 @@ def compute_all_motion() -> int:
             comp_b = entry_b["composite"].toarray()
             u, v, conf = compute_motion_field(comp_a, comp_b)
             png = encode_motion_png(u, v, conf)
-            disk_cache.put_motion(ts_a, u, v, conf, png)
+            disk_cache.put_motion(ts_a, u, v, conf, png, algo_version=MOTION_ALGO_VERSION)
             computed += 1
         except Exception:
             logger.exception("Motion computation failed for %s → %s", ts_a, ts_b)
