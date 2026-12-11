@@ -1,7 +1,15 @@
 /**
- * useRadarController — React glue around RadarController. Creates a single
- * controller, subscribes UI state to engine events, fetches basemap config, and
- * tears everything down on unmount.
+ * useRadarController — React glue around RadarController. Creates one
+ * controller per mounted radar view, subscribes UI state to engine events,
+ * fetches basemap config, and tears everything down on unmount.
+ *
+ * View sharing: every view starts from the shared radar view state
+ * (`radarView.store.ts`: mode, preset / opacity / dBZ range, vertical scale,
+ * paused frame, play state, pin) and, while `active`, publishes its changes
+ * there, so the dashboard map and the radar screen show the same view. An
+ * inactive view (not focused) is suspended (no render loop, animation or
+ * refresh); when it becomes active again it re-applies the shared state,
+ * including the camera.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
@@ -10,6 +18,7 @@ import { selectVisibleWarnings, useWarningsStore, WARNINGS_REFRESH_MS } from '..
 import { useSchemeStore } from '../../shared/theme/scheme.store';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
+import { frameIndexForTime, useRadarViewStore, type RadarViewSnapshot } from './radarView.store';
 import { selectActiveProduct, useRadarProductStore } from './radarProduct.store';
 import { REFLECTIVITY, type ProductId } from './radarProducts.utils';
 import type { LngLat } from './mercator';
@@ -24,21 +33,62 @@ export interface UseRadarControllerOpts {
   apiBase: string;
   center?: LngLat;
   zoom?: number;
+  /**
+   * The view is visible and drives the shared view state (default true). An
+   * inactive view is suspended and re-syncs from the shared state on return.
+   */
+  active?: boolean;
+}
+
+/** Apply the shared view settings (not the camera) to a controller. */
+export function applySharedView(controller: RadarController, v: RadarViewSnapshot): void {
+  const e = controller.engine;
+  if (e.viewMode !== v.viewMode) controller.setViewMode(v.viewMode);
+  if (e.activePreset !== v.preset) e.switchPreset(v.preset);
+  if (e.opacity !== v.opacity) e.setOpacity(v.opacity);
+  if (e.dbzMin !== v.dbzMin || e.dbzMax !== v.dbzMax) e.setDbzRange(v.dbzMin, v.dbzMax);
+  if (e.verticalExaggeration !== v.verticalExaggeration) e.setVerticalExaggeration(v.verticalExaggeration);
+  controller.requestRender();
+}
+
+/**
+ * Apply the shared frame / play state once timestamps are loaded. Returns false
+ * when it must wait for timestamps.
+ */
+export function applySharedFrame(controller: RadarController, v: Pick<RadarViewSnapshot, 'frameTime' | 'playing'>): boolean {
+  const e = controller.engine;
+  if (e.timestamps.length === 0) return false;
+  const idx = frameIndexForTime(e.timestamps, v.frameTime);
+  const target = idx >= 0 ? idx : e.timestamps.length - 1;
+  if (v.playing) {
+    if (!e.playing) e.play();
+  } else if (e.playing || e.getCurrentFrameIndex() !== target) {
+    e.setFrameIndex(target);
+  }
+  return true;
 }
 
 const IS_MOBILE = Platform.OS !== 'web';
 
 export function useRadarController(opts: UseRadarControllerOpts) {
-  const [controller] = useState(
-    () =>
-      new RadarController({
-        apiBase: opts.apiBase,
-        isMobile: IS_MOBILE,
-        config: null,
-        scheme: useSchemeStore.getState().scheme,
-        initial: { center: opts.center, zoom: opts.zoom },
-      }),
-  );
+  const active = opts.active ?? true;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  // Shared view state at mount (the controller and the local UI state start from it).
+  const [initialView] = useState(() => useRadarViewStore.getState());
+  const [controller] = useState(() => {
+    const c = new RadarController({
+      apiBase: opts.apiBase,
+      isMobile: IS_MOBILE,
+      config: null,
+      scheme: useSchemeStore.getState().scheme,
+      initial: { center: opts.center, zoom: opts.zoom },
+    });
+    applySharedView(c, initialView);
+    return c;
+  });
+  /** Shared frame / play state still to apply once timestamps load. */
+  const pendingFrame = useRef(true);
 
   const [ready, setReady] = useState(false);
   const [frame, setFrame] = useState<FrameUpdate>({
@@ -54,13 +104,13 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     message: 'Loading radar\u2026',
   });
   const [playing, setPlaying] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('composite');
-  const [preset, setPreset] = useState<PresetKey>('all');
-  const [opacity, setOpacityState] = useState(0.8);
-  const [verticalExaggeration, setVEState] = useState(1);
+  const [viewMode, setViewMode] = useState<ViewMode>(initialView.viewMode);
+  const [preset, setPreset] = useState<PresetKey>(initialView.preset);
+  const [opacity, setOpacityState] = useState(initialView.opacity);
+  const [verticalExaggeration, setVEState] = useState(initialView.verticalExaggeration);
   const [dbzRange, setDbzRangeState] = useState<{ min: number; max: number }>({
-    min: 5,
-    max: 75,
+    min: initialView.dbzMin,
+    max: initialView.dbzMax,
   });
 
   // Product selection (persisted, shared by every radar instance) + registry.
@@ -99,18 +149,67 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     controller.setWarnings(warnings);
   }, [controller, warnings]);
 
-  // Subscribe to engine events.
+  // Subscribe to engine events; publish to the shared view state while active.
   useEffect(() => {
     const e = controller.engine;
+    const shared = () => useRadarViewStore.getState();
     const offs = [
-      e.on('frame', setFrame),
+      e.on('frame', (f) => {
+        setFrame(f);
+        if (activeRef.current && !pendingFrame.current && !e.playing) {
+          shared().setFrame(f.timestamp, f.index === f.total - 1);
+        }
+      }),
       e.on('status', setStatus),
-      e.on('playstate', ({ playing: p }) => setPlaying(p)),
-      e.on('viewmode', ({ mode }) => setViewMode(mode)),
+      e.on('playstate', ({ playing: p }) => {
+        setPlaying(p);
+        if (activeRef.current && !pendingFrame.current && !controller.suspended) {
+          shared().setPlaying(p);
+          if (!p) {
+            // pause() emits no frame event: record where it stopped.
+            const idx = e.getCurrentFrameIndex();
+            shared().setFrame(e.timestamps[idx]?.timestamp ?? null, idx === e.timestamps.length - 1);
+          }
+        }
+      }),
+      e.on('viewmode', ({ mode }) => {
+        setViewMode(mode);
+        if (activeRef.current) shared().setViewMode(mode);
+      }),
       e.on('preset', ({ preset: p }) => setPreset(p)),
+      e.on('timestamps', () => {
+        if (!pendingFrame.current || !activeRef.current) return;
+        if (applySharedFrame(controller, shared())) pendingFrame.current = false;
+      }),
+      controller.onViewChange(() => {
+        if (!activeRef.current || controller.disposed) return;
+        shared().setCamera(controller.camera.getCenter(), controller.camera.getZoom());
+      }),
     ];
     return () => offs.forEach((off) => off());
   }, [controller]);
+
+  // Suspend while inactive; on return re-apply the shared state (another view
+  // may have changed it), camera included.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (wasActive.current === active) return;
+    wasActive.current = active;
+    if (!active) {
+      controller.suspend();
+      return;
+    }
+    const v = useRadarViewStore.getState();
+    if (v.center && v.zoom != null) controller.jumpTo({ center: v.center, zoom: v.zoom });
+    applySharedView(controller, v);
+    setViewMode(v.viewMode);
+    setPreset(v.preset);
+    setOpacityState(v.opacity);
+    setVEState(v.verticalExaggeration);
+    setDbzRangeState({ min: v.dbzMin, max: v.dbzMax });
+    controller.resume();
+    pendingFrame.current = !applySharedFrame(controller, v);
+  }, [controller, active]);
 
   // Fetch basemap config and apply it once.
   useEffect(() => {
@@ -151,6 +250,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
       togglePlay: () => controller.engine.togglePlay(),
       seek: (idx: number) => controller.engine.setFrameIndex(idx),
       setMode: (mode: ViewMode) => {
+        // (published to the shared state by the 'viewmode' event)
         // 3D / volume show reflectivity only.
         if (mode !== 'composite') useRadarProductStore.getState().setProduct(REFLECTIVITY);
         controller.setViewMode(mode);
@@ -164,22 +264,28 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         if (p) {
           setDbzRangeState({ min: p.dbzMin, max: p.dbzMax });
           setOpacityState(p.intensity);
+          useRadarViewStore.getState().setStyle({ preset: key, dbzMin: p.dbzMin, dbzMax: p.dbzMax, opacity: p.intensity });
+        } else {
+          useRadarViewStore.getState().setStyle({ preset: key });
         }
         controller.requestRender();
       },
       setOpacity: (val: number) => {
         controller.engine.setOpacity(val);
         setOpacityState(val);
+        useRadarViewStore.getState().setStyle({ opacity: val });
         controller.requestRender();
       },
       setVerticalExaggeration: (val: number) => {
         controller.engine.setVerticalExaggeration(val);
         setVEState(val);
+        useRadarViewStore.getState().setStyle({ verticalExaggeration: val });
         controller.requestRender();
       },
       setDbzRange: (min: number, max: number) => {
         controller.engine.setDbzRange(min, max);
         setDbzRangeState({ min, max });
+        useRadarViewStore.getState().setStyle({ dbzMin: min, dbzMax: max });
         controller.requestRender();
       },
     }),

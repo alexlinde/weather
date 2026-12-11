@@ -194,3 +194,86 @@ export function warningDetails(p: WarningParameters | null | undefined): string[
   if (threat) out.push(`${sentence(threat)} damage threat`);
   return out;
 }
+
+/** Bounding box of a MultiPolygon's outer rings, or null when it has no points. */
+export function polygonsBounds(
+  polygons: readonly Polygon[],
+): { west: number; south: number; east: number; north: number } | null {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const poly of polygons) {
+    const outer = poly[0];
+    if (!outer) continue;
+    for (const pt of outer) {
+      const [lng, lat] = pt;
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+      if (lng < west) west = lng;
+      if (lng > east) east = lng;
+      if (lat < south) south = lat;
+      if (lat > north) north = lat;
+    }
+  }
+  return Number.isFinite(west) ? { west, south, east, north } : null;
+}
+
+const SEVERITY_RANK: Readonly<Record<string, number>> = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
+
+/** Severity first (Extreme > Severe > ...), then server order. */
+export function sortBySeverity<T extends { severity: string }>(alerts: readonly T[]): T[] {
+  return [...alerts].sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
+}
+
+/** Compact alert rows: the first `max` alerts, plus how many are left for an "N more" line. */
+export function truncateAlertRows<T>(alerts: readonly T[], max = 2): { visible: T[]; more: number } {
+  if (alerts.length <= max) return { visible: [...alerts], more: 0 };
+  return { visible: alerts.slice(0, max), more: alerts.length - max };
+}
+
+/** What the alert detail shows: a point alert, or a radar warning (no text body). */
+export type AlertDetail = Pick<
+  PointAlert,
+  'id' | 'event' | 'severity' | 'headline' | 'areaDesc' | 'senderName' | 'sent' | 'onset' | 'expires' | 'ends' | 'parameters'
+> &
+  Partial<Pick<PointAlert, 'description' | 'instruction' | 'urgency' | 'certainty'>> & {
+    /** It has a warning polygon (can be fitted on the radar). */
+    hasPolygon: boolean;
+  };
+
+/**
+ * Find an alert by id: point alerts (any loaded location; full text) first,
+ * then the radar warnings (polygon). Null when neither has it.
+ */
+export function findAlert(
+  id: string,
+  pointAlertLists: readonly (readonly PointAlert[])[],
+  warnings: readonly WarningPolygon[],
+): AlertDetail | null {
+  const w = warnings.find((x) => x.id === id);
+  for (const list of pointAlertLists) {
+    const a = list.find((x) => x.id === id);
+    if (a) return { ...a, hasPolygon: Boolean(w) };
+  }
+  if (w) {
+    const { polygons: _polygons, ...rest } = w;
+    return { ...rest, hasPolygon: true };
+  }
+  return null;
+}
+
+/** Route to an alert's detail screen. */
+export function alertHref(id: string): `/alert?id=${string}` {
+  return `/alert?id=${encodeURIComponent(id)}`;
+}
+
+/** "Thu 4:05 PM" (weekday only when not today), or null. */
+export function formatAlertDateTime(iso: string | null | undefined, now: Date = new Date()): string | null {
+  const t = formatAlertTime(iso);
+  if (!iso || !t) return null;
+  const d = new Date(iso);
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return t;
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${t}`;
+}

@@ -52,6 +52,18 @@ export default function RootLayout() {
           name="locations"
           options={{ presentation: 'modal', headerShown: false, title: 'Locations' }}
         />
+        <Stack.Screen
+          name="radar"
+          options={{
+            presentation: 'fullScreenModal',
+            animation: 'slide_from_bottom',
+            headerShown: false,
+            title: 'Radar',
+            // One-finger pans the map: no swipe-to-dismiss.
+            gestureEnabled: false,
+          }}
+        />
+        <Stack.Screen name="alert" options={{ presentation: 'modal', headerShown: false, title: 'Alert' }} />
       </Stack>
     </GestureHandlerRootView>
   );

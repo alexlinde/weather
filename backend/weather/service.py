@@ -332,6 +332,9 @@ def _reshape_forecast(raw: dict[str, Any]) -> list[ForecastDay]:
                 sunrise=get("sunriseTimeLocal", i),
                 sunset=get("sunsetTimeLocal", i),
                 moonPhase=get("moonPhase", i),
+                # Empty string or null on days without a moonrise / moonset.
+                moonrise=get("moonriseTimeLocal", i) or None,
+                moonset=get("moonsetTimeLocal", i) or None,
             )
         )
     return days

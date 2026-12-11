@@ -13,10 +13,21 @@
  * (`Exclusive` was tried first: on web the tap never fired because it waited on
  * the pan, which does not fail on a stationary press.)
  *
+ * Modes:
+ *  - `map` (radar screen): one finger pans, as above.
+ *  - `page` (dashboard map inside a scroll view): a one-finger vertical swipe
+ *    must scroll the page, so on native the pan needs two fingers (pinch
+ *    zooms; tap and long-press-drag still work with one). On web the pan stays
+ *    one-pointer (mouse drag) and the surface uses `touch-action: pan-y`, so a
+ *    vertical touch swipe scrolls the page while a horizontal drag pans.
+ *    `onInteraction(true/false)` brackets every active map gesture so the
+ *    parent can lock its scroll view meanwhile.
+ *
  * Handlers run on the JS thread (`runOnJS(true)`) so they can call straight into
  * the controller's camera math.
  */
 import { useMemo, useRef } from 'react';
+import { Platform } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
 import type { RadarController } from './RadarController';
@@ -24,15 +35,40 @@ import type { RadarReadoutStore } from './radarReadout.store';
 
 export const PIN_LONG_PRESS_MS = 350;
 
-export function useRadarGestures(controller: RadarController | null, readout: RadarReadoutStore) {
+export type RadarGestureMode = 'map' | 'page';
+
+/** Pointers needed to pan: two on a native page (one finger scrolls the page). */
+export function panPointers(mode: RadarGestureMode, os: string = Platform.OS): number {
+  return mode === 'page' && os !== 'web' ? 2 : 1;
+}
+
+export function useRadarGestures(
+  controller: RadarController | null,
+  readout: RadarReadoutStore,
+  opts: { mode?: RadarGestureMode; onInteraction?: (active: boolean) => void } = {},
+) {
+  const mode = opts.mode ?? 'map';
   const state = useRef({
     lastX: 0,
     lastY: 0,
     lastScale: 1,
+    active: 0,
   });
+  const onInteractionRef = useRef(opts.onInteraction);
+  onInteractionRef.current = opts.onInteraction;
 
   return useMemo(() => {
     const s = state.current;
+    const begin = () => {
+      s.active += 1;
+      if (s.active === 1) onInteractionRef.current?.(true);
+    };
+    const end = () => {
+      if (s.active === 0) return;
+      s.active -= 1;
+      if (s.active === 0) onInteractionRef.current?.(false);
+    };
+    const pointers = panPointers(mode);
 
     const placePin = (x: number, y: number) => {
       if (!controller) return;
@@ -40,11 +76,19 @@ export function useRadarGestures(controller: RadarController | null, readout: Ra
       if (ll) readout.getState().setPin(ll);
     };
 
+    let panTracking = false;
     const pan = Gesture.Pan()
-      .maxPointers(1)
+      .minPointers(pointers)
+      .maxPointers(pointers)
       .onBegin((e) => {
         s.lastX = e.x;
         s.lastY = e.y;
+      })
+      .onStart((e) => {
+        s.lastX = e.x;
+        s.lastY = e.y;
+        panTracking = true;
+        begin();
       })
       .onUpdate((e) => {
         if (!controller) return;
@@ -52,11 +96,24 @@ export function useRadarGestures(controller: RadarController | null, readout: Ra
         s.lastX = e.x;
         s.lastY = e.y;
       })
+      .onFinalize(() => {
+        if (panTracking) end();
+        panTracking = false;
+      })
       .runOnJS(true);
 
+    let pinchTracking = false;
     const pinch = Gesture.Pinch()
       .onBegin(() => {
         s.lastScale = 1;
+      })
+      .onStart(() => {
+        pinchTracking = true;
+        begin();
+      })
+      .onFinalize(() => {
+        if (pinchTracking) end();
+        pinchTracking = false;
       })
       .onUpdate((e) => {
         if (!controller || e.scale <= 0) return;
@@ -75,13 +132,22 @@ export function useRadarGestures(controller: RadarController | null, readout: Ra
       .runOnJS(true);
 
     // Pan that only activates after a long press (fails if the finger moves first).
+    let dragTracking = false;
     const pinDrag = Gesture.Pan()
       .maxPointers(1)
       .activateAfterLongPress(PIN_LONG_PRESS_MS)
-      .onStart((e) => placePin(e.x, e.y))
+      .onStart((e) => {
+        dragTracking = true;
+        begin();
+        placePin(e.x, e.y);
+      })
       .onUpdate((e) => placePin(e.x, e.y))
+      .onFinalize(() => {
+        if (dragTracking) end();
+        dragTracking = false;
+      })
       .runOnJS(true);
 
     return Gesture.Race(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
-  }, [controller, readout]);
+  }, [controller, readout, mode]);
 }

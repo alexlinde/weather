@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import { HeroModule } from './HeroModule';
+import { denseDataItems } from '../weather.utils';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 
 const mockCurrent: CurrentObservation = {
@@ -31,15 +32,22 @@ describe('HeroModule', () => {
     expect(screen.getByText('68')).toBeTruthy();
   });
 
-  it('displays neighborhood name', async () => {
+  it('leaves the location name to the header', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
-    expect(screen.getByText('Denver Tech Center')).toBeTruthy();
+    expect(screen.queryByText('Denver Tech Center')).toBeNull();
   });
 
-  it('prefers the saved location title over the neighborhood', async () => {
-    await render(<HeroModule current={mockCurrent} units="e" title="Brooklyn" />);
-    expect(screen.getByTestId('hero-title').props.children).toBe('Brooklyn');
-    expect(screen.queryByText('Denver Tech Center')).toBeNull();
+  it('renders the dense data line items in order', async () => {
+    const dataItems = denseDataItems(mockCurrent, 'e', { trend: 'rising', nowMs: 0 });
+    await render(<HeroModule current={mockCurrent} units="e" dataItems={dataItems} />);
+    expect(screen.getByTestId('hero-data-line')).toHaveTextContent(
+      'Dew 42° · RH 35% · 29.95 inHg ↗ · Rain 0 in/hr · UV 4 · KCATRUCK306',
+    );
+  });
+
+  it('omits the data line without items', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
+    expect(screen.queryByTestId('hero-data-line')).toBeNull();
   });
 
   it('displays feels-like when available', async () => {

@@ -1,11 +1,11 @@
 import { View, Text } from 'react-native';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import {
-  formatTime,
   formatWindSummary,
   shouldShowFeelsLike,
   todayCondition,
   UNIT_LABELS,
+  type DataItem,
   type Units,
 } from '../weather.utils';
 import { Icon } from '../../../shared/ui/Icon';
@@ -15,8 +15,8 @@ interface HeroModuleProps {
   units: Units;
   /** Today's forecast (day 0): condition icon/phrase and high/low. */
   today?: ForecastDay | null;
-  /** Saved location name; shown instead of the station neighborhood when given. */
-  title?: string;
+  /** Dense data line under the wind (dew point, RH, pressure, …; see `denseDataItems`). */
+  dataItems?: DataItem[];
   /** Injectable clock for tests. */
   now?: number;
   testID?: string;
@@ -24,9 +24,13 @@ interface HeroModuleProps {
 
 const deg = (n: number) => `${Math.round(n)}°`;
 
-export function HeroModule({ current, units, today, title, now, testID }: HeroModuleProps) {
+/**
+ * Current conditions: temperature, condition (from today's forecast daypart),
+ * high/low, feels-like + wind, and the dense data line. The location name is in
+ * the dashboard header, the station id and age at the end of the data line.
+ */
+export function HeroModule({ current, units, today, dataItems, now, testID }: HeroModuleProps) {
   const labels = UNIT_LABELS[units];
-  const obsTime = formatTime(current.observationTime);
   const condition = todayCondition(today, now ?? Date.now());
   const wind = formatWindSummary(current, units);
   const showFeels = shouldShowFeelsLike(current.temp, current.feelsLike);
@@ -34,19 +38,8 @@ export function HeroModule({ current, units, today, title, now, testID }: HeroMo
   const low = today?.tempLow ?? null;
 
   return (
-    <View className="px-4 pt-4 pb-1" testID={testID}>
-      <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="flex-1 text-title font-semibold text-text-1" numberOfLines={1} testID="hero-title">
-          {title ?? current.neighborhood ?? current.stationId}
-        </Text>
-        {obsTime !== '—' && (
-          <Text className="text-caption text-text-3" testID="hero-obs-time">
-            Observed {obsTime}
-          </Text>
-        )}
-      </View>
-
-      <View className="mt-2 flex-row items-center gap-4">
+    <View className="px-4 pt-1 pb-1" testID={testID}>
+      <View className="flex-row items-center gap-4">
         <View className="flex-row items-start">
           <Text
             className="font-mono text-display text-text-1"
@@ -92,7 +85,7 @@ export function HeroModule({ current, units, today, title, now, testID }: HeroMo
       </View>
 
       {(showFeels || wind) && (
-        <Text className="mt-1 text-label text-text-2" testID="hero-meta">
+        <Text className="text-label text-text-2" testID="hero-meta">
           {showFeels && current.feelsLike !== null && (
             <Text testID="hero-feels-like">
               Feels <Text className="font-mono text-text-1">{deg(current.feelsLike)}</Text>
@@ -104,6 +97,18 @@ export function HeroModule({ current, units, today, title, now, testID }: HeroMo
               Wind <Text className="font-mono text-text-1">{wind}</Text>
             </Text>
           )}
+        </Text>
+      )}
+
+      {dataItems && dataItems.length > 0 && (
+        <Text className="mt-0.5 text-label text-text-2" testID="hero-data-line">
+          {dataItems.map((d, i) => (
+            <Text key={d.key} testID={`hero-data-${d.key}`}>
+              {i > 0 ? ' · ' : ''}
+              {d.label ? `${d.label} ` : ''}
+              <Text className="font-mono text-text-1">{d.value}</Text>
+            </Text>
+          ))}
         </Text>
       )}
     </View>

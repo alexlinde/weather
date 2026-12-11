@@ -10,15 +10,6 @@ interface SunArcProps {
   testID?: string;
 }
 
-/** "9h 27m" between two timestamps, or null. */
-export function dayLength(sunrise: string | null, sunset: string | null): string | null {
-  const a = parseIsoMs(sunrise);
-  const b = parseIsoMs(sunset);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return null;
-  const min = Math.round((b - a) / 60000);
-  return `${Math.floor(min / 60)}h ${min % 60}m`;
-}
-
 /** Daylight arc with sunrise / sunset. Renders nothing without both times. */
 export function SunArc({ sunrise, sunset, testID }: SunArcProps) {
   const { colors } = useTheme();
@@ -47,7 +38,6 @@ export function SunArc({ sunrise, sunset, testID }: SunArcProps) {
   const progressDash = `${(dayPct / 100) * totalArcLen} ${totalArcLen}`;
   // The sun itself is a data mark (warm yellow), not the UI accent.
   const sun = '#f5b800';
-  const length = dayLength(sunrise, sunset);
 
   return (
     <View className="gap-1 rounded-lg bg-surface p-3" testID={testID}>
@@ -93,12 +83,6 @@ export function SunArc({ sunrise, sunset, testID }: SunArcProps) {
               {formatTime(sunset)}
             </Text>
           </View>
-          {length && (
-            <View>
-              <Text className="text-caption text-text-3">Day length</Text>
-              <Text className="font-mono text-headline text-text-1">{length}</Text>
-            </View>
-          )}
         </View>
       </View>
     </View>

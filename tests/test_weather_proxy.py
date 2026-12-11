@@ -46,6 +46,40 @@ def test_reshape_forecast_basic():
     assert days[1].nightIcon == 33
 
 
+def test_reshape_forecast_moon_times():
+    raw = {
+        "dayOfWeek": ["Monday", "Tuesday", "Wednesday"],
+        "validTimeLocal": ["2026-05-30T07:00:00-0700", "2026-05-31T07:00:00-0700", "2026-06-01T07:00:00-0700"],
+        "moonPhase": ["Waxing Gibbous", "Full Moon", "Waning Gibbous"],
+        # Day 1 has no moonset, day 2 no moonrise (TWC sends null or "").
+        "moonriseTimeLocal": ["2026-05-30T15:02:11-0700", "2026-05-31T16:10:00-0700", ""],
+        "moonsetTimeLocal": ["2026-05-30T02:41:03-0700", None, "2026-06-01T03:55:00-0700"],
+    }
+    days = _reshape_forecast(raw)
+    assert days[0].moonrise == "2026-05-30T15:02:11-0700"
+    assert days[0].moonset == "2026-05-30T02:41:03-0700"
+    assert days[0].moonPhase == "Waxing Gibbous"
+    assert days[1].moonrise == "2026-05-31T16:10:00-0700"
+    assert days[1].moonset is None
+    assert days[2].moonrise is None
+    assert days[2].moonset == "2026-06-01T03:55:00-0700"
+
+
+def test_reshape_forecast_moon_times_missing_arrays():
+    # Older payloads (or short arrays) leave the fields null.
+    raw = {
+        "dayOfWeek": ["Monday", "Tuesday"],
+        "validTimeLocal": ["2026-05-30T07:00:00-0700", "2026-05-31T07:00:00-0700"],
+        "moonriseTimeLocal": ["2026-05-30T15:02:11-0700"],
+    }
+    days = _reshape_forecast(raw)
+    assert days[0].moonrise == "2026-05-30T15:02:11-0700"
+    assert days[0].moonset is None
+    assert days[1].moonrise is None and days[1].moonset is None
+    dumped = days[1].model_dump()
+    assert "moonrise" in dumped and "moonset" in dumped
+
+
 def test_reshape_forecast_empty():
     assert _reshape_forecast({}) == []
 

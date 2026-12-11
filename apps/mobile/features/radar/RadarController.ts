@@ -10,7 +10,7 @@ import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
-import type { LngLat } from './mercator';
+import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
 import type { ColorScheme } from '../../shared/theme/theme';
@@ -48,6 +48,8 @@ export class RadarController {
   private _viewListeners = new Set<() => void>();
   private _config: RadarConfig | null;
   private _scheme: ColorScheme;
+  private _suspended = false;
+  private _pendingFit: { bounds: LngLatBounds; padding: Padding; maxZoom: number } | null = null;
 
   constructor(opts: {
     apiBase: string;
@@ -91,7 +93,12 @@ export class RadarController {
     this.scene.init(ctx.renderer);
     this.scene.resize(ctx.width, ctx.height, ctx.pixelRatio);
     this.engine.attachScene(this.scene);
-    this._startLoop();
+    if (this._pendingFit) {
+      const f = this._pendingFit;
+      this._pendingFit = null;
+      this.fitBounds(f.bounds, { padding: f.padding, maxZoom: f.maxZoom });
+    }
+    if (!this._suspended) this._startLoop();
     if (!this._started) {
       this._started = true;
       void this.engine.start();
@@ -113,7 +120,10 @@ export class RadarController {
   private _startLoop(): void {
     if (this._rafId != null) return;
     const tick = () => {
-      if (this._disposed || !this._ctx) return;
+      if (this._disposed || !this._ctx || this._suspended) {
+        this._rafId = null;
+        return;
+      }
       if (this._camAnim) this._stepCamAnim();
       if (this._needsRender) {
         this._needsRender = false;
@@ -193,13 +203,54 @@ export class RadarController {
     this._needsRender = true;
   }
 
+  /**
+   * Pause a view that is not visible (e.g. the dashboard map under the radar
+   * screen): stops the render loop, the animation and the 2-min refresh. GL
+   * resources stay allocated; `resume()` restarts everything.
+   */
+  suspend(): void {
+    if (this._suspended || this._disposed) return;
+    this._suspended = true;
+    if (this._rafId != null) cancelAnimationFrame(this._rafId);
+    this._rafId = null;
+    if (this.engine.playing) this.engine.pause();
+    this.engine.stopAutoRefresh();
+  }
+
+  resume(): void {
+    if (!this._suspended || this._disposed) return;
+    this._suspended = false;
+    this._needsRender = true;
+    if (this._ctx) this._startLoop();
+    if (this._started) {
+      this.engine.startAutoRefresh();
+      // Frames may have arrived while suspended.
+      void this.engine.refresh();
+    }
+  }
+
+  get suspended(): boolean {
+    return this._suspended;
+  }
+
+  /**
+   * Release everything: engine timers and fetches, scene GPU resources
+   * (textures, meshes, basemap, warnings) and the renderer. The GL host
+   * releases the context itself when it unmounts.
+   */
   dispose(): void {
     this._disposed = true;
     if (this._rafId != null) cancelAnimationFrame(this._rafId);
     this._rafId = null;
     this.engine.destroy();
     this.scene.dispose();
+    this._ctx?.renderer.dispose();
     this._ctx = null;
+    this._viewListeners.clear();
+  }
+
+  get disposed(): boolean {
+    return this._disposed;
   }
 
   // ── Gesture operations (called from the gesture handlers on the JS thread) ──
@@ -217,6 +268,27 @@ export class RadarController {
   rotateBy(dBearingDeg: number, dPitchDeg: number): void {
     this.camera.rotateBy(dBearingDeg, dPitchDeg);
     this._afterCameraChange();
+  }
+
+  /** Move the camera (center / zoom) without animation. */
+  jumpTo(opts: { center?: LngLat; zoom?: number }): void {
+    this.camera.jumpTo(opts);
+    this._afterCameraChange();
+  }
+
+  /**
+   * Fit a lng/lat box into the view (e.g. a warning polygon). Before the GL
+   * host reports its size the fit is deferred to `initGL`.
+   */
+  fitBounds(bounds: LngLatBounds, opts: { padding?: Padding; maxZoom?: number } = {}): void {
+    const padding = opts.padding ?? 32;
+    const maxZoom = opts.maxZoom ?? 10;
+    if (!this._ctx) {
+      this._pendingFit = { bounds, padding, maxZoom };
+      return;
+    }
+    const { center, zoom } = cameraForBounds(bounds, this.camera.width, this.camera.height, { padding, maxZoom });
+    this.jumpTo({ center, zoom });
   }
 
   private _afterCameraChange(): void {
