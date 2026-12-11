@@ -4,7 +4,7 @@ import { alertColor, formatUntil, warningDetails, warningsAtPoint } from '../../
 import { selectVisibleWarnings, useWarningsStore } from '../../alerts/warnings.store';
 import { selectSelectedLocation, useLocationsStore } from '../../locations/locations.store';
 import type { RadarController } from '../RadarController';
-import { compassLabel, haversineMi, initialBearingDeg } from '../radar.utils';
+import { compassLabel, formatCoord, formatDistanceMi, haversineMi, initialBearingDeg } from '../radar.utils';
 import {
   formatProductValue,
   REFLECTIVITY,
@@ -42,8 +42,6 @@ function valueText(
   return formatProductValue(product, s.byte);
 }
 
-const fmtCoord = (lat: number, lng: number) => `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
-
 /**
  * Pin readout card (value, lat/lon, distance + bearing from the selected
  * location, close button) and, on web, a compact hover bar.
@@ -62,6 +60,8 @@ export function RadarReadout({
   const warnings = useWarningsStore(selectVisibleWarnings);
   useRadarViewTick(controller, frameIndex);
 
+  const zoom = controller.camera.zoom;
+  const fmtCoord = (lat: number, lng: number) => formatCoord(lat, lng, zoom);
   const hasLoc = location?.lat != null && location?.lon != null;
   const pinWarnings = pin ? warningsAtPoint(warnings, pin.lng, pin.lat) : [];
 
@@ -84,9 +84,10 @@ export function RadarReadout({
             </Text>
             <TouchableOpacity
               onPress={clearPin}
-              hitSlop={10}
+              hitSlop={16}
               style={styles.close}
               testID={`${testID}-close`}
+              accessibilityRole="button"
               accessibilityLabel="Clear pin"
             >
               <Text style={styles.closeText}>{'✕'}</Text>
@@ -97,7 +98,7 @@ export function RadarReadout({
           </Text>
           {hasLoc && (
             <Text style={styles.sub} testID={`${testID}-distance`}>
-              {`${haversineMi(location.lat!, location.lon!, pin.lat, pin.lng).toFixed(1)} mi ${compassLabel(
+              {`${formatDistanceMi(haversineMi(location.lat!, location.lon!, pin.lat, pin.lng))} mi ${compassLabel(
                 initialBearingDeg(location.lat!, location.lon!, pin.lat, pin.lng),
               )} of ${location.name}`}
             </Text>

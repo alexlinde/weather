@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import fixture from '../radarProducts.fixture.json';
 import type { RadarProductsResponse } from '../radarProducts.utils';
 import { RadarControls, type RadarControlsActions } from './RadarControls';
+import type { ViewMode } from '../types';
 import { RadarLegend } from './RadarLegend';
 
 jest.mock('@react-native-community/slider', () => {
@@ -27,13 +28,20 @@ function actions(): RadarControlsActions {
   };
 }
 
-async function renderControls(product: string, a = actions(), warnings = { enabled: true, count: 0 }) {
+async function renderControls(
+  product: string,
+  a = actions(),
+  warnings = { enabled: true, count: 0 },
+  extra: { viewMode?: ViewMode; timestamp?: string | null } = {},
+) {
   await render(
     <RadarControls
       variant="full"
-      frame={{ index: 0, total: 3, timestamp: null, formattedTime: '', isGap: false, gapMinutes: null }}
+      frame={{ index: 0, total: 3, timestamp: extra.timestamp ?? null, formattedTime: '', isGap: false, gapMinutes: null }}
       playing={false}
-      viewMode="composite"
+      viewMode={extra.viewMode ?? 'composite'}
+      onToggleLegend={a.togglePlay}
+      legendVisible
       product={product}
       products={products}
       preset="custom"
@@ -103,5 +111,67 @@ describe('RadarLegend', () => {
     await render(<RadarLegend product={mesh} testID="legend" />);
     expect(screen.getByTestId('legend-title').props.children).toBe(`${mesh.label} (in)`);
     for (const t of mesh.legend) expect(screen.getByText(t.label)).toBeTruthy();
+  });
+});
+
+describe('RadarControls timeline', () => {
+  it('shows the frame age instead of a frame counter', async () => {
+    const ts = new Date(Date.now() - 4 * 60_000).toISOString();
+    await renderControls('reflectivity', actions(), undefined, { timestamp: ts });
+    expect(screen.getByTestId('radar-frame-age').props.children).toBe('4 min ago');
+    expect(screen.queryByTestId('radar-frame-count')).toBeNull();
+  });
+
+  it('labels the opacity slider "Opacity"', async () => {
+    await renderControls('reflectivity');
+    expect(screen.getByText('Opacity')).toBeTruthy();
+    expect(screen.queryByText('Intensity')).toBeNull();
+  });
+});
+
+describe('RadarControls 2D products in 3D', () => {
+  it('tags 2D products (not reflectivity) and explains while in 3D / volume', async () => {
+    await renderControls('reflectivity', actions(), undefined, { viewMode: '3d' });
+    expect(screen.getByTestId('radar-product-mesh-2d')).toBeTruthy();
+    expect(screen.queryByTestId('radar-product-reflectivity-2d')).toBeNull();
+    expect(screen.getByTestId('radar-products-note')).toBeTruthy();
+  });
+
+  it('shows no tags in composite', async () => {
+    await renderControls('reflectivity');
+    expect(screen.queryByTestId('radar-product-mesh-2d')).toBeNull();
+    expect(screen.queryByTestId('radar-products-note')).toBeNull();
+  });
+
+  it('wraps the chips instead of scrolling horizontally', async () => {
+    await renderControls('reflectivity');
+    expect(screen.getByTestId('radar-products').props.style).toEqual(
+      expect.objectContaining({ flexWrap: 'wrap' }),
+    );
+  });
+});
+
+describe('RadarControls accessibility', () => {
+  it('labels and roles every control', async () => {
+    await renderControls('reflectivity');
+    const ids = [
+      'radar-mode-composite',
+      'radar-mode-3d',
+      'radar-mode-volume',
+      'radar-product-mesh',
+      'radar-play-pause',
+      'radar-legend-toggle',
+      'radar-preset-all',
+      'radar-warnings-toggle',
+    ];
+    for (const id of ids) {
+      const el = screen.getByTestId(id);
+      expect(el.props.accessibilityLabel).toBeTruthy();
+      expect(el.props.accessibilityRole).toBeTruthy();
+    }
+    for (const id of ['radar-timeline', 'radar-intensity', 'radar-dbz-min', 'radar-dbz-max']) {
+      expect(screen.getByTestId(id).props.accessibilityLabel).toBeTruthy();
+    }
+    expect(screen.getByTestId('radar-legend-toggle').props.accessibilityLabel).toBe('Legend');
   });
 });

@@ -20,11 +20,11 @@ import { useMemo, useRef } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 
 import type { RadarController } from './RadarController';
-import { useRadarReadoutStore } from './radarReadout.store';
+import type { RadarReadoutStore } from './radarReadout.store';
 
 export const PIN_LONG_PRESS_MS = 350;
 
-export function useRadarGestures(controller: RadarController | null) {
+export function useRadarGestures(controller: RadarController | null, readout: RadarReadoutStore) {
   const state = useRef({
     lastX: 0,
     lastY: 0,
@@ -37,7 +37,7 @@ export function useRadarGestures(controller: RadarController | null) {
     const placePin = (x: number, y: number) => {
       if (!controller) return;
       const ll = controller.screenToLngLat(x, y);
-      if (ll) useRadarReadoutStore.getState().setPin(ll);
+      if (ll) readout.getState().setPin(ll);
     };
 
     const pan = Gesture.Pan()
@@ -83,5 +83,5 @@ export function useRadarGestures(controller: RadarController | null) {
       .runOnJS(true);
 
     return Gesture.Race(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
-  }, [controller]);
+  }, [controller, readout]);
 }

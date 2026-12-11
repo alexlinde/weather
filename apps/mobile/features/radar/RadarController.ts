@@ -218,6 +218,11 @@ export class RadarController {
     return this.scene.sampleAt(lng, lat);
   }
 
+  /** Data presence of the active 2D product in view (loaded tile bytes only). */
+  productCoverage(): ReturnType<RadarScene['productCoverage']> {
+    return this.scene.productCoverage();
+  }
+
   /** NWS warning polygons to draw over the radar (empty = none). */
   setWarnings(warnings: readonly WarningPolygon[]): void {
     this.scene.setWarnings(warnings);

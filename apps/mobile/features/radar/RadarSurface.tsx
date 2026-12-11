@@ -3,16 +3,18 @@
  * detector, with a loading/error overlay and an optional legend. Controls are
  * rendered by the parent so they can sit outside the map area.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { GLHost } from './GLHost';
 import { RadarLegend } from './components/RadarLegend';
+import { RadarLocationMarkers } from './components/RadarLocationMarkers';
 import { RadarPinMarker } from './components/RadarPinMarker';
+import { RadarProductNote } from './components/RadarProductNote';
 import { RadarReadout } from './components/RadarReadout';
 import { createHoverResampler, type HoverResampler } from './hoverResample';
-import { useRadarReadoutStore } from './radarReadout.store';
+import { createRadarReadoutStore, RadarReadoutProvider } from './radarReadout.store';
 import { useRadarGestures } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
 
@@ -20,13 +22,17 @@ interface RadarSurfaceProps {
   radar: ReturnType<typeof useRadarController>;
   style?: StyleProp<ViewStyle>;
   showLegend?: boolean;
+  /** Px from the top where the legend starts (fullscreen: below the close button). */
+  legendTop?: number;
   /** Px at the bottom covered by floating controls; the pin card sits above it. */
   bottomInset?: number;
   testID?: string;
 }
 
-export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID }: RadarSurfaceProps) {
-  const gesture = useRadarGestures(radar.controller);
+export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomInset = 0, testID }: RadarSurfaceProps) {
+  // Pin / hover state is scoped to this view (not shared with other radar maps).
+  const [readout] = useState(createRadarReadoutStore);
+  const gesture = useRadarGestures(radar.controller, readout);
   const loading = radar.frame.total === 0 && radar.status.state !== 'error';
   const error = radar.status.state === 'error';
   const { controller } = radar;
@@ -36,7 +42,7 @@ export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID
     if (Platform.OS !== 'web') return;
     const r = createHoverResampler(
       controller,
-      (p) => useRadarReadoutStore.getState().setHover(p),
+      (p) => readout.getState().setHover(p),
       (cb) => requestAnimationFrame(cb),
       (id) => cancelAnimationFrame(id),
     );
@@ -45,11 +51,12 @@ export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID
       r.dispose();
       hoverRef.current = null;
     };
-  }, [controller]);
+  }, [controller, readout]);
   const onHover = (x: number, y: number) => hoverRef.current?.move(x, y);
   const onHoverEnd = () => hoverRef.current?.leave();
 
   return (
+    <RadarReadoutProvider store={readout}>
     <View style={[styles.container, style]} testID={testID}>
       <GestureDetector gesture={gesture}>
         <View style={StyleSheet.absoluteFill}>
@@ -64,6 +71,7 @@ export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID
         </View>
       </GestureDetector>
 
+      <RadarLocationMarkers controller={controller} frameIndex={radar.frame.index} />
       <RadarPinMarker controller={controller} frameIndex={radar.frame.index} />
       <RadarReadout
         controller={controller}
@@ -72,8 +80,10 @@ export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID
         bottomInset={bottomInset}
       />
 
+      <RadarProductNote controller={controller} frameIndex={radar.frame.index} product={radar.activeProduct} />
+
       {showLegend && (
-        <View style={styles.legend} pointerEvents="none">
+        <View style={[styles.legend, { top: legendTop }]} pointerEvents="none">
           <RadarLegend product={radar.activeProduct} testID="radar-legend" />
         </View>
       )}
@@ -90,6 +100,7 @@ export function RadarSurface({ radar, style, showLegend, bottomInset = 0, testID
         </View>
       )}
     </View>
+    </RadarReadoutProvider>
   );
 }
 

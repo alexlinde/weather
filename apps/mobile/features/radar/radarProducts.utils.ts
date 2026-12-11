@@ -138,3 +138,16 @@ export const REFLECTIVITY_FALLBACK: RadarProduct = {
   legend: [],
   ramp_source: '',
 };
+
+/** Note shown when the selected product has nothing in view for the frame. */
+const EMPTY_TEXT: Record<ProductId, string> = {
+  mesh: 'No hail detected in view',
+  vil: 'No VIL in view',
+  echotop18: 'No echo tops in view',
+  rotation60: 'No rotation tracks in view',
+  qpe1h: 'No rain accumulation in view',
+};
+
+export function productEmptyText(product: Pick<RadarProduct, 'id' | 'label'>): string {
+  return EMPTY_TEXT[product.id] ?? `No ${product.label.toLowerCase()} in view`;
+}
