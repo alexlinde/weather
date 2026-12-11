@@ -1,6 +1,7 @@
 import { View, Text } from 'react-native';
-import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line } from 'react-native-svg';
 import { degToCardinal, type Units, UNIT_LABELS } from '../weather.utils';
+import { useTheme } from '../../../shared/theme/theme';
 
 interface WindDialProps {
   speed: number | null;
@@ -10,70 +11,72 @@ interface WindDialProps {
   testID?: string;
 }
 
+/**
+ * Wind speed, gust and a compass needle. The needle is drawn only when the
+ * direction is known (no default "north"); nothing renders without speed or direction.
+ */
 export function WindDial({ speed, gust, dir, units, testID }: WindDialProps) {
-  const angle = dir ?? 0;
-  const rad = (angle * Math.PI) / 180;
-  const cx = 22;
-  const cy = 22;
-  const r = 20;
-  const arrowLen = 16;
-  const x2 = cx + arrowLen * Math.sin(rad);
-  const y2 = cy - arrowLen * Math.cos(rad);
+  const { colors } = useTheme();
+  if (speed === null && dir === null) return null;
+  const cx = 24;
+  const cy = 24;
+  const r = 22;
   const speedUnit = UNIT_LABELS[units].speed;
-  const cardinal = degToCardinal(dir);
-
-  const cardinalPoints = ['N', 'E', 'S', 'W'];
+  const needle =
+    dir !== null
+      ? {
+          x2: cx + 17 * Math.sin((dir * Math.PI) / 180),
+          y2: cy - 17 * Math.cos((dir * Math.PI) / 180),
+        }
+      : null;
+  const subParts: string[] = [];
+  if (dir !== null) subParts.push(`From ${degToCardinal(dir)} (${Math.round(dir)}°)`);
+  if (gust !== null) subParts.push(`gust ${gust} ${speedUnit}`);
 
   return (
-    <View
-      className="flex-col gap-0.5 p-3 bg-surface rounded-md border border-border"
-      testID={testID}
-    >
-      <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono">
-        Wind
-      </Text>
+    <View className="gap-1 rounded-lg bg-surface p-3" testID={testID}>
+      <Text className="text-label font-medium text-text-2">Wind</Text>
       <View className="flex-row items-center gap-3">
-        <Svg width={44} height={44}>
-          <Circle cx={cx} cy={cy} r={r} fill="none" stroke="#333" strokeWidth={1.5} />
-          {cardinalPoints.map((d, i) => {
-            const a = (i * 90 * Math.PI) / 180;
-            const tx = cx + 14 * Math.sin(a);
-            const ty = cy - 14 * Math.cos(a);
+        <Svg width={48} height={48}>
+          <Circle cx={cx} cy={cy} r={r} fill="none" stroke={colors.border} strokeWidth={1.5} />
+          {/* Cardinal ticks (N longer); the text gives the direction, no 8-pt letters. */}
+          {[0, 1, 2, 3].map((i) => {
+            const a = (i * Math.PI) / 2;
+            const inner = i === 0 ? r - 7 : r - 4;
             return (
-              <SvgText
-                key={d}
-                x={tx}
-                y={ty}
-                textAnchor="middle"
-                fontSize={7}
-                fill="#555"
-                fontFamily="monospace"
-              >
-                {d}
-              </SvgText>
+              <Line
+                key={i}
+                x1={cx + inner * Math.sin(a)}
+                y1={cy - inner * Math.cos(a)}
+                x2={cx + r * Math.sin(a)}
+                y2={cy - r * Math.cos(a)}
+                stroke={colors['text-3']}
+                strokeWidth={i === 0 ? 2 : 1.5}
+              />
             );
           })}
-          <Line
-            x1={cx}
-            y1={cy}
-            x2={x2}
-            y2={y2}
-            stroke="#f5c842"
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-          <Circle cx={cx} cy={cy} r={2.5} fill="#f5c842" />
+          {needle && (
+            <Line
+              x1={cx}
+              y1={cy}
+              x2={needle.x2}
+              y2={needle.y2}
+              stroke={colors['text-1']}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              testID="wind-needle"
+            />
+          )}
+          <Circle cx={cx} cy={cy} r={2.5} fill={colors['text-1']} />
         </Svg>
         <View className="flex-1">
-          <View className="flex-row items-baseline">
-            <Text className="text-2xl font-bold text-accent font-mono leading-none">
-              {speed !== null ? speed : '—'}
-            </Text>
-            <Text className="text-sm text-text-secondary font-mono ml-1">{speedUnit}</Text>
-          </View>
-          <Text className="text-xs text-text-muted font-mono">
-            {cardinal} · gust {gust !== null ? gust : '—'} {speedUnit}
-          </Text>
+          {speed !== null && (
+            <View className="flex-row items-baseline">
+              <Text className="font-mono text-title text-text-1">{speed}</Text>
+              <Text className="ml-1 text-label text-text-2">{speedUnit}</Text>
+            </View>
+          )}
+          {subParts.length > 0 && <Text className="text-caption text-text-3">{subParts.join(' · ')}</Text>}
         </View>
       </View>
     </View>

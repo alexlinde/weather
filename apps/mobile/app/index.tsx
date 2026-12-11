@@ -1,7 +1,6 @@
 import { useEffect, useCallback } from 'react';
 import { ScrollView, RefreshControl, View, Text, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
 import { useWeatherStore } from '../features/weather/weather.store';
 import { useLocationsStore } from '../features/locations/locations.store';
 import { useSelectedLocationWeather } from '../features/weather/useSelectedLocationWeather';
@@ -14,6 +13,7 @@ import { ForecastStrip } from '../features/weather/components/ForecastStrip';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
 import { AlertBanner } from '../features/alerts/components/AlertBanner';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
+import { useTheme } from '../shared/theme/theme';
 
 export default function WeatherScreen() {
   // Wait for both persisted stores: fetching before `units` hydrates would
@@ -25,6 +25,7 @@ export default function WeatherScreen() {
   const refreshSelected = useWeatherStore((s) => s.refreshSelected);
   const { location, weather, units } = useSelectedLocationWeather();
   const { current, forecast, history, loading, error } = weather;
+  const { colors } = useTheme();
 
   // Fetch the selected location once storage has hydrated, and whenever the
   // selection changes (fresh data within 5 min is reused by the store).
@@ -43,24 +44,23 @@ export default function WeatherScreen() {
 
   if (!hasData && (loading || !error)) {
     return (
-      <View className="flex-1 bg-bg items-center justify-center">
-        <StatusBar style="light" />
-        <ActivityIndicator size="large" color="#f5c842" testID="loading-indicator" />
-        <Text className="text-text-secondary mt-4 font-mono text-sm">Loading weather…</Text>
+      <View className="flex-1 items-center justify-center bg-bg">
+        <ActivityIndicator size="large" color={colors['text-2']} testID="loading-indicator" />
+        <Text className="mt-4 text-body text-text-2">Loading weather…</Text>
       </View>
     );
   }
 
   if (!hasData && error) {
     return (
-      <View className="flex-1 bg-bg items-center justify-center px-8">
-        <StatusBar style="light" />
-        <Text className="text-red-400 text-center text-base mb-4" testID="error-message">
+      <View className="flex-1 items-center justify-center bg-bg px-8">
+        <Text className="mb-4 text-center text-body text-danger" testID="error-message">
           {error}
         </Text>
         <Text
-          className="text-accent text-base"
+          className="px-4 py-3 text-body font-semibold text-accent"
           onPress={() => void refreshSelected()}
+          accessibilityRole="button"
           testID="retry-button"
         >
           Retry
@@ -71,7 +71,6 @@ export default function WeatherScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="weather-screen">
-      <StatusBar style="light" />
       <ScrollView
         className="flex-1"
         contentContainerClassName="pb-8"
@@ -79,8 +78,9 @@ export default function WeatherScreen() {
           <RefreshControl
             refreshing={loading}
             onRefresh={onRefresh}
-            tintColor="#f5c842"
-            colors={['#f5c842']}
+            tintColor={colors['text-2']}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.surface}
           />
         }
         testID="weather-scroll"
@@ -93,14 +93,20 @@ export default function WeatherScreen() {
         />
         {error && (
           <View
-            className="mx-4 mt-3 rounded border border-red-400 px-3 py-2"
+            className="mx-4 mt-3 rounded-lg border border-danger px-3 py-2"
             testID="location-error-banner"
           >
-            <Text className="text-red-400 font-mono text-xs">{error}</Text>
+            <Text className="text-label text-danger">{error}</Text>
           </View>
         )}
         {current && (
-          <HeroModule current={current} units={units} title={location.name} testID="hero-module" />
+          <HeroModule
+            current={current}
+            units={units}
+            today={forecast[0] ?? null}
+            title={location.name}
+            testID="hero-module"
+          />
         )}
         {current && (
           <LocationSourceLine location={location} current={current} testID="location-source-line" />

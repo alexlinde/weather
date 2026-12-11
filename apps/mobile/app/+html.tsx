@@ -1,4 +1,6 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
+import { palette } from '../shared/theme/tokens';
+import { APPEARANCE_STORAGE_KEY } from '../shared/theme/appearance.store';
 
 // This file is web-only and used to configure the root HTML for every
 // web page during static rendering.
@@ -21,7 +23,8 @@ export default function Root({ children }: { children: React.ReactNode }) {
         */}
         <ScrollViewStyleReset />
 
-        {/* Using raw CSS styles as an escape-hatch to ensure the background color never flickers in dark-mode. */}
+        {/* Apply the saved Appearance (or the OS scheme) before first paint: no flash of the wrong theme. */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <style dangerouslySetInnerHTML={{ __html: responsiveBackground }} />
         {/* Add any additional <head> elements that you want globally available on web... */}
         {headNodes}
@@ -34,10 +37,22 @@ export default function Root({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Mirrors shared/theme/appearance.ts `resolveScheme` (runs before the bundle loads).
+const themeScript = `(function(){try{
+var m='system';var raw=localStorage.getItem(${JSON.stringify(APPEARANCE_STORAGE_KEY)});
+if(raw){var p=JSON.parse(raw);if(p&&p.state&&p.state.mode)m=p.state.mode;}
+var dark=m==='dark'||(m!=='light'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+if(dark)document.documentElement.classList.add('dark');
+document.documentElement.style.colorScheme=dark?'dark':'light';
+}catch(e){}})();`;
+
 const responsiveBackground = `
 html, body, #root {
   height: 100%;
 }
 body {
-  background-color: #080808;
+  background-color: ${palette.light.bg};
+}
+html.dark body {
+  background-color: ${palette.dark.bg};
 }`;

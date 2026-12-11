@@ -1,6 +1,8 @@
 import { View, Text, FlatList } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 import { getWeatherIcon, UNIT_LABELS, type Units } from '../weather.utils';
+import { Icon } from '../../../shared/ui/Icon';
+import { SectionHeader } from '../../../shared/ui/SectionHeader';
 
 interface ForecastStripProps {
   forecast: ForecastDay[];
@@ -14,51 +16,55 @@ interface ForecastCardProps {
   isFirst: boolean;
 }
 
-function ForecastCard({ day, units, isFirst }: ForecastCardProps) {
-  const labels = UNIT_LABELS[units];
-  const dayName = isFirst
-    ? 'Today'
-    : day.dayOfWeek.slice(0, 3);
+function DayPart({
+  icon,
+  precip,
+  temp,
+  tempClass,
+  units,
+}: {
+  icon: number | null;
+  precip: number | null;
+  temp: number | null;
+  tempClass: string;
+  units: Units;
+}) {
+  const glyph = getWeatherIcon(icon);
+  return (
+    <View className="items-center gap-0.5">
+      <View className="h-7 justify-center">{glyph && <Icon name={glyph} size={26} role="text-1" />}</View>
+      <Text className={`font-mono text-headline ${tempClass}`}>
+        {temp !== null ? `${Math.round(temp)}${UNIT_LABELS[units].temp}` : '—'}
+      </Text>
+      {precip !== null && <Text className="font-mono text-caption text-precip">{Math.round(precip)}%</Text>}
+    </View>
+  );
+}
 
+function ForecastCard({ day, units, isFirst }: ForecastCardProps) {
+  const dayName = isFirst ? 'Today' : day.dayOfWeek.slice(0, 3);
+  // Today's day part is null after mid-afternoon (Weather Company behavior).
+  const hasDay = day.dayIcon !== null || day.dayPrecipChance !== null;
   return (
     <View
-      className="bg-surface rounded-md border border-border p-3 mr-2"
-      style={{ width: 80 }}
+      className="mr-2 items-center gap-2 rounded-lg bg-surface px-2 py-3"
+      style={{ width: 84 }}
       testID={`forecast-card-${day.validDate}`}
+      accessibilityLabel={[
+        dayName,
+        day.dayPhrase,
+        day.tempHigh !== null ? `high ${Math.round(day.tempHigh)}` : null,
+        day.nightPhrase ? `night ${day.nightPhrase}` : null,
+        day.tempLow !== null ? `low ${Math.round(day.tempLow)}` : null,
+      ]
+        .filter(Boolean)
+        .join(', ')}
     >
-      {/* Day name */}
-      <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono text-center mb-1">
-        {dayName}
-      </Text>
-
-      {/* Daytime */}
-      <View className="items-center mb-1">
-        <Text style={{ fontSize: 22 }}>
-          {getWeatherIcon(day.dayIcon)}
-        </Text>
-        {day.dayPrecipChance !== null && (
-          <Text className="text-xs text-blue-400 font-mono">{day.dayPrecipChance}%</Text>
-        )}
-        <Text className="text-sm font-bold text-accent font-mono">
-          {day.tempHigh !== null ? Math.round(day.tempHigh) : '—'}{labels.temp}
-        </Text>
-      </View>
-
-      {/* Divider */}
-      <View className="border-t border-border my-1" />
-
-      {/* Nighttime */}
-      <View className="items-center">
-        <Text style={{ fontSize: 22 }}>
-          {getWeatherIcon(day.nightIcon)}
-        </Text>
-        {day.nightPrecipChance !== null && (
-          <Text className="text-xs text-blue-400 font-mono">{day.nightPrecipChance}%</Text>
-        )}
-        <Text className="text-sm font-bold text-text-secondary font-mono">
-          {day.tempLow !== null ? Math.round(day.tempLow) : '—'}{labels.temp}
-        </Text>
-      </View>
+      <Text className="text-label font-medium text-text-2">{dayName}</Text>
+      {hasDay && (
+        <DayPart icon={day.dayIcon} precip={day.dayPrecipChance} temp={day.tempHigh} tempClass="text-text-1" units={units} />
+      )}
+      <DayPart icon={day.nightIcon} precip={day.nightPrecipChance} temp={day.tempLow} tempClass="text-text-2" units={units} />
     </View>
   );
 }
@@ -66,18 +72,11 @@ function ForecastCard({ day, units, isFirst }: ForecastCardProps) {
 export function ForecastStrip({ forecast, units, testID }: ForecastStripProps) {
   return (
     <View className="mb-4" testID={testID}>
-      {/* Section header */}
-      <View className="px-4 mb-2">
-        <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono">
-          5-Day Forecast
-        </Text>
-      </View>
+      <SectionHeader title="5-day forecast" />
       <FlatList
         data={forecast}
         keyExtractor={(item) => item.validDate}
-        renderItem={({ item, index }) => (
-          <ForecastCard day={item} units={units} isFirst={index === 0} />
-        )}
+        renderItem={({ item, index }) => <ForecastCard day={item} units={units} isFirst={index === 0} />}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerClassName="px-4"

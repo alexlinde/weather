@@ -4,10 +4,14 @@ import type { LocationResult } from '@weather-cloud/shared';
 import { LocationsScreen } from './LocationsScreen';
 import { useLocationsStore, makeHomeLocation } from '../locations.store';
 import { searchLocations } from '../locations.api';
+import { useAppearanceStore } from '../../../shared/theme/appearance.store';
+import { useWeatherStore } from '../../weather/weather.store';
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -138,9 +142,36 @@ describe('LocationsScreen', () => {
     expect(useLocationsStore.getState().locations[1].name).toBe('Brooklyn');
   });
 
+  it('done goes to the dashboard when opened by deep link', async () => {
+    mockCanGoBack = false;
+    mockReplace.mockClear();
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('locations-done'));
+    expect(mockReplace).toHaveBeenCalledWith('/');
+    mockCanGoBack = true;
+  });
+
   it('done goes back', async () => {
     await render(<LocationsScreen />);
     await fireEvent.press(screen.getByTestId('locations-done'));
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('sets the appearance mode', async () => {
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('appearance-dark'));
+    expect(useAppearanceStore.getState().mode).toBe('dark');
+    await fireEvent.press(screen.getByTestId('appearance-system'));
+    expect(useAppearanceStore.getState().mode).toBe('system');
+  });
+
+  it('switches units only when a different unit is picked', async () => {
+    const toggleUnits = jest.fn();
+    useWeatherStore.setState({ units: 'e', toggleUnits });
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('units-e'));
+    expect(toggleUnits).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('units-m'));
+    expect(toggleUnits).toHaveBeenCalledTimes(1);
   });
 });

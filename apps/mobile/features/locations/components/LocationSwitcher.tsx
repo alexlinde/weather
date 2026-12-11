@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { ScrollView, Text, TouchableOpacity } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Icon } from '../../../shared/ui/Icon';
 import { useRouter } from 'expo-router';
 import { useLocationsStore } from '../locations.store';
 import { useWeatherStore, EMPTY_LOCATION_WEATHER } from '../../weather/weather.store';
@@ -21,19 +22,20 @@ function LocationChip({ location, selected, onSelect }: ChipProps) {
   return (
     <TouchableOpacity
       onPress={() => onSelect(location.id)}
-      className={`flex-row items-center gap-2 rounded-full border px-3 py-2 mr-2 ${
+      className={`mr-2 min-h-[36px] flex-row items-center gap-2 rounded-full border px-3 ${
         selected ? 'border-accent bg-accent' : 'border-border bg-surface'
       }`}
+      hitSlop={{ top: 4, bottom: 4 }}
+      accessibilityRole="button"
       accessibilityState={{ selected }}
+      accessibilityLabel={`${location.name}${typeof temp === 'number' ? `, ${label}` : ''}`}
       testID={`location-chip-${location.id}`}
     >
-      <Text
-        className={`font-mono text-xs ${selected ? 'text-bg font-bold' : 'text-text-secondary'}`}
-      >
+      <Text className={`text-label font-medium ${selected ? 'text-on-accent' : 'text-text-1'}`}>
         {location.name}
       </Text>
       <Text
-        className={`font-mono text-xs ${selected ? 'text-bg font-bold' : 'text-text-primary'}`}
+        className={`font-mono text-label ${selected ? 'text-on-accent' : 'text-text-2'}`}
         testID={`location-chip-temp-${location.id}`}
       >
         {label}
@@ -62,28 +64,43 @@ export function LocationSwitcher({ testID }: { testID?: string }) {
   }, [hasHydrated, weatherHydrated, locations, selectedId, units, fetchLocation]);
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      className="flex-grow-0"
-      contentContainerClassName="px-4 pt-3 items-center"
-      testID={testID}
-    >
-      {locations.map((loc) => (
-        <LocationChip
-          key={loc.id}
-          location={loc}
-          selected={loc.id === selectedId}
-          onSelect={selectLocation}
-        />
-      ))}
+    <View className="flex-row items-center pr-2 pt-2">
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="flex-1 flex-grow"
+        contentContainerClassName="px-4 items-center"
+        testID={testID}
+      >
+        {locations.map((loc) => (
+          <LocationChip
+            key={loc.id}
+            location={loc}
+            selected={loc.id === selectedId}
+            onSelect={selectLocation}
+          />
+        ))}
+        <TouchableOpacity
+          onPress={() => router.push('/locations')}
+          className="min-h-[36px] flex-row items-center gap-1 rounded-full border border-border px-3"
+          hitSlop={{ top: 4, bottom: 4 }}
+          accessibilityRole="button"
+          accessibilityLabel="Edit locations"
+          testID="location-chip-edit"
+        >
+          <Icon name="pencil" size={14} role="accent" />
+          <Text className="text-label font-medium text-accent">Edit</Text>
+        </TouchableOpacity>
+      </ScrollView>
       <TouchableOpacity
         onPress={() => router.push('/locations')}
-        className="rounded-full border border-border px-3 py-2"
-        testID="location-chip-edit"
+        className="h-11 w-11 items-center justify-center"
+        accessibilityRole="button"
+        accessibilityLabel="Settings"
+        testID="settings-button"
       >
-        <Text className="text-accent font-mono text-xs">+ Edit</Text>
+        <Icon name="cog-outline" size={22} role="text-2" />
       </TouchableOpacity>
-    </ScrollView>
+    </View>
   );
 }

@@ -1,9 +1,14 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { usePushNotifications } from '../features/push/usePushNotifications';
+import { useApplyAppearance } from '../shared/theme/appearance';
+import { useAppearanceStore } from '../shared/theme/appearance.store';
+import { useTheme } from '../shared/theme/theme';
 import '../global.css';
 
 SplashScreen.preventAutoHideAsync();
@@ -11,26 +16,37 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const [loaded, error] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
+    // Preload the icon font so glyphs don't pop in after first paint.
+    ...MaterialCommunityIcons.font,
   });
+  // Keep the splash up until the saved Appearance is applied (no flash of the
+  // OS scheme when the user picked an override).
+  const appearanceHydrated = useAppearanceStore((s) => s.hasHydrated);
+  useApplyAppearance();
+  const { scheme, colors } = useTheme();
 
   useEffect(() => {
     if (error) throw error;
   }, [error]);
 
+  const ready = loaded && appearanceHydrated;
   useEffect(() => {
-    if (loaded) {
+    if (ready) {
       SplashScreen.hideAsync();
     }
-  }, [loaded]);
+  }, [ready]);
 
   if (!loaded) {
     return null;
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <PushNotifications />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
+      >
         <Stack.Screen name="index" />
         <Stack.Screen
           name="locations"

@@ -65,7 +65,7 @@ describe('AlertBanner', () => {
     expect(screen.queryByTestId('alert-banner')).toBeNull();
   });
 
-  it('shows each alert colored by event, most severe first, with headline and expiry', async () => {
+  it('shows each alert with its event color, most severe first, with headline and expiry', async () => {
     respond([
       alert('wsw', 'Winter Storm Warning', { severity: 'Moderate' }),
       alert('tor', 'Tornado Warning', { severity: 'Extreme' }),
@@ -80,8 +80,9 @@ describe('AlertBanner', () => {
     );
     expect(screen.getByTestId('alert-banner-item-0-until').props.children).toMatch(/^until /);
     const flat = (style: unknown) => Object.assign({}, ...[style].flat(3).filter(Boolean));
-    expect(flat(screen.getByTestId('alert-banner-item-0-event').props.style).color).toBe('#FF0000');
-    expect(flat(screen.getByTestId('alert-banner-item-1').props.style).borderColor).toBe('#FF69B4');
+    // The event color marks the hazard swatch; the text stays in theme roles.
+    expect(flat(screen.getByTestId('alert-banner-item-0-swatch').props.style).backgroundColor).toBe('#FF0000');
+    expect(flat(screen.getByTestId('alert-banner-item-1-swatch').props.style).backgroundColor).toBe('#FF69B4');
   });
 
   it('expands to show the description and instruction', async () => {
