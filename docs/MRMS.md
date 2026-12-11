@@ -331,9 +331,12 @@ Between consecutive 2-minute radar frames, a simple crossfade causes storms to g
 1. Take the frame's stored 33-level composite
 2. Downsample 8x → ~438×875 for efficiency
 3. For each 32×32 block (stride 16), find best match in next frame via `scipy.signal.fftconvolve` within a ±12 pixel search window
-4. Record displacement (U east-west, V north-south) in degrees and NCC confidence
-5. Median-filter 3×3 to remove outlier vectors
-6. Output: ~26×53 motion field arrays
+4. **Sub-pixel refinement.** The integer correlation peak is refined with a 3-point parabolic fit along each axis, clamped to ±0.5 px and skipped on a flat or non-maximal peak or at the edge of the search window/grid. The fit is done twice — the frame-A block matched in B around the peak, and the B block at the peak matched back in A — and the two offsets are averaged: a fixed block window biases a one-sided 3-point fit by up to ~0.15 px, and the symmetric average cancels it, so zero motion and whole-pixel shifts stay exact. Without this every vector was a whole multiple of 0.08° (~8 km) per 2-min pair, so most storms read 0 or jumped 8 km. The extra cost is a dozen 32×32 dot products per block.
+5. Record displacement (U east-west, V north-south) in degrees and NCC confidence (of the integer peak, as before)
+6. Median-filter 3×3 to remove outlier vectors
+7. Output: ~26×53 motion field arrays
+
+**Recompute on algorithm change.** `motion.MOTION_ALGO_VERSION` (2 = sub-pixel) is stored as `motion_algo` in each frame's `meta.json` by `disk_cache.put_motion`. `pipeline.compute_all_motion()` treats a field whose `motion_algo` differs (or is absent, i.e. written before versioning) as missing and recomputes it once; that bumps the frame's `motion_rev`, so clients refetch the immutable-cached `?v=` motion URL. The old field keeps being served until then. Bump the constant whenever `compute_motion_field` output changes for the same input.
 
 ### Motion PNG encoding
 
@@ -427,12 +430,12 @@ The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 
 
 `GET /api/radar/nowcast?lat=&lon=[&tz=]` forecasts reflectivity at a point for the next 60 minutes (5-min steps) by semi-Lagrangian extrapolation of the newest frame's 33-level composite.
 
-1. **Motion.** `motion.compute_motion_field` (unchanged) is rerun from frames ~10, 20 and 30 min before the newest frame (older frame accepted within +/-3 min) to the newest one. Each field is converted to px/min using its own interval, then combined with confidence-weighted Gaussian smoothing (sigma 1 block); blocks with no echo are filled from neighbours (sigma 4), then a wide-area mean. Built once per frame, under a pipeline decode slot (four dense CONUS composites, ~400 MB transient).
+1. **Motion.** `motion.compute_motion_field` (the same function as the animation fields) is rerun from frames ~10, 20 and 30 min before the newest frame (older frame accepted within +/-3 min) to the newest one. Each field is converted to px/min using its own interval, then combined with confidence-weighted Gaussian smoothing (sigma 1 block); blocks with no echo are filled from neighbours (sigma 4), then a wide-area mean. Built once per frame, under a pipeline decode slot (four dense CONUS composites, ~400 MB transient).
 2. **Trajectory.** From the point, trace upstream through the motion field in 1-minute midpoint steps, resampling the field each step so curved flow bends the path.
 3. **Neighbourhood.** Sample a disc around the upstream point of radius 2 + 0.3 * t km (max 20 km); representative dBZ = 75th percentile of the disc (no echo counts as dry); probability = fraction of the disc at or above 20 dBZ (15 dBZ for snow).
 4. **Precip type.** `PrecipFlag_00.00` is fetched in `nowcast.py` (own one-entry cache, not in the product registry) and sampled along the trajectory (5 km radius, near-term leads only).
 
-**Why motion is recomputed.** The stored per-frame motion fields (2-min pairs, used for animation) come from block matching on 8x-subsampled data, so they move in whole 0.08 deg steps per frame, about 4 km/min: only 0 or ~4 km/min is resolvable. In the hindcast they scored no better than no motion at all. Matching over 10-30 min baselines resolves speeds finely.
+**Why motion is recomputed.** The stored per-frame motion fields (2-min pairs, used for animation) come from block matching on 8x-subsampled data. Before sub-pixel refinement (motion algorithm v2) they moved in whole 0.08 deg steps per frame, about 4 km/min: only 0 or ~4 km/min was resolvable, and in the hindcast they scored no better than no motion at all. Matching over 10-30 min baselines resolves speeds finely and averages out frame-to-frame noise, so the nowcast still uses its own longer baselines (now also sub-pixel refined); the 2-min fields have not been re-tested as a nowcast input.
 
 **Hindcast** (test set 2026-12-06, 33,000 points per lead, base rate 19.6%; parameters tuned on 2026-12-09). CSI at the 20 dBZ threshold:
 
