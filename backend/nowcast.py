@@ -544,14 +544,21 @@ def _latest_inputs() -> FrameInputs:
     with _model_lock:  # one computation per frame; concurrent requests wait for it
         model = _model_cache.get(key)
         if model is None:
-            older = []
-            for p, age in pairs:
-                e = tilt_cache.get(p)
-                if e is not None and e.get("composite") is not None:
-                    older.append((e["composite"].toarray(), age))
-            if not older:
-                raise NowcastUnavailable("No motion field yet")
-            model = MotionModel.from_fields(baseline_fields(composite.toarray(), older))
+            from .pipeline import _decode_sem
+
+            # Four dense CONUS composites (~100 MB each) are alive here: take a
+            # decode slot so this shares the pipeline's memory budget instead of
+            # stacking on top of a 0.005° product decode.
+            with _decode_sem:
+                older = []
+                for p, age in pairs:
+                    e = tilt_cache.get(p)
+                    if e is not None and e.get("composite") is not None:
+                        older.append((e["composite"].toarray(), age))
+                if not older:
+                    raise NowcastUnavailable("No motion field yet")
+                model = MotionModel.from_fields(baseline_fields(composite.toarray(), older))
+                del older
             _model_cache.clear()
             _model_cache[key] = model
 
