@@ -2,7 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   barHeightFraction,
   barOpacity,
-  frameAgeLabel,
+  precipTypeSuffix,
   hasPrecip,
   intensityColor,
   precipTypeLabel,
@@ -58,11 +58,12 @@ describe('nowcast utils', () => {
     expect(hasPrecip(dry)).toBe(false);
   });
 
-  it('formats the radar frame age', () => {
-    const t = Date.parse('2026-12-09T20:14:36Z');
-    expect(frameAgeLabel('2026-12-09T20:14:36Z', t + 10_000)).toBe('Radar just now');
-    expect(frameAgeLabel('2026-12-09T20:14:36Z', t + 3 * 60_000)).toBe('Radar 3 min ago');
-    expect(frameAgeLabel('2026-12-09T20:14:36Z', t + 5 * 3600_000)).toBe('Radar 5 h ago');
-    expect(frameAgeLabel('garbage', t)).toBe('');
+  it('appends the precip type only when the summary does not name it', () => {
+    expect(precipTypeSuffix('Rain starting in ~15 min', 'rain')).toBeNull();
+    expect(precipTypeSuffix('Heavy snow continuing for the next hour', 'snow')).toBeNull();
+    expect(precipTypeSuffix('Rain and snow ending in ~20 min', 'mix')).toBeNull();
+    expect(precipTypeSuffix('Precipitation starting in ~10 min', 'snow')).toBe('Snow');
+    expect(precipTypeSuffix('Rain likely in ~30 min', 'mix')).toBe('Rain/snow');
+    expect(precipTypeSuffix('Rain starting in ~15 min', null)).toBeNull();
   });
 });

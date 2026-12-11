@@ -24,13 +24,26 @@ describe('LocationHeader', () => {
     expect(mockPush).toHaveBeenCalledWith('/locations');
   });
 
-  it('shows the alert pill only with alerts', async () => {
-    const onPress = jest.fn();
+  it('shows the alert pill only with alerts; with ≤ 2 it is a badge', async () => {
+    const onToggle = jest.fn();
     const { rerender } = await render(<LocationHeader name="Home" alertCount={0} />);
     expect(screen.queryByTestId('location-header-alerts')).toBeNull();
-    await rerender(<LocationHeader name="Home" alertCount={3} onAlertsPress={onPress} />);
-    expect(screen.getByTestId('location-header-alerts')).toHaveTextContent(/3$/);
-    await fireEvent.press(screen.getByTestId('location-header-alerts'));
-    expect(onPress).toHaveBeenCalled();
+    await rerender(<LocationHeader name="Home" alertCount={2} onToggleAlerts={onToggle} />);
+    const pill = screen.getByTestId('location-header-alerts');
+    expect(pill).toHaveTextContent(/2$/);
+    expect(pill.props.accessibilityRole).toBeUndefined();
+    expect(pill.props.accessibilityLabel).toBe('2 active alerts');
+  });
+
+  it('with more than 2 alerts the pill toggles the expanded list', async () => {
+    const onToggle = jest.fn();
+    const { rerender } = await render(<LocationHeader name="Home" alertCount={3} onToggleAlerts={onToggle} />);
+    const pill = screen.getByTestId('location-header-alerts');
+    expect(pill.props.accessibilityLabel).toBe('3 active alerts, show all');
+    await fireEvent.press(pill);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    await rerender(<LocationHeader name="Home" alertCount={3} alertsExpanded onToggleAlerts={onToggle} />);
+    expect(screen.getByTestId('location-header-alerts').props.accessibilityLabel).toBe('3 active alerts, show fewer');
   });
 });

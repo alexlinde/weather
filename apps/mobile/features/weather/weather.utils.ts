@@ -193,60 +193,118 @@ export const UNIT_LABELS = {
 
 export type Units = 'e' | 'm';
 
-// ── Dense data line ─────────────────────────────────────────────────────────
+// ── Formatting ──────────────────────────────────────────────────────────────
 
-export interface DataItem {
-  key: string;
-  /** Short sans label ("Dew", "RH"); null for self-explanatory values. */
-  label: string | null;
-  /** Mono value text including its unit. */
-  value: string;
+/** U+2212 MINUS SIGN: typographic minus for negative values. */
+export const MINUS = '\u2212';
+
+/** Rounded integer with a typographic minus ("−6"); "—" for null. */
+export function formatSigned(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—';
+  const r = Math.round(n);
+  return r < 0 ? `${MINUS}${-r}` : String(r === 0 ? 0 : r);
 }
 
-/** "now", "4m", "2h" since an observation epoch (s); null when unknown. */
-export function compactAge(epochS: number | null | undefined, nowMs: number): string | null {
+/** Rounded temperature with a degree sign and typographic minus ("−6°"); "—" for null. */
+export function formatTemp(n: number | null | undefined): string {
+  const s = formatSigned(n);
+  return s === '—' ? s : `${s}°`;
+}
+
+/** "7:10" / "AM" parts of a local time (no Date parsing: the offset is kept as sent); null when invalid. */
+export function formatTimeParts(isoString: string | null | undefined): { time: string; period: 'AM' | 'PM' } | null {
+  const t = formatTime(isoString ?? null);
+  if (t === '—') return null;
+  const [time, period] = t.split(' ');
+  return { time, period: period as 'AM' | 'PM' };
+}
+
+/** "just now", "7 min ago", "2 h ago" since an observation epoch (s); null when unknown. */
+export function observationAge(epochS: number | null | undefined, nowMs: number): string | null {
   if (epochS === null || epochS === undefined || !Number.isFinite(epochS)) return null;
   const min = Math.floor((nowMs - epochS * 1000) / 60000);
-  if (min < 1) return 'now';
-  if (min < 60) return `${min}m`;
-  return `${Math.floor(min / 60)}h`;
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  return `${Math.floor(min / 60)} h ago`;
 }
 
-const TREND_ARROW = { rising: '↗', falling: '↘', steady: '→' } as const;
+// ── Hero: observation column and data strip ─────────────────────────────────
 
-/**
- * The dense conditions line: dew point, RH, pressure (+ tendency arrow), rain
- * rate, UV, then the station id (with distance for a nearest-station location)
- * and observation age. Null sensors are left out.
- */
-export function denseDataItems(
+export interface ObsLines {
+  /** Wind value ("SW 8 G 15", "Calm") and its unit ("km/h", null for calm); null without a sensor. */
+  wind: { value: string; unit: string | null } | null;
+  /** Feels-like ("2°"), only when ≥ 1° off the temperature. */
+  feels: string | null;
+  station: { id: string; distance: string | null; age: string | null };
+}
+
+/** The hero's observation column: wind (value/unit split), feels-like, station line. */
+export function obsLines(
   current: Pick<
     CurrentObservation,
-    'dewPoint' | 'humidity' | 'pressure' | 'precipRate' | 'uv' | 'stationId' | 'observationEpoch' | 'distanceMi'
+    'windSpeed' | 'windGust' | 'windDir' | 'temp' | 'feelsLike' | 'stationId' | 'observationEpoch' | 'distanceMi'
   >,
   units: Units,
-  opts: { trend?: 'rising' | 'falling' | 'steady' | null; nowMs: number },
-): DataItem[] {
+  nowMs: number,
+): ObsLines {
+  const summary = formatWindSummary(current, units);
+  const unit = UNIT_LABELS[units].speed;
+  let wind: ObsLines['wind'] = null;
+  if (summary === 'Calm') wind = { value: 'Calm', unit: null };
+  else if (summary) wind = { value: summary.slice(0, -(unit.length + 1)), unit };
+  return {
+    wind,
+    feels:
+      shouldShowFeelsLike(current.temp, current.feelsLike) && current.feelsLike !== null
+        ? formatTemp(current.feelsLike)
+        : null,
+    station: {
+      id: current.stationId,
+      distance: typeof current.distanceMi === 'number' ? `${current.distanceMi.toFixed(1)} mi` : null,
+      age: observationAge(current.observationEpoch, nowMs),
+    },
+  };
+}
+
+export type PressureTrend = 'rising' | 'falling' | 'steady';
+
+export interface StripCell {
+  key: 'dew' | 'rh' | 'pressure' | 'rain' | 'uv';
+  /** Caption label, with the unit where there is one ("Baro hPa", "Rain mm/hr"). */
+  label: string;
+  /** Mono value; null renders "—" (keeps the column). */
+  value: string | null;
+  trend?: PressureTrend | null;
+}
+
+/**
+ * The hero's data strip, fixed columns: dew, RH, pressure (+ tendency), rain
+ * rate, UV. Null sensors keep their cell (shown as "—") so the columns never
+ * shift; UV is the last column and is dropped when null.
+ */
+export function stripCells(
+  current: Pick<CurrentObservation, 'dewPoint' | 'humidity' | 'pressure' | 'precipRate' | 'uv'>,
+  units: Units,
+  opts: { trend?: PressureTrend | null } = {},
+): StripCell[] {
   const l = UNIT_LABELS[units];
-  const out: DataItem[] = [];
-  if (current.dewPoint !== null) out.push({ key: 'dew', label: 'Dew', value: `${Math.round(current.dewPoint)}°` });
-  if (current.humidity !== null) out.push({ key: 'rh', label: 'RH', value: `${Math.round(current.humidity)}%` });
-  if (current.pressure !== null) {
-    const p = current.pressure.toFixed(units === 'e' ? 2 : 1);
-    const arrow = opts.trend ? ` ${TREND_ARROW[opts.trend]}` : '';
-    out.push({ key: 'pressure', label: null, value: `${p} ${l.pressure}${arrow}` });
-  }
-  if (current.precipRate !== null) {
-    const r = roundTo(current.precipRate, units === 'e' ? 2 : 1);
-    out.push({ key: 'rain', label: 'Rain', value: `${r} ${l.precipRate}` });
-  }
-  if (current.uv !== null) out.push({ key: 'uv', label: 'UV', value: `${Math.round(current.uv)}` });
-  const station = [current.stationId];
-  if (typeof current.distanceMi === 'number') station.push(`${current.distanceMi.toFixed(1)} mi`);
-  const age = compactAge(current.observationEpoch, opts.nowMs);
-  if (age) station.push(age);
-  out.push({ key: 'station', label: null, value: station.join(' · ') });
-  return out;
+  const cells: StripCell[] = [
+    { key: 'dew', label: 'Dew', value: current.dewPoint !== null ? formatTemp(current.dewPoint) : null },
+    { key: 'rh', label: 'RH', value: current.humidity !== null ? `${Math.round(current.humidity)}%` : null },
+    {
+      key: 'pressure',
+      label: `Baro ${l.pressure}`,
+      value: current.pressure !== null ? current.pressure.toFixed(units === 'e' ? 2 : 1) : null,
+      trend: current.pressure !== null ? (opts.trend ?? null) : null,
+    },
+    {
+      key: 'rain',
+      label: `Rain ${l.precipRate}`,
+      value: current.precipRate !== null ? Math.max(0, current.precipRate).toFixed(units === 'e' ? 2 : 1) : null,
+    },
+  ];
+  if (current.uv !== null) cells.push({ key: 'uv', label: 'UV', value: String(Math.round(current.uv)) });
+  return cells;
 }
 
 // ── 5-day range bars ────────────────────────────────────────────────────────
@@ -299,27 +357,97 @@ export function significantPrecip(
 
 // ── Today block ─────────────────────────────────────────────────────────────
 
-export interface TodayPhrase {
-  label: string;
-  phrase: string;
+export interface ForecastRow {
+  label: 'Today' | 'Tonight' | 'Tomorrow';
+  icon: ConditionIconName | null;
+  phrase: string | null;
+  /** Precip chance (%), null when 0 or unknown (the cell stays, blank). */
   precip: number | null;
+  temp: { kind: 'H' | 'L'; value: string } | null;
 }
 
-/** Today's day part (if still present) and tonight, with precip chance. */
-export function todayPhrases(today: ForecastDay | null | undefined): TodayPhrase[] {
+const pct = (p: number | null | undefined) => (p !== null && p !== undefined && p > 0 ? Math.round(p) : null);
+
+/**
+ * The two forecast rows under the hairline: Today (day part, high) + Tonight
+ * (night part, low) until sunset; after sunset (or once the day part has been
+ * dropped) Tonight + Tomorrow (`forecast[1]` day part, its high).
+ */
+export function forecastRows(forecast: readonly ForecastDay[], nowMs: number): ForecastRow[] {
+  const today = forecast[0];
   if (!today) return [];
-  const out: TodayPhrase[] = [];
-  const pct = (p: number | null) => (p !== null && p > 0 ? Math.round(p) : null);
-  if (today.dayPhrase) out.push({ label: 'Today', phrase: today.dayPhrase, precip: pct(today.dayPrecipChance) });
-  if (today.nightPhrase) out.push({ label: 'Tonight', phrase: today.nightPhrase, precip: pct(today.nightPrecipChance) });
-  return out;
+  const sunsetMs = parseIsoMs(today.sunset);
+  const afterSunset = Number.isFinite(sunsetMs) && nowMs >= sunsetMs;
+  const hasDay = today.dayIcon !== null || today.dayPhrase !== null;
+  const tonight: ForecastRow = {
+    label: 'Tonight',
+    icon: getWeatherIcon(today.nightIcon),
+    phrase: today.nightPhrase,
+    precip: pct(today.nightPrecipChance),
+    temp: today.tempLow !== null ? { kind: 'L', value: formatTemp(today.tempLow) } : null,
+  };
+  const hasNight = tonight.icon !== null || tonight.phrase !== null;
+  if (!afterSunset && hasDay) {
+    const day: ForecastRow = {
+      label: 'Today',
+      icon: getWeatherIcon(today.dayIcon),
+      phrase: today.dayPhrase,
+      precip: pct(today.dayPrecipChance),
+      temp: today.tempHigh !== null ? { kind: 'H', value: formatTemp(today.tempHigh) } : null,
+    };
+    return hasNight ? [day, tonight] : [day];
+  }
+  const rows: ForecastRow[] = hasNight ? [tonight] : [];
+  const next = forecast[1];
+  if (next && (next.dayIcon !== null || next.dayPhrase !== null)) {
+    rows.push({
+      label: 'Tomorrow',
+      icon: getWeatherIcon(next.dayIcon),
+      phrase: next.dayPhrase,
+      precip: pct(next.dayPrecipChance),
+      temp: next.tempHigh !== null ? { kind: 'H', value: formatTemp(next.tempHigh) } : null,
+    });
+  }
+  return rows;
+}
+
+export type MoonIconName =
+  | 'moon-new'
+  | 'moon-waxing-crescent'
+  | 'moon-first-quarter'
+  | 'moon-waxing-gibbous'
+  | 'moon-full'
+  | 'moon-waning-gibbous'
+  | 'moon-last-quarter'
+  | 'moon-waning-crescent';
+
+/** Moon glyph for a Weather Company phase name ("Waxing Crescent", "Full Moon", …); new moon when unknown. */
+export function moonIcon(phase: string | null | undefined): MoonIconName {
+  const p = (phase ?? '').toLowerCase();
+  if (p.includes('full')) return 'moon-full';
+  if (p.includes('first')) return 'moon-first-quarter';
+  if (p.includes('last') || p.includes('third')) return 'moon-last-quarter';
+  const waxing = p.includes('waxing');
+  const waning = p.includes('waning');
+  if (p.includes('crescent')) return waning ? 'moon-waning-crescent' : 'moon-waxing-crescent';
+  if (p.includes('gibbous')) return waning ? 'moon-waning-gibbous' : 'moon-waxing-gibbous';
+  if (waxing) return 'moon-waxing-crescent';
+  if (waning) return 'moon-waning-crescent';
+  return 'moon-new';
+}
+
+/** "Waxing Crescent" -> "Waxing crescent" (UI sentence case). */
+export function sentenceCase(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 }
 
 export interface MoonTimes {
-  /** Formatted local time, or null when the moon does not rise that day. */
-  rise: string | null;
-  set: string | null;
+  /** Local time parts, or null when the moon does not rise that day. */
+  rise: { time: string; period: 'AM' | 'PM' } | null;
+  set: { time: string; period: 'AM' | 'PM' } | null;
+  /** Phase in sentence case. */
   phase: string | null;
+  icon: MoonIconName;
 }
 
 /**
@@ -330,9 +458,10 @@ export function moonTimes(
   day: Pick<ForecastDay, 'moonrise' | 'moonset' | 'moonPhase'> | null | undefined,
 ): MoonTimes | null {
   if (!day || (day.moonrise === undefined && day.moonset === undefined)) return null;
-  const fmt = (iso: string | null | undefined) => {
-    const t = formatTime(iso ?? null);
-    return t === '—' ? null : t;
+  return {
+    rise: formatTimeParts(day.moonrise),
+    set: formatTimeParts(day.moonset),
+    phase: day.moonPhase ? sentenceCase(day.moonPhase) : null,
+    icon: moonIcon(day.moonPhase),
   };
-  return { rise: fmt(day.moonrise), set: fmt(day.moonset), phase: day.moonPhase ?? null };
 }

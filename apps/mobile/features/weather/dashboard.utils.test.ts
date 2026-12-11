@@ -1,13 +1,18 @@
 import { describe, it, expect } from '@jest/globals';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import {
-  compactAge,
-  denseDataItems,
+  forecastRows,
+  formatSigned,
+  formatTemp,
+  formatTimeParts,
+  moonIcon,
   moonTimes,
+  obsLines,
+  observationAge,
   rangeBar,
   rangeScale,
   significantPrecip,
-  todayPhrases,
+  stripCells,
 } from './weather.utils';
 
 const current: CurrentObservation = {
@@ -33,42 +38,69 @@ const current: CurrentObservation = {
 };
 const NOW = 1_000_000 * 1000 + 4 * 60_000;
 
-describe('denseDataItems', () => {
-  it('lists dew, RH, pressure with trend, rain, UV, station and age', () => {
-    const items = denseDataItems(current, 'e', { trend: 'falling', nowMs: NOW });
-    expect(items.map((i) => i.key)).toEqual(['dew', 'rh', 'pressure', 'rain', 'uv', 'station']);
-    expect(items.map((i) => `${i.label ?? ''}${i.label ? ' ' : ''}${i.value}`)).toEqual([
-      'Dew 25°',
-      'RH 56%',
-      '30.07 inHg ↘',
-      'Rain 0 in/hr',
-      'UV 1',
-      'KCATRUCK306 · 4m',
-    ]);
+describe('formatting', () => {
+  it('uses U+2212 for negatives, never a hyphen', () => {
+    expect(formatSigned(-6.4)).toBe('−6');
+    expect(formatTemp(-4)).toBe('−4°');
+    expect(formatTemp(-0.4)).toBe('0°');
+    expect(formatTemp(12.6)).toBe('13°');
+    expect(formatTemp(null)).toBe('—');
+    expect(formatTemp(-12)).not.toContain('-');
   });
 
-  it('hides null sensors and the arrow without a trend', () => {
-    const items = denseDataItems(
-      { ...current, dewPoint: null, uv: null, precipRate: null },
-      'm',
-      { trend: null, nowMs: NOW },
-    );
-    expect(items.map((i) => i.key)).toEqual(['rh', 'pressure', 'station']);
-    expect(items[1].value).toBe('30.1 hPa');
+  it('splits a time into mono digits and the AM/PM period', () => {
+    expect(formatTimeParts('2026-12-11T07:10:50-0800')).toEqual({ time: '7:10', period: 'AM' });
+    expect(formatTimeParts('2026-12-11T16:37:30-0800')).toEqual({ time: '4:37', period: 'PM' });
+    expect(formatTimeParts(null)).toBeNull();
+    expect(formatTimeParts('garbage')).toBeNull();
   });
 
-  it('adds the distance for a nearest-station location', () => {
-    const items = denseDataItems({ ...current, distanceMi: 1.24 }, 'e', { nowMs: NOW });
-    expect(items.at(-1)?.value).toBe('KCATRUCK306 · 1.2 mi · 4m');
+  it('formats the observation age in words', () => {
+    expect(observationAge(100, 100_000 + 10_000)).toBe('just now');
+    expect(observationAge(0, 7 * 60_000)).toBe('7 min ago');
+    expect(observationAge(0, 125 * 60_000)).toBe('2 h ago');
+    expect(observationAge(null, 0)).toBeNull();
   });
 });
 
-describe('compactAge', () => {
-  it('formats minutes and hours', () => {
-    expect(compactAge(100, 100_000 + 10_000)).toBe('now');
-    expect(compactAge(0, 5 * 60_000)).toBe('5m');
-    expect(compactAge(0, 125 * 60_000)).toBe('2h');
-    expect(compactAge(null, 0)).toBeNull();
+describe('obsLines', () => {
+  it('splits the wind value from its unit and gives the station line parts', () => {
+    const o = obsLines(current, 'm', NOW);
+    expect(o.wind).toEqual({ value: 'SW 5 G 9', unit: 'km/h' });
+    expect(o.feels).toBe('36°');
+    expect(o.station).toEqual({ id: 'KCATRUCK306', distance: null, age: '4 min ago' });
+    expect(obsLines({ ...current, distanceMi: 1.24 }, 'e', NOW).station.distance).toBe('1.2 mi');
+  });
+
+  it('calm has no unit; no sensor, no wind; feels hidden within 1°', () => {
+    expect(obsLines({ ...current, windSpeed: 0, windGust: 0 }, 'e', NOW).wind).toEqual({ value: 'Calm', unit: null });
+    expect(obsLines({ ...current, windSpeed: null }, 'e', NOW).wind).toBeNull();
+    expect(obsLines({ ...current, feelsLike: 40.4 }, 'e', NOW).feels).toBeNull();
+    expect(obsLines({ ...current, temp: -3, feelsLike: -8 }, 'e', NOW).feels).toBe('−8°');
+  });
+});
+
+describe('stripCells', () => {
+  it('lists dew, RH, baro (+ trend), rain and UV with units in the labels', () => {
+    const cells = stripCells(current, 'e', { trend: 'falling' });
+    expect(cells.map((c) => [c.label, c.value])).toEqual([
+      ['Dew', '25°'],
+      ['RH', '56%'],
+      ['Baro inHg', '30.07'],
+      ['Rain in/hr', '0.00'],
+      ['UV', '1'],
+    ]);
+    expect(cells[2].trend).toBe('falling');
+    expect(stripCells(current, 'm').map((c) => c.label)).toEqual(['Dew', 'RH', 'Baro hPa', 'Rain mm/hr', 'UV']);
+  });
+
+  it('keeps null sensors as empty cells (columns never shift) but drops a null UV', () => {
+    const cells = stripCells({ ...current, dewPoint: -4.2, humidity: null, pressure: null, uv: null }, 'm', {
+      trend: 'rising',
+    });
+    expect(cells.map((c) => c.key)).toEqual(['dew', 'rh', 'pressure', 'rain']);
+    expect(cells.map((c) => c.value)).toEqual(['−4°', null, null, '0.0']);
+    expect(cells[2].trend).toBeNull();
   });
 });
 
@@ -125,16 +157,46 @@ describe('significantPrecip', () => {
   });
 });
 
-describe('todayPhrases', () => {
-  it('returns day and night with precip chance (hidden at 0)', () => {
-    expect(todayPhrases(fd({ dayPhrase: 'Sunny', nightPhrase: 'Snow', nightPrecipChance: 20 }))).toEqual([
-      { label: 'Today', phrase: 'Sunny', precip: null },
-      { label: 'Tonight', phrase: 'Snow', precip: 20 },
+describe('forecastRows', () => {
+  const noon = Date.parse('2026-12-11T12:00:00-08:00');
+  const evening = Date.parse('2026-12-11T18:00:00-08:00');
+  const days = [
+    fd({ dayPhrase: 'Partly Cloudy', dayIcon: 30, dayPrecipChance: 2, nightPhrase: 'Snow', nightIcon: 16, nightPrecipChance: 20, tempHigh: 4, tempLow: -6 }),
+    fd({ validDate: '2026-12-12', dayPhrase: 'Sunny', dayIcon: 32, dayPrecipChance: 0, tempHigh: 7 }),
+  ];
+
+  it('Today (H) + Tonight (L) before sunset', () => {
+    expect(forecastRows(days, noon)).toEqual([
+      { label: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' } },
+      { label: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' } },
     ]);
   });
-  it('drops the day part once the forecast has', () => {
-    expect(todayPhrases(fd({ dayPhrase: null })).map((p) => p.label)).toEqual(['Tonight']);
-    expect(todayPhrases(null)).toEqual([]);
+
+  it('Tonight (L) + Tomorrow (H) after sunset, with a blank precip at 0', () => {
+    const rows = forecastRows(days, evening);
+    expect(rows.map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
+    expect(rows[1]).toEqual({ label: 'Tomorrow', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' } });
+  });
+
+  it('switches early once the day part has been dropped; empty without a forecast', () => {
+    const dropped = [fd({ ...days[0], dayPhrase: null, dayIcon: null, tempHigh: null }), days[1]];
+    expect(forecastRows(dropped, noon).map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
+    expect(forecastRows([], noon)).toEqual([]);
+  });
+});
+
+describe('moonIcon', () => {
+  it('maps every phase name to its glyph', () => {
+    expect(moonIcon('New Moon')).toBe('moon-new');
+    expect(moonIcon('Waxing Crescent')).toBe('moon-waxing-crescent');
+    expect(moonIcon('First Quarter')).toBe('moon-first-quarter');
+    expect(moonIcon('Waxing Gibbous')).toBe('moon-waxing-gibbous');
+    expect(moonIcon('Full Moon')).toBe('moon-full');
+    expect(moonIcon('Waning Gibbous')).toBe('moon-waning-gibbous');
+    expect(moonIcon('Last Quarter')).toBe('moon-last-quarter');
+    expect(moonIcon('Third Quarter')).toBe('moon-last-quarter');
+    expect(moonIcon('Waning Crescent')).toBe('moon-waning-crescent');
+    expect(moonIcon(null)).toBe('moon-new');
   });
 });
 
@@ -142,13 +204,19 @@ describe('moonTimes', () => {
   it('formats moonrise and moonset with the phase', () => {
     expect(
       moonTimes(fd({ moonrise: '2026-12-11T11:02:00-0800', moonset: '2026-12-11T21:41:00-0800' })),
-    ).toEqual({ rise: '11:02 AM', set: '9:41 PM', phase: 'Waxing Crescent' });
+    ).toEqual({
+      rise: { time: '11:02', period: 'AM' },
+      set: { time: '9:41', period: 'PM' },
+      phase: 'Waxing crescent',
+      icon: 'moon-waxing-crescent',
+    });
   });
   it('keeps the other event when one does not occur', () => {
     expect(moonTimes(fd({ moonrise: '2026-12-11T23:58:00-0800', moonset: null }))).toEqual({
-      rise: '11:58 PM',
+      rise: { time: '11:58', period: 'PM' },
       set: null,
-      phase: 'Waxing Crescent',
+      phase: 'Waxing crescent',
+      icon: 'moon-waxing-crescent',
     });
   });
   it('is null when the backend sent neither field', () => {

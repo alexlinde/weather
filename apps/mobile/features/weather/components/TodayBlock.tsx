@@ -3,92 +3,134 @@ import { Text, View } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
 import { Icon, type IconName } from '../../../shared/ui/Icon';
-import { formatTime, moonTimes, todayPhrases } from '../weather.utils';
+import { forecastRows, formatTimeParts, moonTimes, type ForecastRow } from '../weather.utils';
 
 interface TodayBlockProps {
-  today: ForecastDay | null;
+  /** The 5-day forecast (day 0 for today / tonight, day 1 for tomorrow after sunset). */
+  forecast: readonly ForecastDay[];
+  /** Clock for the Today/Tonight → Tonight/Tomorrow switch at sunset. */
+  now: number;
   /** The nowcast (one line when dry, chart when wet), rendered at the bottom. */
   nowcast?: ReactNode;
   testID?: string;
 }
 
-function TimeItem({
-  icon,
-  arrow,
+/** Forecast row columns (pt): label 64 (axis B at 80) / icon 24 / phrase (flex) / precip 32 / H|L 44. */
+function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
+  const id = `today-row-${row.label.toLowerCase()}`;
+  return (
+    <View className={`min-h-5 flex-row items-start ${index > 0 ? 'mt-0.5' : ''}`} testID={id}>
+      <Text className="w-16 text-label font-semibold leading-5 text-text-2" numberOfLines={1}>
+        {row.label}
+      </Text>
+      <View className="h-5 w-6 justify-center">
+        {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
+      </View>
+      <Text className="flex-1 pr-2 text-body text-text-1" testID={`${id}-phrase`}>
+        {row.phrase ?? '—'}
+      </Text>
+      <Text className="w-8 text-right font-mono text-label leading-5 text-precip" testID={`${id}-precip`}>
+        {row.precip !== null ? `${row.precip}%` : ''}
+      </Text>
+      <Text className="w-11 text-right text-label leading-5 text-text-2" testID={`${id}-temp`}>
+        {row.temp ? (
+          <>
+            {`${row.temp.kind} `}
+            <Text className="font-mono text-text-1">{row.temp.value}</Text>
+          </>
+        ) : null}
+      </Text>
+    </View>
+  );
+}
+
+/** A rise/set cell: thin arrow, mono time, sans AM/PM; a mono "—" when the event does not occur that day. */
+function TimeCell({
+  dir,
+  iso,
   label,
-  value,
+  width,
   testID,
 }: {
-  icon: IconName;
-  arrow?: 'up' | 'down';
+  dir: 'up' | 'down';
+  iso: string | null | undefined;
   label: string;
-  value: string;
+  width: number;
   testID: string;
 }) {
+  const t = formatTimeParts(iso);
   return (
-    <View className="flex-row items-center gap-1" accessibilityLabel={`${label} ${value}`} testID={testID}>
-      <View className="flex-row items-center">
-        <Icon name={icon} size={16} role="text-3" />
-        {arrow && <Icon name={arrow === 'up' ? 'arrow-up-thin' : 'arrow-down-thin'} size={14} role="text-3" />}
+    <View
+      style={{ width }}
+      className="flex-row items-center"
+      accessible
+      accessibilityLabel={t ? `${label} ${t.time} ${t.period}` : `No ${label.toLowerCase()} today`}
+      testID={testID}
+    >
+      <Icon name={dir === 'up' ? 'arrow-up-thin' : 'arrow-down-thin'} size={14} role="text-3" />
+      {t ? (
+        <Text className="ml-0.5 text-label text-text-1">
+          <Text className="font-mono">{t.time}</Text>
+          <Text className="text-caption text-text-2">{` ${t.period}`}</Text>
+        </Text>
+      ) : (
+        <Text className="ml-0.5 font-mono text-label text-text-3">—</Text>
+      )}
+    </View>
+  );
+}
+
+/** Sun / moon row columns (pt): glyph 24 (axis A) / rise 104 / set 96 (axis C) / phase (axis D). */
+function AstroRow({ glyph, children, testID }: { glyph: IconName; children: ReactNode; testID: string }) {
+  return (
+    <View className="h-[18px] flex-row items-center" testID={testID}>
+      <View className="w-6">
+        <Icon name={glyph} size={16} role="text-3" testID={`${testID}-glyph`} />
       </View>
-      <Text className="font-mono text-label text-text-1">{value}</Text>
+      {children}
     </View>
   );
 }
 
 /**
- * Today: day and night phrases with precip chance, sunrise / sunset, the
- * moonrise / moonset line (and phase), and the next-hour nowcast.
+ * Forecast below the hairline: two rows on fixed columns (Today + Tonight
+ * until sunset, then Tonight + Tomorrow), the sun/moon grid (rise/set times
+ * on shared columns, the moon glyph from the phase), and the nowcast.
  */
-export function TodayBlock({ today, nowcast, testID }: TodayBlockProps) {
-  const phrases = todayPhrases(today);
-  const sunrise = today ? formatTime(today.sunrise) : '—';
-  const sunset = today ? formatTime(today.sunset) : '—';
+export function TodayBlock({ forecast, now, nowcast, testID }: TodayBlockProps) {
+  const today = forecast[0] ?? null;
+  const rows = forecastRows(forecast, now);
   const moon = moonTimes(today);
 
   return (
-    <View className="mx-4 mt-2 border-t border-border pt-2" testID={testID}>
-      {phrases.length > 0 && (
-        <Text className="text-body text-text-1" testID="today-phrases">
-          {phrases.map((p, i) => (
-            <Text key={p.label}>
-              {i > 0 ? '  ' : ''}
-              <Text className="font-semibold">{p.label}</Text> {p.phrase}
-              {p.precip !== null ? <Text className="font-mono text-precip">{` ${p.precip}%`}</Text> : null}
-              {i < phrases.length - 1 ? '.' : ''}
-            </Text>
+    <View className="px-4" testID={testID}>
+      <View className="my-2 h-px bg-border" />
+      {rows.length > 0 && (
+        <View testID="today-rows">
+          {rows.map((r, i) => (
+            <ForecastRowView key={r.label} row={r} index={i} />
           ))}
-        </Text>
-      )}
-      {(sunrise !== '—' || sunset !== '—') && (
-        <View className="mt-1 flex-row flex-wrap items-center gap-x-4" testID="today-sun">
-          {sunrise !== '—' && <TimeItem icon="weather-sunset-up" label="Sunrise" value={sunrise} testID="today-sunrise" />}
-          {sunset !== '—' && <TimeItem icon="weather-sunset-down" label="Sunset" value={sunset} testID="today-sunset" />}
         </View>
       )}
-      {moon && (
-        <View className="mt-0.5 flex-row flex-wrap items-center gap-x-4" testID="today-moon">
-          {moon.rise ? (
-            <TimeItem icon="moon-waxing-crescent" arrow="up" label="Moonrise" value={moon.rise} testID="today-moonrise" />
-          ) : (
-            <Text className="text-caption text-text-3" testID="today-no-moonrise">
-              no moonrise today
-            </Text>
-          )}
-          {moon.set ? (
-            <TimeItem icon="moon-waxing-crescent" arrow="down" label="Moonset" value={moon.set} testID="today-moonset" />
-          ) : (
-            <Text className="text-caption text-text-3" testID="today-no-moonset">
-              no moonset today
-            </Text>
-          )}
-          {moon.phase ? (
-            <View className="flex-row items-center gap-1">
-              <Text className="text-caption text-text-2" testID="today-moon-phase">
-                {moon.phase}
-              </Text>
+      {today && (
+        <View className="mt-2" testID="today-astro">
+          <AstroRow glyph="white-balance-sunny" testID="today-sun">
+            <TimeCell dir="up" iso={today.sunrise} label="Sunrise" width={104} testID="today-sunrise" />
+            <TimeCell dir="down" iso={today.sunset} label="Sunset" width={96} testID="today-sunset" />
+          </AstroRow>
+          {moon && (
+            <View className="mt-0.5">
+              <AstroRow glyph={moon.icon} testID="today-moon">
+                <TimeCell dir="up" iso={today.moonrise} label="Moonrise" width={104} testID="today-moonrise" />
+                <TimeCell dir="down" iso={today.moonset} label="Moonset" width={96} testID="today-moonset" />
+                {moon.phase ? (
+                  <Text className="flex-1 text-caption text-text-2" numberOfLines={1} testID="today-moon-phase">
+                    {moon.phase}
+                  </Text>
+                ) : null}
+              </AstroRow>
             </View>
-          ) : null}
+          )}
         </View>
       )}
       {nowcast}

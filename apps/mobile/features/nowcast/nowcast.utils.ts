@@ -64,12 +64,15 @@ export function hasPrecip(data: NowcastResponse): boolean {
   return data.steps.some((s) => s.intensity !== 'none' || s.probability >= 0.2);
 }
 
-/** "Radar 3 min ago" from the frame time. */
-export function frameAgeLabel(frameTimestamp: string, nowMs: number): string {
-  const t = Date.parse(frameTimestamp);
-  if (Number.isNaN(t)) return '';
-  const min = Math.max(0, Math.round((nowMs - t) / 60000));
-  if (min < 1) return 'Radar just now';
-  if (min < 120) return `Radar ${min} min ago`;
-  return `Radar ${Math.round(min / 60)} h ago`;
+/**
+ * Precip type label to append to the summary, only when the summary does not
+ * already name it ("Rain starting in ~15 min" needs no "Rain"; "Precipitation
+ * starting…" gets "Snow"). Null when dry-typed.
+ */
+export function precipTypeSuffix(summary: string, type: NowcastPrecipType | null): string | null {
+  const label = precipTypeLabel(type);
+  if (!label || !type) return null;
+  const s = summary.toLowerCase();
+  const named = type === 'mix' ? s.includes('rain') && s.includes('snow') : s.includes(type);
+  return named ? null : label;
 }

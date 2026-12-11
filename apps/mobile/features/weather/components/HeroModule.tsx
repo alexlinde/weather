@@ -1,116 +1,153 @@
+import type { ReactNode } from 'react';
 import { View, Text } from 'react-native';
-import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
+import type { CurrentObservation } from '@weather-cloud/shared';
 import {
-  formatWindSummary,
-  shouldShowFeelsLike,
-  todayCondition,
+  formatSigned,
+  obsLines,
+  stripCells,
   UNIT_LABELS,
-  type DataItem,
+  type PressureTrend,
+  type StripCell,
+  type TodayCondition,
   type Units,
 } from '../weather.utils';
-import { Icon } from '../../../shared/ui/Icon';
+import { Icon, type IconName } from '../../../shared/ui/Icon';
 
 interface HeroModuleProps {
   current: CurrentObservation;
   units: Units;
-  /** Today's forecast (day 0): condition icon/phrase and high/low. */
-  today?: ForecastDay | null;
-  /** Dense data line under the wind (dew point, RH, pressure, …; see `denseDataItems`). */
-  dataItems?: DataItem[];
-  /** Injectable clock for tests. */
+  /** Forecast condition for now (today's day part until sunset, then tonight's); see `todayCondition`. */
+  condition?: TodayCondition | null;
+  /** Pressure tendency for the strip's Baro cell. */
+  trend?: PressureTrend | null;
+  /** Clock for the observation age. */
   now?: number;
+  /** Space above (pt): 8 after the alert rows, 4 straight under the header. */
+  topGap?: 4 | 8;
   testID?: string;
 }
 
-const deg = (n: number) => `${Math.round(n)}°`;
+/** Strip column widths (pt) on the shared axes x = 16 / 80 / 144 / 240 / 320; UV takes the rest. */
+const STRIP_WIDTHS = [64, 64, 96, 80] as const;
+
+const TREND_ICON: Record<PressureTrend, IconName> = {
+  rising: 'trending-up',
+  falling: 'trending-down',
+  steady: 'trending-neutral',
+};
+
+/** One label + value row of the observation column (label cell 40 wide, so values share an axis). */
+function ObsRow({ label, children, testID }: { label: string; children: ReactNode; testID: string }) {
+  return (
+    <View className="h-[18px] flex-row items-center" testID={testID}>
+      <Text className="w-10 text-label text-text-2">{label}</Text>
+      <Text className="flex-1 text-label text-text-2" numberOfLines={1}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
+  return (
+    <View style={width ? { width } : { flex: 1 }} testID={`hero-strip-${cell.key}`}>
+      <Text className="text-caption text-text-3" numberOfLines={1}>
+        {cell.label}
+      </Text>
+      <View className="h-5 flex-row items-center">
+        {cell.value !== null ? (
+          <Text className="font-mono text-body text-text-1" testID={`hero-strip-${cell.key}-value`}>
+            {cell.value}
+          </Text>
+        ) : (
+          <Text className="font-mono text-body text-text-3" testID={`hero-strip-${cell.key}-value`}>
+            —
+          </Text>
+        )}
+        {cell.trend ? (
+          <View className="ml-0.5" testID={`hero-strip-trend-${cell.trend}`}>
+            <Icon name={TREND_ICON[cell.trend]} size={14} role="text-2" />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 /**
- * Current conditions: temperature, condition (from today's forecast daypart),
- * high/low, feels-like + wind, and the dense data line. The location name is in
- * the dashboard header, the station id and age at the end of the data line.
+ * Current conditions on fixed axes. Temperature row (70 pt): the temperature
+ * block (128 wide) and the observation column at x = 144 with the forecast
+ * condition (icon + phrase), wind, feels-like and, bottom-aligned, the station
+ * line. Missing rows leave their space, so nothing below moves. Then, 4 below
+ * (the temperature line's own bottom leading supplies the rest), the data
+ * strip: Dew / RH / Baro / Rain / UV in fixed columns.
  */
-export function HeroModule({ current, units, today, dataItems, now, testID }: HeroModuleProps) {
+export function HeroModule({ current, units, condition, trend, now, topGap = 4, testID }: HeroModuleProps) {
   const labels = UNIT_LABELS[units];
-  const condition = todayCondition(today, now ?? Date.now());
-  const wind = formatWindSummary(current, units);
-  const showFeels = shouldShowFeelsLike(current.temp, current.feelsLike);
-  const high = today?.tempHigh ?? null;
-  const low = today?.tempLow ?? null;
+  const obs = obsLines(current, units, now ?? Date.now());
+  const cells = stripCells(current, units, { trend });
+  const station = [obs.station.distance, obs.station.age].filter(Boolean).join(' · ');
 
   return (
-    <View className="px-4 pt-1 pb-1" testID={testID}>
-      <View className="flex-row items-center gap-4">
-        <View className="flex-row items-start">
+    <View className={`px-4 ${topGap === 8 ? 'mt-2' : 'mt-1'}`} testID={testID}>
+      <View className="h-[70px] flex-row">
+        <View className="w-[128px] flex-row items-start">
           <Text
             className="font-mono text-display text-text-1"
+            style={{ letterSpacing: -2 }}
             accessibilityLabel={
               current.temp !== null ? `${Math.round(current.temp)} ${labels.temp}` : 'Temperature unavailable'
             }
             testID="hero-temp"
           >
-            {current.temp !== null ? Math.round(current.temp) : '—'}
+            {formatSigned(current.temp)}
           </Text>
-          <Text className="mt-2 font-mono text-headline text-text-2" testID="hero-unit">
+          <Text className="ml-0.5 mt-1.5 font-mono text-headline text-text-2" testID="hero-unit">
             {labels.temp}
           </Text>
         </View>
 
-        <View className="flex-1 gap-1">
-          {condition && (
-            <View className="flex-row items-center gap-2" testID="hero-condition">
-              {condition.icon && <Icon name={condition.icon} size={28} role="text-1" testID="hero-condition-icon" />}
-              {condition.phrase ? (
-                <Text className="flex-1 text-body text-text-1" numberOfLines={2} testID="hero-condition-phrase">
-                  {condition.phrase}
-                </Text>
-              ) : null}
-            </View>
-          )}
-          {(high !== null || low !== null) && (
-            <Text className="text-label text-text-2" testID="hero-hilo">
-              {high !== null && (
-                <>
-                  H <Text className="font-mono text-text-1">{deg(high)}</Text>
-                </>
-              )}
-              {high !== null && low !== null ? '   ' : ''}
-              {low !== null && (
-                <>
-                  L <Text className="font-mono text-text-1">{deg(low)}</Text>
-                </>
-              )}
-            </Text>
-          )}
+        <View className="flex-1 justify-between" testID="hero-obs">
+          <View>
+            {condition && (condition.icon || condition.phrase) ? (
+              <View className="h-[18px] flex-row items-center" testID="hero-condition">
+                <View className="w-10">
+                  {condition.icon && (
+                    <Icon name={condition.icon} size={18} role="text-1" testID="hero-condition-icon" />
+                  )}
+                </View>
+                {condition.phrase ? (
+                  <Text className="flex-1 text-label text-text-1" numberOfLines={1} testID="hero-condition-phrase">
+                    {condition.phrase}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            {obs.wind && (
+              <ObsRow label="Wind" testID="hero-wind">
+                <Text className="font-mono text-text-1">{obs.wind.value}</Text>
+                {obs.wind.unit ? ` ${obs.wind.unit}` : ''}
+              </ObsRow>
+            )}
+            {obs.feels && (
+              <ObsRow label="Feels" testID="hero-feels-like">
+                <Text className="font-mono text-text-1">{obs.feels}</Text>
+              </ObsRow>
+            )}
+          </View>
+          <Text className="text-caption text-text-3" numberOfLines={1} testID="hero-station">
+            <Text className="font-mono">{obs.station.id}</Text>
+            {station ? ` · ${station}` : ''}
+          </Text>
         </View>
       </View>
 
-      {(showFeels || wind) && (
-        <Text className="text-label text-text-2" testID="hero-meta">
-          {showFeels && current.feelsLike !== null && (
-            <Text testID="hero-feels-like">
-              Feels <Text className="font-mono text-text-1">{deg(current.feelsLike)}</Text>
-            </Text>
-          )}
-          {showFeels && wind ? '  ·  ' : ''}
-          {wind && (
-            <Text testID="hero-wind">
-              Wind <Text className="font-mono text-text-1">{wind}</Text>
-            </Text>
-          )}
-        </Text>
-      )}
-
-      {dataItems && dataItems.length > 0 && (
-        <Text className="mt-0.5 text-label text-text-2" testID="hero-data-line">
-          {dataItems.map((d, i) => (
-            <Text key={d.key} testID={`hero-data-${d.key}`}>
-              {i > 0 ? ' · ' : ''}
-              {d.label ? `${d.label} ` : ''}
-              <Text className="font-mono text-text-1">{d.value}</Text>
-            </Text>
-          ))}
-        </Text>
-      )}
+      <View className="mt-1 flex-row" testID="hero-strip">
+        {cells.map((c, i) => (
+          <StripCellView key={c.key} cell={c} width={STRIP_WIDTHS[i]} />
+        ))}
+        {cells.length < 5 && <View className="flex-1" />}
+      </View>
     </View>
   );
 }
