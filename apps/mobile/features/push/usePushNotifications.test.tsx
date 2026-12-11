@@ -31,7 +31,7 @@ beforeEach(() => {
   resetMockEnv();
   _resetHandledNotifications();
   mockNavigate.mockClear();
-  usePointAlertsStore.setState({ byPoint: {}, expandAlertId: null });
+  usePointAlertsStore.setState({ byPoint: {} });
   useLocationsStore.setState({
     hasHydrated: true,
     selectedId: 'home',
@@ -55,15 +55,15 @@ describe('usePushNotifications', () => {
     expect(behavior).toMatchObject({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true });
   });
 
-  it('tap: selects the location, expands the alert and opens the dashboard', async () => {
+  it('tap: selects the location and opens the alert detail', async () => {
+    // (ids are URL-encoded in the route)
     await render(<Probe />);
     await flush();
     await act(async () => {
       mockEnv.listeners.forEach((l) => l(tapResponse('n1', { alertId: 'tor1', locationId: 'cabin' })));
     });
     expect(useLocationsStore.getState().selectedId).toBe('cabin');
-    expect(usePointAlertsStore.getState().expandAlertId).toBe('tor1');
-    expect(mockNavigate).toHaveBeenCalledWith('/');
+    expect(mockNavigate).toHaveBeenCalledWith('/alert?id=tor1');
   });
 
   it('cold start: routes the launch notification once, after locations hydrate', async () => {
@@ -76,7 +76,7 @@ describe('usePushNotifications', () => {
       useLocationsStore.setState({ hasHydrated: true });
     });
     expect(useLocationsStore.getState().selectedId).toBe('cabin');
-    expect(usePointAlertsStore.getState().expandAlertId).toBe('wsw');
+    expect(mockNavigate).toHaveBeenCalledWith('/alert?id=wsw');
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     await unmount();
     // Remount (e.g. layout re-render) does not route the same response again.
@@ -85,14 +85,14 @@ describe('usePushNotifications', () => {
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it('a removed location still opens the dashboard without changing selection', async () => {
+  it('a removed location still opens the alert without changing selection', async () => {
     await render(<Probe />);
     await flush();
     await act(async () => {
       mockEnv.listeners.forEach((l) => l(tapResponse('n3', { alertId: 'x', locationId: 'gone' })));
     });
     expect(useLocationsStore.getState().selectedId).toBe('home');
-    expect(mockNavigate).toHaveBeenCalledWith('/');
+    expect(mockNavigate).toHaveBeenCalledWith('/alert?id=x');
   });
 
   it('ignores the test notification and non-default actions', async () => {
