@@ -13,6 +13,7 @@ import { RadarMap } from '../features/radar/RadarMap';
 import { ForecastStrip } from '../features/weather/components/ForecastStrip';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
 import { AlertBanner } from '../features/alerts/components/AlertBanner';
+import { NowcastCard } from '../features/nowcast/components/NowcastCard';
 
 export default function WeatherScreen() {
   // Wait for both persisted stores: fetching before `units` hydrates would
@@ -104,6 +105,12 @@ export default function WeatherScreen() {
         {current && (
           <LocationSourceLine location={location} current={current} testID="location-source-line" />
         )}
+        <NowcastCard
+          locationId={location.id}
+          lat={location.lat ?? current?.lat ?? null}
+          lon={location.lon ?? current?.lon ?? null}
+          testID="nowcast-card"
+        />
         {current && (
           <MeasurementGrid
             current={current}

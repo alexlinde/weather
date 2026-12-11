@@ -266,6 +266,80 @@
         }
       }
     },
+    "/api/radar/nowcast": {
+      "get": {
+        "tags": [
+          "radar"
+        ],
+        "summary": "Radar Nowcast",
+        "description": "Precipitation nowcast for the next hour at a point (radar extrapolation).",
+        "operationId": "radar_nowcast_api_radar_nowcast_get",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IANA time zone for clock times in the summary",
+              "title": "Tz"
+            },
+            "description": "IANA time zone for clock times in the summary"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NowcastResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/alerts/active": {
       "get": {
         "tags": [
@@ -773,22 +847,6 @@
         "summary": "Ready",
         "description": "Readiness probe: returns 200 once frames are available, 503 during seeding.",
         "operationId": "ready_ready_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/": {
-      "get": {
-        "summary": " No Web",
-        "operationId": "_no_web__get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1510,6 +1568,122 @@
           "data"
         ],
         "title": "LocationSearchResponse"
+      },
+      "NowcastResponse": {
+        "properties": {
+          "issued": {
+            "type": "string",
+            "title": "Issued",
+            "description": "When this forecast was computed (ISO UTC)"
+          },
+          "frame_timestamp": {
+            "type": "string",
+            "title": "Frame Timestamp",
+            "description": "Radar frame the forecast starts from (ISO UTC)"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "step_min": {
+            "type": "integer",
+            "title": "Step Min"
+          },
+          "horizon_min": {
+            "type": "integer",
+            "title": "Horizon Min"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/NowcastStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "precip_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "rain",
+                  "snow",
+                  "hail",
+                  "mix"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precip Type",
+            "description": "From MRMS PrecipFlag near the point (next ~30 min); null = unknown/none"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issued",
+          "frame_timestamp",
+          "lat",
+          "lon",
+          "step_min",
+          "horizon_min",
+          "steps",
+          "precip_type",
+          "summary"
+        ],
+        "title": "NowcastResponse"
+      },
+      "NowcastStep": {
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes",
+            "description": "Lead time in minutes from the radar frame"
+          },
+          "dbz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dbz",
+            "description": "Representative reflectivity (dBZ); null = no echo"
+          },
+          "probability": {
+            "type": "number",
+            "title": "Probability",
+            "description": "Fraction (0-1) of the neighbourhood with precipitation"
+          },
+          "intensity": {
+            "type": "string",
+            "enum": [
+              "none",
+              "light",
+              "moderate",
+              "heavy"
+            ],
+            "title": "Intensity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minutes",
+          "dbz",
+          "probability",
+          "intensity"
+        ],
+        "title": "NowcastStep"
       },
       "PointAlert": {
         "properties": {

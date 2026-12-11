@@ -139,6 +139,9 @@ app.add_middleware(
 from .weather import weather_router  # noqa: E402
 
 app.include_router(weather_router)
+from .nowcast import router as nowcast_router  # noqa: E402  GET /api/radar/nowcast
+
+app.include_router(nowcast_router)
 
 from .alerts import router as alerts_router  # noqa: E402  NWS alerts: /api/alerts/*
 
