@@ -154,7 +154,12 @@ git add -A && git commit -m "description" && git push
 └── Dockerfile                   ← Multi-stage build
 ```
 
-The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (`raw/{level}/` GRIB2 for all 33 levels, kept 1 hour, plus `tilt_grids/` decoded frames; a few hundred MB, see Disk space). On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
+The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (`raw/{level}/` GRIB2 for all 33 levels, kept 1 hour, plus `tilt_grids/` decoded frames; a few hundred MB, see Disk space). Push alert state (registered devices and sent-alert records) lives in `data/push/{devices,sent}.json`, so it survives rebuilds; deleting `data/` unregisters every device. On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
+
+## Push alerts and nowcast
+
+- Push: a 60 s poller in the app container sends via Expo push (`PUSH_POLLER=0` disables it). Set `PUSH_TIME_SENSITIVE=1` only after the iOS app has the time-sensitive notifications entitlement. Push needs an EAS device build; see `CLAUDE.md`.
+- Nowcast: the first request after each new radar frame builds motion fields (four dense CONUS composites, ~400 MB transient) under a pipeline decode slot, so it shares the decode memory budget with the pipeline. Count this against the VM memory (see Memory & Swap).
 
 ## TLS / HTTPS
 

@@ -5,12 +5,13 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 
 ## Screen structure
 
-Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip row on top, then:
+Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip row on top, then an `AlertBanner` (NWS alerts at the location; expandable), then:
 1. `HeroModule` — large temp, feels-like, condition, unit toggle (`LocationSourceLine` shows which station/distance backs a non-home location)
-2. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc
-3. `RadarMap` (`features/radar/`) — custom GL radar fed by the backend's MRMS pipeline, with mode (composite / 3D / volume), play/scrub, presets and legend controls
-4. `ForecastStrip` — horizontal 5-day forecast cards
-5. `HistoryChart` — 7-day high/low temperature bar chart
+2. `NowcastCard` (`features/nowcast/`, rain in N minutes; sits between the hero and the grid)
+3. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc
+4. `RadarMap` (`features/radar/`) — custom GL radar fed by the backend's MRMS pipeline, with mode (composite / 3D / volume), play/scrub, presets and legend controls
+5. `ForecastStrip` — horizontal 5-day forecast cards
+6. `HistoryChart` — 7-day high/low temperature bar chart
 
 `app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: search, add, rename, delete). `app/+html.tsx` is the web root HTML (web-only).
 
@@ -22,6 +23,10 @@ Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip 
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
 - `features/radar/` — `RadarMap.tsx` entry; `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
+- `features/alerts/` — `AlertBanner`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location; `expandAlertId`), `alerts.utils.ts` (event colors, ranking)
+- `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarControls`, warning lines in `RadarReadout`
+- `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
+- `features/push/` — `PushSettings` switch, `push.store.ts`, `usePushSync` (registration sync), `usePushNotifications` (tap routing, mounted in `app/_layout.tsx`), `pushDevice.native.ts` vs `pushDevice.ts` (web no-op)
 - `shared/lib/` — `api-client.ts`, `constants.ts` (API base URL, default station), `persist-storage.ts`
 - Types/schemas come from `@weather-cloud/shared` (`packages/shared`); never hand-write API types.
 

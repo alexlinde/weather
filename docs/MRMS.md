@@ -292,6 +292,10 @@ Two `DataTexture`s backed by `Uint8Array`s. `_drawVolAtlas()` copies R8 rows fro
 
 `PREFETCH_AHEAD` / `PREFETCH_BURST` in `RadarEngine.ts` are 3/5 on mobile and 5/10 on desktop.
 
+### Warnings overlay
+
+`features/radar/WarningsLayer.ts` draws active NWS warning polygons (`GET /api/alerts/active`, from `features/alerts/warnings.store.ts`) as GL meshes in the radar scene: translucent fill, a wider soft halo and a crisp outline. Line width is constant in screen pixels (expanded in the shader), and polygons are trimmed against the camera near plane so tilted 3D views do not blow up. Render order is above the radar, below the readout pin. Colors come from `alerts.utils.ts`; Flash Flood Warning is deliberately green (#00FF00) rather than the NWS table's dark red, for contrast on the dark basemap. The Warnings toggle lives in `RadarControls`; `RadarReadout` lists the warnings covering the pinned point.
+
 ## NWS Reflectivity Color Scale
 
 Standard palette for mapping dBZ to RGBA. Alpha is 0 below 5 dBZ (no echo).
@@ -418,6 +422,30 @@ Each frame's `meta.json` includes `level_keys` (the native levels' S3 keys, so n
 Provenance types: `native` (decoded from NOAA), `advected` (carried forward with motion correction), `carried_forward` (carried forward without motion data), `missing` (no data within staleness cap).
 
 The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 33/33), `composite_levels` (native + carried forward), the display-level `native_tilts` / `total_tilts` (of 8), and `rev` / `motion_rev`, and `products` (`{product id: rev}` of the attached MRMS products).
+
+## Nowcast (`nowcast.py`)
+
+`GET /api/radar/nowcast?lat=&lon=[&tz=]` forecasts reflectivity at a point for the next 60 minutes (5-min steps) by semi-Lagrangian extrapolation of the newest frame's 33-level composite.
+
+1. **Motion.** `motion.compute_motion_field` (unchanged) is rerun from frames ~10, 20 and 30 min before the newest frame (older frame accepted within +/-3 min) to the newest one. Each field is converted to px/min using its own interval, then combined with confidence-weighted Gaussian smoothing (sigma 1 block); blocks with no echo are filled from neighbours (sigma 4), then a wide-area mean. Built once per frame, under a pipeline decode slot (four dense CONUS composites, ~400 MB transient).
+2. **Trajectory.** From the point, trace upstream through the motion field in 1-minute midpoint steps, resampling the field each step so curved flow bends the path.
+3. **Neighbourhood.** Sample a disc around the upstream point of radius 2 + 0.3 * t km (max 20 km); representative dBZ = 75th percentile of the disc (no echo counts as dry); probability = fraction of the disc at or above 20 dBZ (15 dBZ for snow).
+4. **Precip type.** `PrecipFlag_00.00` is fetched in `nowcast.py` (own one-entry cache, not in the product registry) and sampled along the trajectory (5 km radius, near-term leads only).
+
+**Why motion is recomputed.** The stored per-frame motion fields (2-min pairs, used for animation) come from block matching on 8x-subsampled data, so they move in whole 0.08 deg steps per frame, about 4 km/min: only 0 or ~4 km/min is resolvable. In the hindcast they scored no better than no motion at all. Matching over 10-30 min baselines resolves speeds finely.
+
+**Hindcast** (test set 2026-12-06, 33,000 points per lead, base rate 19.6%; parameters tuned on 2026-12-09). CSI at the 20 dBZ threshold:
+
+| Lead (min) | Extrapolation | Point persistence |
+|---|---|---|
+| 10 | .780 | .683 |
+| 20 | .720 | .611 |
+| 30 | .668 | .560 |
+| 45 | .621 | .496 |
+| 60 | .585 | .450 |
+
+Brier skill vs climatology: 0.66. Snow thresholds (15 dBZ) are not yet verified against observations. UI: `features/nowcast/` `NowcastCard` below the hero.
+
 
 ## Design Decisions
 

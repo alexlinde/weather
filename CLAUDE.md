@@ -10,13 +10,19 @@ weather/
   backend/                 # FastAPI: MRMS radar pipeline + Weather Company proxy
     main.py                # endpoints, startup seeding/refresh, static web export mount
     pipeline.py, mrms.py, cache.py, disk_cache.py, tiles.py, motion.py, render.py
+    alerts.py              # NWS alerts proxy (/api/alerts/*)
+    nowcast.py             # rain-in-N-minutes radar extrapolation (/api/radar/nowcast)
+    push.py, push_rules.py # push alerts: device registry, poller, Expo sender; filter/escalation rules
     grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
     weather/               # Weather Company proxy (routes, service, cache, schemas)
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
     app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), +html.tsx
     features/weather/      # dashboard + per-location weather store
     features/locations/    # saved locations, search, switcher
-    features/radar/        # GL radar map (three.js + expo-gl)
+    features/radar/        # GL radar map (three.js + expo-gl), WarningsLayer
+    features/alerts/       # NWS alert banner + warning/point-alert stores
+    features/nowcast/      # NowcastCard (rain in N minutes)
+    features/push/         # push alerts switch, registration sync, tap routing
     shared/lib/            # api-client, constants, persist-storage
   packages/shared/         # shared TS contract (Zod schemas + generated OpenAPI types)
   tests/                   # backend pytest suite
@@ -26,7 +32,7 @@ weather/
 
 Other docs: `README.md` (overview), `docs/MRMS.md` (radar pipeline — source of truth for
 levels, endpoints, caching), `docs/GRIB2.md` (decoder), `docs/CLOUD.md` (deploy/ops),
-`docs/GR2Analyst.md` (feature wishlist, not implemented).
+`docs/GR2Analyst.md` (feature wishlist, partly implemented).
 
 ## Stack
 
@@ -94,6 +100,39 @@ components read the selected one through `useSelectedLocationWeather`.
   dark tiles (Carto now requires a key, so the fallback may fail). The MapTiler key is
   origin-restricted: native iOS tile requests send no Origin header and get 403 (unresolved).
 
+## NWS warnings
+
+`backend/alerts.py` proxies api.weather.gov (generic User-Agent): `GET /api/alerts/active`
+(warning polygons for the map) and `GET /api/alerts/point?lat=&lon=` (all alerts at a point).
+60 s cache, one shared in-flight fetch, stale fallback on upstream failure; tests, cancels,
+ended and superseded alerts are filtered out. Client: `features/alerts/` (`AlertBanner` under
+the location switcher; stores incl. `expandAlertId`), `features/radar/WarningsLayer.ts` (GL fill +
+halo + outline, screen-constant line width, near-plane trimming; renders above radar, below the
+pin), the Warnings toggle in `RadarControls`, warning lines in `RadarReadout`. Flash Flood
+Warning is deliberately green (#00FF00), not the NWS table's dark red, for contrast on the dark
+basemap. Details: `docs/MRMS.md` (Warnings overlay).
+
+## Nowcast
+
+`GET /api/radar/nowcast?lat=&lon=[&tz=]` (`backend/nowcast.py`): 5-min steps to 60 min with
+probability, dBZ and precip type (`PrecipFlag_00.00`). Motion is recomputed with the unchanged
+`motion.compute_motion_field` from frames ~10/20/30 min back (the stored 2-min fields are
+too coarse to extrapolate with), built once per frame under a pipeline decode slot. UI:
+`features/nowcast/` `NowcastCard` below the hero. Snow thresholds are not yet verified against
+observations. Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
+
+## Push alerts
+
+`backend/push.py`: `POST/DELETE /api/push/register`, `POST /api/push/test`; a 60 s poller
+compares NWS alerts to registered devices' locations and sends via Expo push (receipts checked;
+`DeviceNotRegistered` removes the device). Per-IP rate limits and caps (50 devices, 25
+locations each); state in `DATA_DIR/push/{devices,sent}.json`. `backend/push_rules.py` holds the
+filter list and escalation rules (an update re-notifies only on escalation). Client:
+`features/push/` (switch on the Locations screen, platform-split device module, hidden on web;
+tap routing in `app/_layout.tsx`). Push needs a device dev build, not Expo Go, and `eas init`
+first. Setup: `eas init`, `eas device:create`, `eas build --profile development-device --platform ios`
+(accept push credential setup), install, enable the switch, Send test notification.
+
 ## Run and test
 
 ```bash
@@ -121,6 +160,6 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 
 ## Environment
 
-- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `TILT_CACHE_SIZE`, `TILE_CACHE_SIZE`, `GCP_SA_KEY` (deploy only).
+- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `TILT_CACHE_SIZE`, `TILE_CACHE_SIZE`, `GCP_SA_KEY` (deploy only). Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement).
 - Mobile (`apps/mobile/.env`): `EXPO_PUBLIC_API_URL` (backend base URL; web defaults to same origin, native to `http://localhost:8000`), `EXPO_PUBLIC_DEFAULT_STATION`.
 - Production: `.env` lives at `/opt/weather/.env` on GCE VM `weather-radar` (project `weather-radar-prod`, zone `us-east4-c`), behind Caddy (domain in `Caddyfile`). Never commit or paste secrets.

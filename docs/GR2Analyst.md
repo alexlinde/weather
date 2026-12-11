@@ -45,7 +45,9 @@ GPU-side is better — it reuses the existing tile loading with zero new network
 - Add VIL/ET color ramps to `features/radar/colors.ts` (VIL: green/yellow/red/purple, 0-80 kg/m^2; ET: blue/green/yellow/red, 0-60 kft)
 - Add VIL and Echo Top GLSL fragments to `features/radar/shaders.ts` and wire them in `RadarScene.ts`
 
-### 3. NWS warning polygon overlays
+### 3. NWS warning polygon overlays — IMPLEMENTED
+
+Implemented as `backend/alerts.py` (`GET /api/alerts/active`, `GET /api/alerts/point`; the planned `/api/warnings` became `/api/alerts/*`), `features/radar/WarningsLayer.ts`, the Warnings toggle in `RadarControls` and `features/alerts/` (banner, stores). It covers all alert types with polygons, not just TOR/SVR/FFW; Flash Flood Warning is green (#00FF00) for contrast on the dark basemap. See `docs/MRMS.md` (Warnings overlay). The original plan follows.
 
 GR2Analyst prominently displays active NWS warnings (tornado, severe thunderstorm, flash flood) as colored polygons on the map. This is critical context — the whole point of looking at radar is often to see what's happening relative to warnings.
 

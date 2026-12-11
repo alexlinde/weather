@@ -48,6 +48,9 @@ An at-a-glance dashboard for a power user, per saved location (home PWS plus sea
 - **Hero:** location (and source station for non-home locations), observation time, temperature, feels-like, condition, °F/°C toggle.
 - **Measurements:** humidity, dew point, pressure, precip rate and today's total, solar radiation, UV, wind speed/direction/gust, and a twilight diagram (dawn, sunrise, sunset, dusk) with the sun's current position.
 - **Radar:** map with a scrubbable timeline of recent frames and play/stop.
+- **NWS alerts:** banner for active alerts at the location, and warning polygons on the radar (Warnings toggle; also in the pin readout).
+- **Nowcast:** "rain in N minutes" for the next hour from radar extrapolation (`GET /api/radar/nowcast`).
+- **Push alerts:** native-only notifications for NWS alerts at saved locations (device build required; `/api/push/*`).
 - **5-day forecast:** per day, day and night icon, precipitation chance and temperature.
 - **7-day history:** daily high/low chart with today's current temperature.
 
@@ -83,6 +86,6 @@ Single Docker image (Expo web export built on Node 26 + FastAPI on Python 3.15) 
 - [`docs/MRMS.md`](docs/MRMS.md) — radar data pipeline deep dive
 - [`docs/GRIB2.md`](docs/GRIB2.md) — custom GRIB2 decoder
 - [`docs/CLOUD.md`](docs/CLOUD.md) — GCE deployment and operations
-- [`docs/GR2Analyst.md`](docs/GR2Analyst.md) — radar interpretation feature wishlist (not implemented)
+- [`docs/GR2Analyst.md`](docs/GR2Analyst.md) — radar interpretation feature wishlist (partly implemented)
 - [`docs/FORECAST.md`](docs/FORECAST.md) — parked side project: own point forecasts from NOAA AIGFS
 - [`CLAUDE.md`](CLAUDE.md) — agent/contributor conventions
