@@ -1,6 +1,6 @@
 # Plan: UI redesign for pro users
 
-**Status:** approved 2026-12-11; Phases 0 and 1a merged 2026-12-11; Phase 1b in progress.
+**Status:** approved 2026-12-11; Phases 0, 1a and 1b merged 2026-12-11; Phase 2 implemented on `ui/phase2-dashboard`.
 **Inputs:** first-principles design review of 2026-12-11 (14 screenshots of the live site at 390×844 and
 1440×900), adjusted by the owner's direction below. Finding IDs (IA-3, D-1, R-4, …) refer to that review.
 
@@ -36,7 +36,8 @@ bands ("moderate rain"), and hiding product selection behind a sheet.
 │ 0 mm/h · UV 1 · KCATRUCK306 · 4m     │
 ├──────────────────────────────────────┤
 │ Today  Sunny, high 5°. Snow 20% tonight│ day + night phrase, precip %
-│ ☀↑ 7:10 AM   ☀↓ 4:37 PM   9h 27m     │  sunrise / sunset / day length
+│ ☀↑ 7:10 AM   ☀↓ 4:37 PM              │  sunrise / sunset
+│ ☾↑ 9:27 AM   ☾↓ 6:38 PM  Waxing cresc.│  moonrise / moonset (+ phase); no day length
 │ ☂ Dry for the next hour              │  nowcast: 1 line dry, chart row when wet
 ├──────────────────────────────────────┤
 │ ┌──────────────────────────────────┐ │  LIVE radar (animated, pin readout), shares the
@@ -166,6 +167,14 @@ visible; color tables and readout values unchanged. Details: docs/MRMS.md (Light
 - 5-day list with shared high–low range bars.
 - Alert detail with "Show on radar" (fit to polygon); push taps for warnings open the radar there.
 - Radar as a route (`/radar`, with `lat`, `lon`, `product`, `alert` params) instead of a `<Modal>`.
+
+Implemented on `ui/phase2-dashboard` (owner additions: moonrise/moonset line under sunrise/sunset from the 5-day
+forecast's `moonriseTimeLocal`/`moonsetTimeLocal`; day length removed everywhere). Measured on web (alerts: 2 rows +
+"1 more"; moon line shown): at 390×844 header 0–44, alerts 44–148, conditions 152–276, today 284–395, radar 407–745
+(fully above the fold; 279–617 without alerts); at 375×667 today ends at 395 and the radar starts at 407 (partly
+below the fold, as allowed). Pressure tendency is logged client-side per station (the 7-day history has only daily
+max/min). Push taps open the alert detail rather than the radar directly. Not verified on a device: iOS gestures
+(two-finger pan in the scroll view, scroll lock), `fullScreenModal` presentation. Details: apps/mobile/CLAUDE.md.
 
 ### Phase 3: radar screen
 

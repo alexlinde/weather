@@ -16,7 +16,7 @@ weather/
     grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
     weather/               # Weather Company proxy (routes, service, cache, schemas)
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
-    app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), +html.tsx
+    app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), radar.tsx, alert.tsx, +html.tsx
     features/weather/      # dashboard + per-location weather store
     features/locations/    # saved locations, search, switcher
     features/radar/        # GL radar map (three.js + expo-gl), WarningsLayer
@@ -73,7 +73,7 @@ Home station is `KCATRUCK306` (`WU_DEFAULT_STATION`).
 ## Multi-location
 
 `features/locations/` holds the persisted store (home + added locations, selection), search
-API and UI (`LocationSwitcher`, `LocationSourceLine`, `LocationsScreen`, shown by the
+API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
 `app/locations.tsx` modal). The weather store is keyed per location (`byLocation`);
 components read the selected one through `useSelectedLocationWeather`.
 
@@ -82,6 +82,9 @@ components read the selected one through `useSelectedLocationWeather`.
 - Renders its own Web-Mercator camera, raster basemap tiles, and ported GLSL shaders
   (composite / 3D stacked / volume). No MapLibre, no WebView.
 - GL host: `expo-gl` `GLView` on native, a WebGL2 `<canvas>` on web (platform-split `GLHost`).
+- Two views: the dashboard map (`RadarMap`, page gestures) and the `/radar` route (`RadarScreen`; params `lat`, `lon`,
+  `z`, `product`, `alert`). Each has its own GL context and controller; they share view state through
+  `radarView.store.ts` (camera, frame, mode, style, pin). See apps/mobile/CLAUDE.md.
 - Radar tiles and motion fields are fetched as raw bytes (`.bin`) on both web and native and
   uploaded straight into `DataTexture`s — no PNG decode anywhere (`features/radar/decode.ts`).
   Composite mode uses `composite-raw` tiles plus the `overview-raw` fallback; 3D/volume use
@@ -110,8 +113,8 @@ components read the selected one through `useSelectedLocationWeather`.
 `backend/alerts.py` proxies api.weather.gov (generic User-Agent): `GET /api/alerts/active`
 (warning polygons for the map) and `GET /api/alerts/point?lat=&lon=` (all alerts at a point).
 60 s cache, one shared in-flight fetch, stale fallback on upstream failure; tests, cancels,
-ended and superseded alerts are filtered out. Client: `features/alerts/` (`AlertBanner` under
-the location switcher; stores incl. `expandAlertId`), `features/radar/WarningsLayer.ts` (GL fill +
+ended and superseded alerts are filtered out. Client: `features/alerts/` (`AlertRows` under
+the header, `AlertDetailScreen` at `/alert?id=` with "Show on radar" → `/radar?alert=`), `features/radar/WarningsLayer.ts` (GL fill +
 halo + outline, screen-constant line width, near-plane trimming; renders above radar, below the
 pin), the Warnings toggle in `RadarControls`, warning lines in `RadarReadout`. Flash Flood
 Warning is deliberately green (#00FF00), not the NWS table's dark red, for contrast on the dark

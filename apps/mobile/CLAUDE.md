@@ -5,13 +5,35 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 
 ## Screen structure
 
-Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip row on top, then an `AlertBanner` (NWS alerts at the location; expandable), then:
-1. `HeroModule` — large temp, forecast condition icon/phrase, high/low, feels-like (when ≥ 1° off), wind (`LocationSourceLine` shows which station/distance backs a non-home location)
-2. `NowcastCard` (`features/nowcast/`, rain in N minutes; sits between the hero and the grid)
-3. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc (sensors without a value are hidden)
-4. `RadarMap` (`features/radar/`) — custom GL radar fed by the backend's MRMS pipeline, with mode (composite / 3D / volume), play/scrub, presets and legend controls
-5. `ForecastStrip` — horizontal 5-day forecast cards
-6. `HistoryChart` — 7-day high/low temperature bar chart
+Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667):
+1. `LocationHeader` — the location name is the switcher (opens `/locations`), settings gear, alert count pill
+2. `AlertRows` (`features/alerts/`) — ≤ 2 compact rows + "N more"; tap opens the alert detail (`/alert?id=`)
+3. `HeroModule` — temp, condition (today's daypart), H/L, feels-like (when ≥ 1° off) + wind, and the dense data line
+   (`denseDataItems`: dew, RH, pressure + tendency arrow from `pressureTrend.store.ts`, rain rate, UV, station id, distance, age; nulls hidden)
+4. `TodayBlock` — day/night phrases with precip %, sunrise/sunset, moonrise/moonset (+ phase; "no moonset today" when an event does not occur), and `NowcastCard` (one line when dry, chart when wet). No day length anywhere.
+5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
+
+Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), the Station section
+(`MeasurementGrid`: sensor tiles, wind dial, daylight arc) and `HistoryChart`.
+
+Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
+on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
+`app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
+which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
+Push taps open `/alert?id=`.
+
+Radar views share state, not GL: each mounted view (dashboard map, radar screen) has its own GL context and
+`RadarController`; `radarView.store.ts` holds camera, paused frame / play state, mode, preset / opacity / dBZ range,
+vertical scale and the pin. The focused view publishes; a view that mounts or regains focus applies it (product and
+warnings toggle are their own persisted stores). The unfocused dashboard map is suspended (`RadarController.suspend`:
+no render loop, animation or refresh). Unmount disposes the engine, scene GPU resources and renderer; the web GL host
+also forces context loss. Hover readout stays per view.
+
+Dashboard map gestures (`gestureMode="page"`): native — one-finger swipe scrolls the page, two fingers pan, pinch
+zooms, tap drops the pin, long-press drag moves it; the page scroll is locked while a map gesture is active. Web — a
+plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cmd + wheel and trackpad pinch zoom, mouse
+drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans). The radar screen keeps
+one-finger pan and wheel zoom.
 
 `app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: search, add, rename, delete). `app/+html.tsx` is the web root HTML (web-only).
 
@@ -22,8 +44,8 @@ Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip 
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, unit labels, formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
-- `features/radar/` — `RadarMap.tsx` entry; `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
-- `features/alerts/` — `AlertBanner`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location; `expandAlertId`), `alerts.utils.ts` (event colors, ranking)
+- `features/radar/` — `RadarMap.tsx` (dashboard) and `RadarScreen.tsx` (`/radar`); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
+- `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
 - `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarControls`, warning lines in `RadarReadout`
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
 - `features/push/` — `PushSettings` switch, `push.store.ts`, `usePushSync` (registration sync), `usePushNotifications` (tap routing, mounted in `app/_layout.tsx`), `pushDevice.native.ts` vs `pushDevice.ts` (web no-op)
@@ -71,7 +93,7 @@ Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.stor
 toggles the `dark` class on `<html>`. `app/+html.tsx` has a pre-paint script doing the same from
 localStorage, so the static export does not flash. `useTheme` reads `scheme.store.ts`, not
 NativeWind's `useColorScheme` (that hook subscribes during render and triggers React warnings).
-The settings (Appearance, Units) are on the Locations screen (gear button next to the chips).
+The settings (Appearance, Units) are on the Locations screen (gear button in the dashboard header).
 
 ## Testing
 
