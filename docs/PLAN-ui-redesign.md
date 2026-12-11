@@ -36,7 +36,8 @@ bands ("moderate rain"), and hiding product selection behind a sheet.
 │ 0 mm/h · UV 1 · KCATRUCK306 · 4m     │
 ├──────────────────────────────────────┤
 │ Today  Sunny, high 5°. Snow 20% tonight│ day + night phrase, precip %
-│ ☀↑ 7:10 AM   ☀↓ 4:37 PM   9h 27m     │  sunrise / sunset / day length
+│ ☀↑ 7:10 AM   ☀↓ 4:37 PM              │  sunrise / sunset
+│ ☾↑ 1:12 PM   ☾↓ 2:40 AM              │  moonrise / moonset (no day length)
 │ ☂ Dry for the next hour              │  nowcast: 1 line dry, chart row when wet
 ├──────────────────────────────────────┤
 │ ┌──────────────────────────────────┐ │  LIVE radar (animated, pin readout), shares the
@@ -158,7 +159,8 @@ visible; color tables and readout values unchanged. Details: docs/MRMS.md (Light
 
 ### Phase 2: dashboard layout
 
-- Above-the-fold layout per the wireframe, including sunrise/sunset in the today row.
+- Above-the-fold layout per the wireframe, including sunrise/sunset and, below them, moonrise/moonset in
+  the today block (day length removed, owner decision 2026-12-11).
 - Compact data line replaces the eight station tiles above the fold; full station section below.
 - One radar controller shared by the dashboard map and the radar screen (view carries over).
 - Gestures on the dashboard map: one-finger vertical swipe scrolls the page; two fingers pan and zoom;
