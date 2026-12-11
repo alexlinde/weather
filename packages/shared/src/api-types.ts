@@ -530,6 +530,10 @@ export interface components {
             sunset?: string | null;
             /** Moonphase */
             moonPhase?: string | null;
+            /** Moonrise */
+            moonrise?: string | null;
+            /** Moonset */
+            moonset?: string | null;
         };
         /** ForecastResponse */
         ForecastResponse: {

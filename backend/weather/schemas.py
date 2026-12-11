@@ -95,6 +95,9 @@ class ForecastDay(BaseModel):
     sunrise: Optional[str] = None
     sunset: Optional[str] = None
     moonPhase: Optional[str] = None
+    # Null when the moon does not rise (or set) on that calendar day.
+    moonrise: Optional[str] = None
+    moonset: Optional[str] = None
 
 
 class ForecastResponse(BaseModel):

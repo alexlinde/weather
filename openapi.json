@@ -1441,6 +1441,28 @@
               }
             ],
             "title": "Moonphase"
+          },
+          "moonrise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonrise"
+          },
+          "moonset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonset"
           }
         },
         "type": "object",

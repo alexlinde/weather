@@ -90,6 +90,10 @@ export const ForecastDaySchema = z.object({
   sunrise: z.string().nullable(),
   sunset: z.string().nullable(),
   moonPhase: z.string().nullable(),
+  // Null when the moon does not rise / set that day; optional until every
+  // backend serves the fields.
+  moonrise: z.string().nullable().optional(),
+  moonset: z.string().nullable().optional(),
 });
 
 export type ForecastDay = z.infer<typeof ForecastDaySchema>;
