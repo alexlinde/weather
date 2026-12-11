@@ -29,12 +29,72 @@ SEARCH_RANGE = 12
 MIN_DATA_FRACTION = 0.05
 MAX_DISP_DEG = 0.5
 
+# Bump when compute_motion_field's output changes for the same input: stored
+# fields with another (or no) version are treated as missing and recomputed
+# once, which also bumps the frame's motion_rev so clients refetch.
+#   1: integer-pixel argmax (0.08° steps)
+#   2: sub-pixel parabolic peak refinement (forward/backward averaged)
+MOTION_ALGO_VERSION = 2
+
+
+def _subpixel_offset(c_minus: float, c_0: float, c_plus: float) -> float | None:
+    """Offset of a 3-point parabola's vertex from the centre sample, in pixels.
+
+    Returns None when the peak is flat or not a strict maximum (no reliable
+    curvature), and clamps to ±0.5 px so refinement never leaves the integer
+    peak's cell.
+    """
+    denom = c_minus - 2.0 * c_0 + c_plus
+    if not (c_0 > 0.0 and denom < -1e-6 * abs(c_0)):
+        return None
+    return float(np.clip(0.5 * (c_minus - c_plus) / denom, -0.5, 0.5))
+
+
+def _peak_offsets(
+    block_zm: np.ndarray, image: np.ndarray, y: int, x: int,
+) -> tuple[float | None, float | None]:
+    """Sub-pixel (dy, dx) of the correlation of *block_zm* (zero-mean) with
+    *image* around the integer position (y, x) of its top-left corner.
+
+    The correlation is sampled at (y±1, x) and (y, x±1); an axis whose
+    neighbours fall outside *image* is not refined (None).
+    """
+    bh, bw = block_zm.shape
+    h, w = image.shape
+
+    def c(qy: int, qx: int) -> float:
+        return float(np.vdot(block_zm, image[qy : qy + bh, qx : qx + bw]))
+
+    if not (0 <= y <= h - bh and 0 <= x <= w - bw):
+        return None, None
+    c0 = c(y, x)
+    oy = _subpixel_offset(c(y - 1, x), c0, c(y + 1, x)) if 0 < y < h - bh else None
+    ox = _subpixel_offset(c(y, x - 1), c0, c(y, x + 1)) if 0 < x < w - bw else None
+    return oy, ox
+
+
+def _combine(fwd: float | None, bwd: float | None) -> float:
+    """Forward/backward sub-pixel offsets → one correction (backward is negated)."""
+    if fwd is not None and bwd is not None:
+        return 0.5 * (fwd - bwd)
+    if fwd is not None:
+        return fwd
+    if bwd is not None:
+        return -bwd
+    return 0.0
+
 
 def compute_motion_field(
     composite_a: np.ndarray,
     composite_b: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute displacement field between two composites via FFT block matching.
+
+    The integer correlation peak is refined to sub-pixel precision with a
+    3-point parabolic fit along each axis, averaged over a forward (A in B)
+    and a backward (B in A) fit; an axis is not refined where the peak is flat
+    or not a strict local maximum (e.g. at the search-window edge) or at the
+    grid edge. Displacements are therefore not quantised to whole 0.08° steps.
 
     Returns (U, V, confidence) arrays where:
         U: east-west displacement in degrees (positive = eastward)
@@ -94,10 +154,24 @@ def compute_motion_field(
 
             ref_y = y0 - sy0
             ref_x = x0 - sx0
-            dy_ds = peak_idx[0] - ref_y
-            dx_ds = peak_idx[1] - ref_x
-
             py, px = peak_idx
+            dy_ds = float(py - ref_y)
+            dx_ds = float(px - ref_x)
+            # Sub-pixel refinement, symmetric: the A block matched in B around
+            # the integer peak, and the B block at the peak matched back in A
+            # around the block's origin. Averaging the two cancels the bias a
+            # fixed block window gives a 3-point fit, so zero and whole-pixel
+            # motion stay exact.
+            qy, qx = y0 + int(dy_ds), x0 + int(dx_ds)
+            fwd = _peak_offsets(block_zm, b_ds, qy, qx)
+            bwd: tuple[float | None, float | None] = (None, None)
+            if qy >= 0 and qx >= 0:
+                b_blk = b_ds[qy : qy + block.shape[0], qx : qx + block.shape[1]]
+                if b_blk.shape == block.shape:
+                    bwd = _peak_offsets(b_blk - b_blk.mean(), a_ds, y0, x0)
+            dy_ds += _combine(fwd[0], bwd[0])
+            dx_ds += _combine(fwd[1], bwd[1])
+
             patch = search_zm[py : py + block.shape[0], px : px + block.shape[1]]
             patch_norm = np.linalg.norm(patch)
             if patch_norm > 1e-6 and patch.shape == block_zm.shape:
