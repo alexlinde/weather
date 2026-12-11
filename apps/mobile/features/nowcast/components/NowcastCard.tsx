@@ -11,8 +11,8 @@ import {
   precipTypeLabel,
   tickLabel,
   tickMinutes,
-  DRY_COLOR,
 } from '../nowcast.utils';
+import { useTheme } from '../../../shared/theme/theme';
 
 interface NowcastCardProps {
   locationId: string;
@@ -22,11 +22,12 @@ interface NowcastCardProps {
   testID?: string;
 }
 
-const CHART_HEIGHT = 64;
-const PAD = { top: 4, bottom: 16, left: 4, right: 4 };
+const CHART_HEIGHT = 72;
+const PAD = { top: 4, bottom: 20, left: 4, right: 4 };
 const BAR_GAP = 2;
 
 export function NowcastChart({ data, width, testID }: { data: NowcastResponse; width: number; testID?: string }) {
+  const { colors } = useTheme();
   const innerW = width - PAD.left - PAD.right;
   const innerH = CHART_HEIGHT - PAD.top - PAD.bottom;
   const n = data.steps.length;
@@ -43,7 +44,7 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
         x2={width - PAD.right}
         y1={PAD.top + innerH}
         y2={PAD.top + innerH}
-        stroke={DRY_COLOR}
+        stroke={colors.border}
         strokeWidth={1}
       />
       {data.steps.map((s) => {
@@ -60,7 +61,7 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
             width={barW}
             height={height}
             rx={1}
-            fill={intensityColor(s.intensity, data.precip_type)}
+            fill={s.intensity === 'none' ? colors['text-3'] : intensityColor(s.intensity, data.precip_type)}
             opacity={h > 0 ? barOpacity(s) : 0.6}
           />
         );
@@ -69,9 +70,9 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
         <SvgText
           key={m}
           x={Math.min(x(m) + barW / 2, width - PAD.right)}
-          y={CHART_HEIGHT - 3}
-          fontSize={9}
-          fill="#888888"
+          y={CHART_HEIGHT - 4}
+          fontSize={12}
+          fill={colors['text-3']}
           textAnchor={m === 0 ? 'start' : m === span ? 'end' : 'middle'}
         >
           {tickLabel(m, span)}
@@ -83,7 +84,7 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
           x2={x(data.horizon_min) + barW + BAR_GAP / 2}
           y1={PAD.top}
           y2={PAD.top + innerH}
-          stroke="#444444"
+          stroke={colors['text-3']}
           strokeDasharray="2,2"
         />
       )}
@@ -113,20 +114,19 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
   const chartW = width - 32 - 24; // mx-4 + p-3
 
   return (
-    <View className="mx-4 mb-4 bg-surface rounded-md border border-border p-3" testID={testID}>
-      <View className="flex-row items-center justify-between mb-1">
-        <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono">Next hour</Text>
-        <View className="flex-row items-center">
+    <View className="mx-4 mb-4 rounded-lg bg-surface p-3" testID={testID}>
+      <View className="mb-1 flex-row items-center justify-between gap-2">
+        <Text className="text-headline font-semibold text-text-1" accessibilityRole="header">
+          Next hour
+        </Text>
+        <View className="flex-row items-center gap-2">
           {typeLabel && (
-            <Text
-              className="text-xs font-mono text-accent border border-border rounded px-1.5 mr-2"
-              testID="nowcast-precip-type"
-            >
+            <Text className="text-label font-medium text-precip" testID="nowcast-precip-type">
               {typeLabel}
             </Text>
           )}
           {data && (
-            <Text className="text-xs font-mono text-text-muted" testID="nowcast-frame-age">
+            <Text className="text-caption text-text-3" testID="nowcast-frame-age">
               {frameAgeLabel(data.frame_timestamp, Date.now())}
             </Text>
           )}
@@ -134,17 +134,17 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
       </View>
       {data ? (
         <>
-          <Text className="text-text-primary text-base mb-2" testID="nowcast-summary">
+          <Text className="mb-2 text-body text-text-1" testID="nowcast-summary">
             {data.summary}
           </Text>
           <NowcastChart data={data} width={chartW} testID="nowcast-chart" />
         </>
       ) : loading ? (
-        <Text className="text-text-secondary font-mono text-xs" testID="nowcast-loading">
+        <Text className="text-body text-text-2" testID="nowcast-loading">
           Loading radar nowcast…
         </Text>
       ) : (
-        <Text className="text-text-secondary font-mono text-xs" testID="nowcast-error">
+        <Text className="text-body text-text-2" testID="nowcast-error">
           Radar nowcast unavailable
         </Text>
       )}

@@ -8,28 +8,20 @@ interface StatCardProps {
   testID?: string;
 }
 
+/**
+ * One station measurement. Renders nothing when the value is missing: a station
+ * without that sensor shows no tile rather than a dash.
+ */
 export function StatCard({ label, value, unit, sub, testID }: StatCardProps) {
-  const displayValue = value !== null && value !== undefined ? String(value) : '—';
-
+  if (value === null || value === undefined || value === '') return null;
   return (
-    <View
-      className="flex-col gap-0.5 p-3 bg-surface rounded-md border border-border"
-      testID={testID}
-    >
-      <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono">
-        {label}
-      </Text>
+    <View className="gap-0.5 rounded-lg bg-surface p-3" testID={testID}>
+      <Text className="text-label font-medium text-text-2">{label}</Text>
       <View className="flex-row items-baseline">
-        <Text className="text-2xl font-bold text-accent font-mono leading-tight">
-          {displayValue}
-        </Text>
-        {unit ? (
-          <Text className="text-sm text-text-secondary ml-1 font-mono">{unit}</Text>
-        ) : null}
+        <Text className="font-mono text-title text-text-1">{String(value)}</Text>
+        {unit ? <Text className="ml-1 text-label text-text-2">{unit}</Text> : null}
       </View>
-      {sub ? (
-        <Text className="text-xs text-text-muted font-mono">{sub}</Text>
-      ) : null}
+      {sub ? <Text className="text-caption text-text-3">{sub}</Text> : null}
     </View>
   );
 }

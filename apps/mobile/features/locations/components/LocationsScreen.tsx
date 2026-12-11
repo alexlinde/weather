@@ -6,8 +6,55 @@ import type { LocationResult } from '@weather-cloud/shared';
 import { useLocationsStore, type SavedLocation } from '../locations.store';
 import { searchLocations, MIN_SEARCH_QUERY_LENGTH } from '../locations.api';
 import { PushSettings } from '../../push/components/PushSettings';
+import { useWeatherStore } from '../../weather/weather.store';
+import { useAppearanceStore, type AppearanceMode } from '../../../shared/theme/appearance.store';
+import { useTheme } from '../../../shared/theme/theme';
+import { Segmented } from '../../../shared/ui/Segmented';
+import type { Units } from '../../weather/weather.utils';
 
 export const SEARCH_DEBOUNCE_MS = 300;
+
+/** Text-button hit area: >= 44 pt tall. */
+const ACTION = 'min-h-[44px] justify-center px-2';
+
+const APPEARANCE_OPTIONS = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const satisfies readonly { value: AppearanceMode; label: string }[];
+
+const UNIT_OPTIONS = [
+  { value: 'e', label: '°F, mph, in' },
+  { value: 'm', label: '°C, km/h, mm' },
+] as const satisfies readonly { value: Units; label: string }[];
+
+/** Appearance (System / Light / Dark) and units. */
+export function DisplaySettings() {
+  const mode = useAppearanceStore((s) => s.mode);
+  const setMode = useAppearanceStore((s) => s.setMode);
+  const units = useWeatherStore((s) => s.units);
+  const toggleUnits = useWeatherStore((s) => s.toggleUnits);
+  return (
+    <View className="mx-4 mb-3 gap-3 rounded-lg bg-surface p-3" testID="display-settings">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text className="text-body text-text-1">Appearance</Text>
+        <Segmented options={APPEARANCE_OPTIONS} value={mode} onChange={setMode} label="Appearance" testID="appearance" />
+      </View>
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text className="text-body text-text-1">Units</Text>
+        <Segmented
+          options={UNIT_OPTIONS}
+          value={units}
+          onChange={(u) => {
+            if (u !== units) toggleUnits();
+          }}
+          label="Units"
+          testID="units"
+        />
+      </View>
+    </View>
+  );
+}
 
 function SavedLocationRow({ location }: { location: SavedLocation }) {
   const router = useRouter();
@@ -29,7 +76,7 @@ function SavedLocationRow({ location }: { location: SavedLocation }) {
   if (editing) {
     return (
       <View
-        className="flex-row items-center border-b border-border px-4 py-3 gap-3"
+        className="flex-row items-center gap-3 border-b border-border px-4 py-2"
         testID={`saved-location-${location.id}`}
       >
         <TextInput
@@ -37,53 +84,59 @@ function SavedLocationRow({ location }: { location: SavedLocation }) {
           onChangeText={setDraft}
           autoFocus
           onSubmitEditing={save}
-          className="flex-1 text-text-primary font-mono text-base border border-border rounded px-2 py-1"
+          className="flex-1 rounded-md border border-border bg-surface px-2 py-2 text-body text-text-1"
           testID={`rename-input-${location.id}`}
         />
-        <TouchableOpacity onPress={save} testID={`rename-save-${location.id}`}>
-          <Text className="text-accent font-mono text-sm">Save</Text>
+        <TouchableOpacity onPress={save} className={ACTION} testID={`rename-save-${location.id}`}>
+          <Text className="text-body font-medium text-accent">Save</Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => {
             setDraft(location.name);
             setEditing(false);
           }}
+          className={ACTION}
           testID={`rename-cancel-${location.id}`}
         >
-          <Text className="text-text-secondary font-mono text-sm">Cancel</Text>
+          <Text className="text-body text-text-2">Cancel</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
   return (
-    <View className="flex-row items-center border-b border-border px-4 py-3 gap-3">
+    <View className="flex-row items-center gap-1 border-b border-border px-4">
       <TouchableOpacity
-        className="flex-1"
+        className="min-h-[52px] flex-1 justify-center py-2"
+        accessibilityRole="button"
         onPress={() => {
           selectLocation(location.id);
           router.back();
         }}
         testID={`saved-location-${location.id}`}
       >
-        <Text className="text-text-primary font-mono text-base">{location.name}</Text>
-        {!!subtitle && <Text className="text-text-secondary font-mono text-xs">{subtitle}</Text>}
+        <Text className="text-body font-medium text-text-1">{location.name}</Text>
+        {!!subtitle && <Text className="text-label text-text-2">{subtitle}</Text>}
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => {
           setDraft(location.name);
           setEditing(true);
         }}
+        className={ACTION}
+        accessibilityLabel={`Rename ${location.name}`}
         testID={`rename-location-${location.id}`}
       >
-        <Text className="text-accent font-mono text-sm">Rename</Text>
+        <Text className="text-label font-medium text-accent">Rename</Text>
       </TouchableOpacity>
       {!location.isHome && (
         <TouchableOpacity
           onPress={() => removeLocation(location.id)}
+          className={ACTION}
+          accessibilityLabel={`Delete ${location.name}`}
           testID={`delete-location-${location.id}`}
         >
-          <Text className="text-red-400 font-mono text-sm">Delete</Text>
+          <Text className="text-label font-medium text-danger">Delete</Text>
         </TouchableOpacity>
       )}
     </View>
@@ -92,6 +145,7 @@ function SavedLocationRow({ location }: { location: SavedLocation }) {
 
 export function LocationsScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const locations = useLocationsStore((s) => s.locations);
   const addLocation = useLocationsStore((s) => s.addLocation);
   const [query, setQuery] = useState('');
@@ -136,10 +190,12 @@ export function LocationsScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="locations-screen">
-      <View className="flex-row items-center justify-between px-4 pt-4 pb-2">
-        <Text className="text-text-primary font-mono text-lg font-bold">Locations</Text>
-        <TouchableOpacity onPress={() => router.back()} testID="locations-done">
-          <Text className="text-accent font-mono text-base">Done</Text>
+      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
+        <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
+          Locations
+        </Text>
+        <TouchableOpacity onPress={() => router.back()} className={ACTION} accessibilityRole="button" testID="locations-done">
+          <Text className="text-body font-semibold text-accent">Done</Text>
         </TouchableOpacity>
       </View>
       <View className="px-4 pb-3">
@@ -147,10 +203,10 @@ export function LocationsScreen() {
           value={query}
           onChangeText={setQuery}
           placeholder="Search city, ZIP or address"
-          placeholderTextColor="#444444"
+          placeholderTextColor={colors['text-3']}
           autoCorrect={false}
           autoCapitalize="none"
-          className="text-text-primary font-mono text-base bg-surface border border-border rounded px-3 py-2"
+          className="rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-1"
           testID="location-search-input"
         />
       </View>
@@ -158,15 +214,15 @@ export function LocationsScreen() {
       {active ? (
         <View className="flex-1">
           {searching && (
-            <ActivityIndicator color="#f5c842" className="mt-4" testID="location-search-loading" />
+            <ActivityIndicator color={colors.accent} className="mt-4" testID="location-search-loading" />
           )}
           {!searching && searchError && (
-            <Text className="text-red-400 font-mono text-sm px-4 mt-2" testID="location-search-error">
+            <Text className="mt-2 px-4 text-body text-danger" testID="location-search-error">
               {searchError}
             </Text>
           )}
           {!searching && !searchError && results.length === 0 && (
-            <Text className="text-text-secondary font-mono text-sm px-4 mt-2" testID="location-search-empty">
+            <Text className="mt-2 px-4 text-body text-text-2" testID="location-search-empty">
               No results
             </Text>
           )}
@@ -177,13 +233,14 @@ export function LocationsScreen() {
               keyExtractor={(r, i) => r.placeId ?? `${r.lat},${r.lon},${i}`}
               renderItem={({ item, index }) => (
                 <TouchableOpacity
-                  className="border-b border-border px-4 py-3"
+                  className="min-h-[52px] justify-center border-b border-border px-4 py-2"
+                  accessibilityRole="button"
                   onPress={() => onPick(item)}
                   testID={`location-result-${index}`}
                 >
-                  <Text className="text-text-primary font-mono text-base">{item.name}</Text>
+                  <Text className="text-body font-medium text-text-1">{item.name}</Text>
                   {!!item.context && (
-                    <Text className="text-text-secondary font-mono text-xs">{item.context}</Text>
+                    <Text className="text-label text-text-2">{item.context}</Text>
                   )}
                 </TouchableOpacity>
               )}
@@ -196,7 +253,13 @@ export function LocationsScreen() {
           keyboardShouldPersistTaps="handled"
           keyExtractor={(l) => l.id}
           renderItem={({ item }) => <SavedLocationRow location={item} />}
-          ListHeaderComponent={<PushSettings />}
+          ListHeaderComponent={
+            <>
+              <DisplaySettings />
+              <PushSettings />
+              <Text className="px-4 pb-1 pt-3 text-label font-medium text-text-2">Saved locations</Text>
+            </>
+          }
           testID="saved-locations-list"
         />
       )}

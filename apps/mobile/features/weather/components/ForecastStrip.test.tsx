@@ -1,3 +1,4 @@
+import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import { ForecastStrip } from './ForecastStrip';
 import type { ForecastDay } from '@weather-cloud/shared';
@@ -54,7 +55,7 @@ const mockForecast: ForecastDay[] = [
 describe('ForecastStrip', () => {
   it('renders the section header', async () => {
     await render(<ForecastStrip forecast={mockForecast} units="e" />);
-    expect(screen.getByText('5-Day Forecast')).toBeTruthy();
+    expect(screen.getByText('5-day forecast')).toBeTruthy();
   });
 
   it('shows Today for the first card', async () => {

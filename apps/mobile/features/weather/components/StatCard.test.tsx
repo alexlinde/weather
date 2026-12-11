@@ -1,3 +1,4 @@
+import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import { StatCard } from './StatCard';
 
@@ -9,9 +10,10 @@ describe('StatCard', () => {
     expect(screen.getByText('%')).toBeTruthy();
   });
 
-  it('renders — when value is null', async () => {
-    await render(<StatCard label="Pressure" value={null} unit="inHg" />);
-    expect(screen.getByText('—')).toBeTruthy();
+  it('renders nothing when value is null (missing sensor)', async () => {
+    await render(<StatCard label="Pressure" value={null} unit="inHg" testID="card" />);
+    expect(screen.queryByTestId('card')).toBeNull();
+    expect(screen.queryByText('Pressure')).toBeNull();
   });
 
   it('renders optional sub text when provided', async () => {

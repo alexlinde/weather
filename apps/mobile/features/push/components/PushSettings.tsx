@@ -3,6 +3,7 @@ import { ActivityIndicator, Switch, Text, TouchableOpacity, View } from 'react-n
 import { useLocationsStore } from '../../locations/locations.store';
 import { pushUnavailable, usePushStore, type PushStatus } from '../push.store';
 import { toPushLocations } from '../push.utils';
+import { useTheme } from '../../../shared/theme/theme';
 import { PUSH_SUPPORTED, openNotificationSettings } from '../pushDevice';
 
 const UNAVAILABLE_TEXT: Readonly<Record<string, string>> = {
@@ -43,6 +44,7 @@ export function PushSettings({ testID = 'push-settings' }: { testID?: string }) 
   const enable = usePushStore((s) => s.enable);
   const disable = usePushStore((s) => s.disable);
   const sendTest = usePushStore((s) => s.sendTest);
+  const { colors } = useTheme();
   const count = useLocationsStore((s) => toPushLocations(s.locations).length);
 
   if (!PUSH_SUPPORTED) return null;
@@ -52,31 +54,32 @@ export function PushSettings({ testID = 'push-settings' }: { testID?: string }) 
   const working = status === 'working';
 
   return (
-    <View className="mx-4 mb-3 rounded border border-border bg-surface px-3 py-3" testID={testID}>
+    <View className="mx-4 mb-3 rounded-lg bg-surface p-3" testID={testID}>
       <View className="flex-row items-center gap-3">
-        <Text className="flex-1 text-text-primary font-mono text-sm">
+        <Text className="flex-1 text-body text-text-1">
           Alert me about warnings, watches & advisories
         </Text>
-        {working && <ActivityIndicator color="#f5c842" testID="push-working" />}
+        {working && <ActivityIndicator color={colors.accent} testID="push-working" />}
         <Switch
           value={enabled && !unavailable}
           disabled={unavailable !== null || working}
           onValueChange={(on) => void (on ? enable() : disable())}
-          trackColor={{ true: '#f5c842', false: '#1e1e1e' }}
+          trackColor={{ true: colors.accent, false: colors.border }}
+          accessibilityLabel="Alert me about warnings, watches and advisories"
           testID="push-switch"
         />
       </View>
       {text && (
         <Text
-          className={`mt-2 font-mono text-xs ${shown === 'error' || shown === 'denied' ? 'text-red-400' : 'text-text-secondary'}`}
+          className={`mt-2 text-label ${shown === 'error' || shown === 'denied' ? 'text-danger' : 'text-text-2'}`}
           testID="push-status"
         >
           {text}
         </Text>
       )}
       {shown === 'denied' && (
-        <TouchableOpacity onPress={openNotificationSettings} testID="push-open-settings">
-          <Text className="mt-1 text-accent font-mono text-xs">Open Settings</Text>
+        <TouchableOpacity onPress={openNotificationSettings} className="min-h-[44px] justify-center" testID="push-open-settings">
+          <Text className="text-label font-medium text-accent">Open Settings</Text>
         </TouchableOpacity>
       )}
       {enabled && status === 'enabled' && (
@@ -84,19 +87,20 @@ export function PushSettings({ testID = 'push-settings' }: { testID?: string }) 
           <TouchableOpacity
             onPress={() => void sendTest()}
             disabled={testState === 'sending'}
+            className="min-h-[44px] justify-center"
             testID="push-test"
           >
-            <Text className="text-accent font-mono text-sm">
+            <Text className="text-body font-medium text-accent">
               {testState === 'sending' ? 'Sending…' : 'Send test notification'}
             </Text>
           </TouchableOpacity>
           {testState === 'sent' && (
-            <Text className="text-text-secondary font-mono text-xs" testID="push-test-result">
+            <Text className="text-label text-text-2" testID="push-test-result">
               Sent
             </Text>
           )}
           {testState === 'error' && (
-            <Text className="text-red-400 font-mono text-xs" testID="push-test-result">
+            <Text className="text-label text-danger" testID="push-test-result">
               {testError ?? 'Failed'}
             </Text>
           )}

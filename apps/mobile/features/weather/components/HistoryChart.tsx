@@ -2,6 +2,8 @@ import { View, Text, useWindowDimensions } from 'react-native';
 import Svg, { Rect, Line, Circle, Text as SvgText, G } from 'react-native-svg';
 import type { HistoryDay } from '@weather-cloud/shared';
 import { UNIT_LABELS, type Units } from '../weather.utils';
+import { useTheme, withAlpha, fonts } from '../../../shared/theme/theme';
+import { SectionHeader } from '../../../shared/ui/SectionHeader';
 
 interface HistoryChartProps {
   history: HistoryDay[];
@@ -11,11 +13,12 @@ interface HistoryChartProps {
 }
 
 const CHART_HEIGHT = 120;
-const PADDING = { top: 12, bottom: 24, left: 36, right: 12 };
+const PADDING = { top: 12, bottom: 24, left: 40, right: 12 };
 const BAR_GAP = 6;
 
 export function HistoryChart({ history, currentTemp, units, testID }: HistoryChartProps) {
   const { width } = useWindowDimensions();
+  const { colors } = useTheme();
   const labels = UNIT_LABELS[units];
 
   // Filter out days with no data
@@ -47,11 +50,9 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
   }
 
   return (
-    <View className="mx-4 mb-4" testID={testID}>
-      <Text className="text-xs tracking-widest text-text-secondary uppercase font-mono mb-2">
-        7-Day Temperature History
-      </Text>
-      <View className="bg-surface rounded-md border border-border overflow-hidden">
+    <View className="mb-4" testID={testID}>
+      <SectionHeader title="7-day temperature history" />
+      <View className="mx-4 overflow-hidden rounded-lg bg-surface">
         <Svg width={chartW} height={CHART_HEIGHT + 4} viewBox={`0 0 ${chartW} ${CHART_HEIGHT + 4}`}>
           <G x={PADDING.left} y={PADDING.top}>
             {/* Y-axis grid lines and labels */}
@@ -64,7 +65,7 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     y1={y}
                     x2={innerW}
                     y2={y}
-                    stroke="#1e1e1e"
+                    stroke={colors.border}
                     strokeWidth={1}
                     strokeDasharray="4,4"
                   />
@@ -72,9 +73,9 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     x={-4}
                     y={y}
                     textAnchor="end"
-                    fontSize={8}
-                    fill="#888"
-                    fontFamily="monospace"
+                    fontSize={12}
+                    fill={colors['text-3']}
+                    fontFamily={fonts.mono}
                     alignmentBaseline="middle"
                   >
                     {t}°
@@ -108,7 +109,7 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     y={barTop}
                     width={barW}
                     height={barHeight}
-                    fill={isToday ? '#f5c842' : 'rgba(245,200,66,0.35)'}
+                    fill={isToday ? colors['text-2'] : withAlpha(colors['text-2'], 0.35)}
                     rx={2}
                   />
                   {/* Day label */}
@@ -116,9 +117,9 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     x={x + barW / 2}
                     y={innerH + 12}
                     textAnchor="middle"
-                    fontSize={8}
-                    fill="#888"
-                    fontFamily="monospace"
+                    fontSize={12}
+                    fill={colors['text-3']}
+                    fontFamily={fonts.mono}
                   >
                     {dayLabel}
                   </SvgText>
@@ -128,8 +129,8 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                       cx={x + barW / 2}
                       cy={currentTempY}
                       r={4}
-                      fill="#f5c842"
-                      stroke="#080808"
+                      fill={colors['text-1']}
+                      stroke={colors.surface}
                       strokeWidth={1.5}
                     />
                   )}
@@ -140,22 +141,20 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
         </Svg>
 
         {/* Precipitation row */}
-        <View className="flex-row px-4 py-2 gap-1 border-t border-border">
-          {validDays.map((d) => (
-            <View key={d.date} className="items-center flex-1">
-              {d.precipTotal !== null && d.precipTotal > 0 ? (
-                <Text style={{ color: '#4a90d9', fontSize: 8, fontFamily: 'monospace' }}>
-                  {d.precipTotal.toFixed(1)}
-                </Text>
-              ) : (
-                <Text style={{ color: '#333', fontSize: 8, fontFamily: 'monospace' }}>—</Text>
-              )}
+        {validDays.some((d) => d.precipTotal !== null && d.precipTotal > 0) && (
+          <View className="border-t border-border pb-2 pt-2" style={{ paddingLeft: PADDING.left, paddingRight: PADDING.right }}>
+            <View className="flex-row" style={{ gap: BAR_GAP }}>
+              {validDays.map((d) => (
+                <View key={d.date} className="items-center" style={{ width: barW }}>
+                  <Text className="font-mono text-caption text-precip">
+                    {d.precipTotal !== null && d.precipTotal > 0 ? d.precipTotal.toFixed(units === 'e' ? 2 : 1) : ''}
+                  </Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-        <Text className="text-xs text-text-muted font-mono text-center pb-2">
-          Precipitation ({labels.precip})
-        </Text>
+            <Text className="mt-1 text-caption text-text-3">Precipitation ({labels.precip})</Text>
+          </View>
+        )}
       </View>
     </View>
   );

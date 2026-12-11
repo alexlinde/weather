@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import { StatCard } from './StatCard';
 import { WindDial } from './WindDial';
 import { UVBar } from './UVBar';
 import { SunArc } from './SunArc';
-import { UNIT_LABELS, type Units } from '../weather.utils';
+import { roundTo, UNIT_LABELS, type Units } from '../weather.utils';
 
 interface MeasurementGridProps {
   current: CurrentObservation;
@@ -14,84 +15,59 @@ interface MeasurementGridProps {
   testID?: string;
 }
 
-function round1(n: number | null): number | null {
-  return n !== null ? Math.round(n * 10) / 10 : null;
-}
-
-function round(n: number | null): number | null {
-  return n !== null ? Math.round(n) : null;
+/** Half-width tiles for the station sensors that have a value (D-3: nulls are hidden). */
+export function stationTiles(current: CurrentObservation, units: Units): ReactNode[] {
+  const labels = UNIT_LABELS[units];
+  const precipDigits = units === 'e' ? 2 : 1;
+  const tiles: ReactNode[] = [];
+  const add = (key: string, node: ReactNode, present: boolean) => {
+    if (present) tiles.push(<View key={key} className="min-w-[44%] flex-1">{node}</View>);
+  };
+  add('humidity', <StatCard label="Humidity" value={roundTo(current.humidity)} unit="%" testID="stat-humidity" />, current.humidity !== null);
+  add('dew', <StatCard label="Dew point" value={roundTo(current.dewPoint)} unit={labels.temp} testID="stat-dewpoint" />, current.dewPoint !== null);
+  add(
+    'pressure',
+    <StatCard
+      label="Pressure"
+      value={roundTo(current.pressure, units === 'e' ? 2 : 1)}
+      unit={labels.pressure}
+      testID="stat-pressure"
+    />,
+    current.pressure !== null,
+  );
+  add(
+    'precip',
+    <StatCard
+      label="Precip rate"
+      value={roundTo(current.precipRate, precipDigits)}
+      unit={labels.precipRate}
+      sub={current.precipTotal !== null ? `Today ${roundTo(current.precipTotal, precipDigits)} ${labels.precip}` : undefined}
+      testID="stat-precip"
+    />,
+    current.precipRate !== null,
+  );
+  add('solar', <StatCard label="Solar radiation" value={roundTo(current.solarRadiation)} unit="W/m²" testID="stat-solar" />, current.solarRadiation !== null);
+  add('uv', <UVBar uv={current.uv} testID="stat-uv" />, current.uv !== null);
+  return tiles;
 }
 
 export function MeasurementGrid({ current, forecast, units, testID }: MeasurementGridProps) {
-  const labels = UNIT_LABELS[units];
-
-  // Get today's sunrise/sunset from forecast day 0
   const today = forecast[0] ?? null;
-
   return (
     <View className="px-4 pb-2" testID={testID}>
       <View className="flex-row flex-wrap gap-2">
-        {/* Two-column grid items */}
-        <View className="flex-1 min-w-[44%]">
-          <StatCard
-            label="Humidity"
-            value={round(current.humidity)}
-            unit="%"
-            testID="stat-humidity"
-          />
-        </View>
-        <View className="flex-1 min-w-[44%]">
-          <StatCard
-            label="Dew Point"
-            value={round(current.dewPoint)}
-            unit={labels.temp}
-            testID="stat-dewpoint"
-          />
-        </View>
-        <View className="flex-1 min-w-[44%]">
-          <StatCard
-            label="Pressure"
-            value={round1(current.pressure)}
-            unit={labels.pressure}
-            testID="stat-pressure"
-          />
-        </View>
-        <View className="flex-1 min-w-[44%]">
-          <StatCard
-            label="Precip Rate"
-            value={round1(current.precipRate)}
-            unit={labels.precipRate}
-            sub={`Total: ${current.precipTotal ?? '—'} ${labels.precip}`}
-            testID="stat-precip"
-          />
-        </View>
-        <View className="flex-1 min-w-[44%]">
-          <StatCard
-            label="Solar Rad"
-            value={round(current.solarRadiation)}
-            unit="W/m²"
-            testID="stat-solar"
-          />
-        </View>
-        <View className="flex-1 min-w-[44%]">
-          <UVBar uv={current.uv} testID="stat-uv" />
-        </View>
-        {/* Full-width items */}
+        {stationTiles(current, units)}
         <View className="w-full">
           <WindDial
-            speed={round(current.windSpeed)}
-            gust={round(current.windGust)}
+            speed={roundTo(current.windSpeed)}
+            gust={roundTo(current.windGust)}
             dir={current.windDir}
             units={units}
             testID="stat-wind"
           />
         </View>
         <View className="w-full">
-          <SunArc
-            sunrise={today?.sunrise ?? null}
-            sunset={today?.sunset ?? null}
-            testID="stat-sun"
-          />
+          <SunArc sunrise={today?.sunrise ?? null} sunset={today?.sunset ?? null} testID="stat-sun" />
         </View>
       </View>
     </View>

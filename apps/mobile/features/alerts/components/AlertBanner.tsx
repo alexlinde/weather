@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { alertColor, formatUntil, type PointAlert } from '../alerts.utils';
+import { Icon } from '../../../shared/ui/Icon';
 import { POINT_ALERTS_REFRESH_MS, pointKey, usePointAlertsStore } from '../pointAlerts.store';
 
 interface AlertBannerProps {
@@ -66,43 +67,50 @@ function AlertCard({ alert, testID }: { alert: PointAlert; testID: string }) {
   return (
     <Pressable
       onPress={() => hasMore && setExpanded((v) => !v)}
-      className="rounded-lg border bg-surface px-3 py-2"
-      style={{ borderColor: color, borderLeftWidth: 4 }}
+      className="flex-row overflow-hidden rounded-lg bg-surface"
       accessibilityRole="button"
       accessibilityState={{ expanded }}
       accessibilityLabel={`${alert.event}${until ? `, ${until}` : ''}`}
       testID={testID}
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <Text className="flex-1 text-sm font-bold" style={{ color }} testID={`${testID}-event`}>
-          {alert.event}
-        </Text>
-        {until && (
-          <Text className="text-text-secondary font-mono text-xs" testID={`${testID}-until`}>
-            {until}
+      {/* Event color marks the hazard only; text stays in theme roles for contrast in both modes. */}
+      <View style={{ width: 5, backgroundColor: color }} testID={`${testID}-swatch`} />
+      <View className="flex-1 px-3 py-2.5">
+        <View className="flex-row items-center gap-2">
+          <Icon name="alert" size={18} color={color} />
+          <Text className="flex-1 text-body font-semibold text-text-1" testID={`${testID}-event`}>
+            {alert.event}
           </Text>
+          {until && (
+            <Text className="text-label text-text-2" style={{ fontVariant: ['tabular-nums'] }} testID={`${testID}-until`}>
+              {until}
+            </Text>
+          )}
+        </View>
+        {alert.headline ? (
+          <Text className="mt-1 text-label text-text-2" testID={`${testID}-headline`}>
+            {alert.headline}
+          </Text>
+        ) : null}
+        {expanded && alert.description ? (
+          <Text className="mt-2 text-body text-text-1" testID={`${testID}-description`}>
+            {alert.description.trim()}
+          </Text>
+        ) : null}
+        {expanded && alert.instruction ? (
+          <Text className="mt-2 text-body font-semibold text-text-1" testID={`${testID}-instruction`}>
+            {alert.instruction.trim()}
+          </Text>
+        ) : null}
+        {hasMore && (
+          <View className="mt-1 flex-row items-center gap-0.5">
+            <Text className="text-label font-medium text-accent" testID={`${testID}-toggle`}>
+              {expanded ? 'Show less' : 'Show details'}
+            </Text>
+            <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={16} role="accent" />
+          </View>
         )}
       </View>
-      {alert.headline ? (
-        <Text className="text-text-primary mt-1 text-xs" testID={`${testID}-headline`}>
-          {alert.headline}
-        </Text>
-      ) : null}
-      {expanded && alert.description ? (
-        <Text className="text-text-primary mt-2 text-xs leading-5" testID={`${testID}-description`}>
-          {alert.description.trim()}
-        </Text>
-      ) : null}
-      {expanded && alert.instruction ? (
-        <Text className="mt-2 text-xs font-bold leading-5 text-accent" testID={`${testID}-instruction`}>
-          {alert.instruction.trim()}
-        </Text>
-      ) : null}
-      {hasMore && (
-        <Text className="text-text-secondary mt-1 text-[10px]" testID={`${testID}-toggle`}>
-          {expanded ? 'Show less' : 'Tap for details'}
-        </Text>
-      )}
     </Pressable>
   );
 }

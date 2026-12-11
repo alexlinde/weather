@@ -13,7 +13,7 @@ interface Props {
 
 export function LocationSourceLine({ location, current, now, testID }: Props) {
   return (
-    <Text className="text-text-muted font-mono text-xs px-4 pt-2" testID={testID}>
+    <Text className="px-4 pt-1 text-caption text-text-3" testID={testID}>
       {formatSourceLine(location, current, now ?? Date.now())}
     </Text>
   );

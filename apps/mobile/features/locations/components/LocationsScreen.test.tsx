@@ -4,6 +4,8 @@ import type { LocationResult } from '@weather-cloud/shared';
 import { LocationsScreen } from './LocationsScreen';
 import { useLocationsStore, makeHomeLocation } from '../locations.store';
 import { searchLocations } from '../locations.api';
+import { useAppearanceStore } from '../../../shared/theme/appearance.store';
+import { useWeatherStore } from '../../weather/weather.store';
 
 const mockBack = jest.fn();
 jest.mock('expo-router', () => ({
@@ -142,5 +144,23 @@ describe('LocationsScreen', () => {
     await render(<LocationsScreen />);
     await fireEvent.press(screen.getByTestId('locations-done'));
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('sets the appearance mode', async () => {
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('appearance-dark'));
+    expect(useAppearanceStore.getState().mode).toBe('dark');
+    await fireEvent.press(screen.getByTestId('appearance-system'));
+    expect(useAppearanceStore.getState().mode).toBe('system');
+  });
+
+  it('switches units only when a different unit is picked', async () => {
+    const toggleUnits = jest.fn();
+    useWeatherStore.setState({ units: 'e', toggleUnits });
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('units-e'));
+    expect(toggleUnits).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('units-m'));
+    expect(toggleUnits).toHaveBeenCalledTimes(1);
   });
 });
