@@ -192,3 +192,147 @@ export const UNIT_LABELS = {
 } as const;
 
 export type Units = 'e' | 'm';
+
+// ── Dense data line ─────────────────────────────────────────────────────────
+
+export interface DataItem {
+  key: string;
+  /** Short sans label ("Dew", "RH"); null for self-explanatory values. */
+  label: string | null;
+  /** Mono value text including its unit. */
+  value: string;
+}
+
+/** "now", "4m", "2h" since an observation epoch (s); null when unknown. */
+export function compactAge(epochS: number | null | undefined, nowMs: number): string | null {
+  if (epochS === null || epochS === undefined || !Number.isFinite(epochS)) return null;
+  const min = Math.floor((nowMs - epochS * 1000) / 60000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  return `${Math.floor(min / 60)}h`;
+}
+
+const TREND_ARROW = { rising: '↗', falling: '↘', steady: '→' } as const;
+
+/**
+ * The dense conditions line: dew point, RH, pressure (+ tendency arrow), rain
+ * rate, UV, then the station id (with distance for a nearest-station location)
+ * and observation age. Null sensors are left out.
+ */
+export function denseDataItems(
+  current: Pick<
+    CurrentObservation,
+    'dewPoint' | 'humidity' | 'pressure' | 'precipRate' | 'uv' | 'stationId' | 'observationEpoch' | 'distanceMi'
+  >,
+  units: Units,
+  opts: { trend?: 'rising' | 'falling' | 'steady' | null; nowMs: number },
+): DataItem[] {
+  const l = UNIT_LABELS[units];
+  const out: DataItem[] = [];
+  if (current.dewPoint !== null) out.push({ key: 'dew', label: 'Dew', value: `${Math.round(current.dewPoint)}°` });
+  if (current.humidity !== null) out.push({ key: 'rh', label: 'RH', value: `${Math.round(current.humidity)}%` });
+  if (current.pressure !== null) {
+    const p = current.pressure.toFixed(units === 'e' ? 2 : 1);
+    const arrow = opts.trend ? ` ${TREND_ARROW[opts.trend]}` : '';
+    out.push({ key: 'pressure', label: null, value: `${p} ${l.pressure}${arrow}` });
+  }
+  if (current.precipRate !== null) {
+    const r = roundTo(current.precipRate, units === 'e' ? 2 : 1);
+    out.push({ key: 'rain', label: 'Rain', value: `${r} ${l.precipRate}` });
+  }
+  if (current.uv !== null) out.push({ key: 'uv', label: 'UV', value: `${Math.round(current.uv)}` });
+  const station = [current.stationId];
+  if (typeof current.distanceMi === 'number') station.push(`${current.distanceMi.toFixed(1)} mi`);
+  const age = compactAge(current.observationEpoch, opts.nowMs);
+  if (age) station.push(age);
+  out.push({ key: 'station', label: null, value: station.join(' · ') });
+  return out;
+}
+
+// ── 5-day range bars ────────────────────────────────────────────────────────
+
+export interface RangeScale {
+  min: number;
+  max: number;
+}
+
+/** Shared scale for the 5-day high–low bars (all lows/highs), or null without data. */
+export function rangeScale(days: readonly Pick<ForecastDay, 'tempHigh' | 'tempLow'>[]): RangeScale | null {
+  const vals: number[] = [];
+  for (const d of days) {
+    if (d.tempHigh !== null) vals.push(d.tempHigh);
+    if (d.tempLow !== null) vals.push(d.tempLow);
+  }
+  if (vals.length === 0) return null;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  return max > min ? { min, max } : { min: min - 1, max: max + 1 };
+}
+
+/**
+ * Left offset and width of one day's bar as fractions (0–1) of the track. A
+ * missing end (e.g. today's high after the day part drops) collapses to the
+ * other one.
+ */
+export function rangeBar(
+  day: Pick<ForecastDay, 'tempHigh' | 'tempLow'>,
+  scale: RangeScale,
+): { left: number; width: number } | null {
+  const lo = day.tempLow ?? day.tempHigh;
+  const hi = day.tempHigh ?? day.tempLow;
+  if (lo === null || hi === null) return null;
+  const span = scale.max - scale.min;
+  const clamp = (v: number) => Math.max(0, Math.min(1, (v - scale.min) / span));
+  const a = clamp(Math.min(lo, hi));
+  const b = clamp(Math.max(lo, hi));
+  return { left: a, width: Math.max(b - a, 0.02) };
+}
+
+/** Precip chance worth showing on a 5-day row (≥ 20 %): the higher of day/night, else null. */
+export function significantPrecip(
+  day: Pick<ForecastDay, 'dayPrecipChance' | 'nightPrecipChance'>,
+  threshold = 20,
+): number | null {
+  const p = Math.max(day.dayPrecipChance ?? -1, day.nightPrecipChance ?? -1);
+  return p >= threshold ? Math.round(p) : null;
+}
+
+// ── Today block ─────────────────────────────────────────────────────────────
+
+export interface TodayPhrase {
+  label: string;
+  phrase: string;
+  precip: number | null;
+}
+
+/** Today's day part (if still present) and tonight, with precip chance. */
+export function todayPhrases(today: ForecastDay | null | undefined): TodayPhrase[] {
+  if (!today) return [];
+  const out: TodayPhrase[] = [];
+  const pct = (p: number | null) => (p !== null && p > 0 ? Math.round(p) : null);
+  if (today.dayPhrase) out.push({ label: 'Today', phrase: today.dayPhrase, precip: pct(today.dayPrecipChance) });
+  if (today.nightPhrase) out.push({ label: 'Tonight', phrase: today.nightPhrase, precip: pct(today.nightPrecipChance) });
+  return out;
+}
+
+export interface MoonTimes {
+  /** Formatted local time, or null when the moon does not rise that day. */
+  rise: string | null;
+  set: string | null;
+  phase: string | null;
+}
+
+/**
+ * Moonrise / moonset for a forecast day. Null when the backend sent neither
+ * field (older API); a day without one of the events keeps the other.
+ */
+export function moonTimes(
+  day: Pick<ForecastDay, 'moonrise' | 'moonset' | 'moonPhase'> | null | undefined,
+): MoonTimes | null {
+  if (!day || (day.moonrise === undefined && day.moonset === undefined)) return null;
+  const fmt = (iso: string | null | undefined) => {
+    const t = formatTime(iso ?? null);
+    return t === '—' ? null : t;
+  };
+  return { rise: fmt(day.moonrise), set: fmt(day.moonset), phase: day.moonPhase ?? null };
+}

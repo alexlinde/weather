@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { View, Text, useWindowDimensions } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, Text, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Line, Text as SvgText } from 'react-native-svg';
 import type { NowcastResponse } from '@weather-cloud/shared';
 import { useNowcastStore, EMPTY_LOCATION_NOWCAST, NOWCAST_POLL_MS } from '../nowcast.store';
@@ -7,12 +7,14 @@ import {
   barHeightFraction,
   barOpacity,
   frameAgeLabel,
+  hasPrecip,
   intensityColor,
   precipTypeLabel,
   tickLabel,
   tickMinutes,
 } from '../nowcast.utils';
 import { useTheme } from '../../../shared/theme/theme';
+import { Icon } from '../../../shared/ui/Icon';
 
 interface NowcastCardProps {
   locationId: string;
@@ -22,7 +24,7 @@ interface NowcastCardProps {
   testID?: string;
 }
 
-const CHART_HEIGHT = 72;
+const CHART_HEIGHT = 60;
 const PAD = { top: 4, bottom: 20, left: 4, right: 4 };
 const BAR_GAP = 2;
 
@@ -92,8 +94,13 @@ export function NowcastChart({ data, width, testID }: { data: NowcastResponse; w
   );
 }
 
+/**
+ * Next-hour nowcast for the today block: one line (summary · age) when dry; the
+ * summary, precip type and the 5-min bar chart when precipitation is expected.
+ */
 export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) {
-  const { width } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const { width: windowWidth } = useWindowDimensions();
   const entry = useNowcastStore((s) => s.byLocation[locationId]) ?? EMPTY_LOCATION_NOWCAST;
   const fetchNowcast = useNowcastStore((s) => s.fetchNowcast);
   const refreshIfNewFrame = useNowcastStore((s) => s.refreshIfNewFrame);
@@ -110,43 +117,40 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
   const { data, loading, error } = entry;
   if (!data && !loading && !error) return null;
 
-  const typeLabel = data ? precipTypeLabel(data.precip_type) : null;
-  const chartW = width - 32 - 24; // mx-4 + p-3
+  const wet = data ? hasPrecip(data) : false;
+  const typeLabel = data && wet ? precipTypeLabel(data.precip_type) : null;
+  const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
   return (
-    <View className="mx-4 mb-4 rounded-lg bg-surface p-3" testID={testID}>
-      <View className="mb-1 flex-row items-center justify-between gap-2">
-        <Text className="text-headline font-semibold text-text-1" accessibilityRole="header">
-          Next hour
-        </Text>
-        <View className="flex-row items-center gap-2">
-          {typeLabel && (
-            <Text className="text-label font-medium text-precip" testID="nowcast-precip-type">
-              {typeLabel}
-            </Text>
-          )}
-          {data && (
-            <Text className="text-caption text-text-3" testID="nowcast-frame-age">
-              {frameAgeLabel(data.frame_timestamp, Date.now())}
-            </Text>
-          )}
-        </View>
-      </View>
-      {data ? (
-        <>
-          <Text className="mb-2 text-body text-text-1" testID="nowcast-summary">
+    <View className="mt-1" onLayout={onLayout} testID={testID}>
+      <View className="flex-row items-center gap-1.5">
+        <Icon name="umbrella-outline" size={16} role={wet ? 'precip' : 'text-3'} />
+        {data ? (
+          <Text className="flex-1 text-label text-text-1" numberOfLines={2} testID="nowcast-summary">
             {data.summary}
           </Text>
-          <NowcastChart data={data} width={chartW} testID="nowcast-chart" />
-        </>
-      ) : loading ? (
-        <Text className="text-body text-text-2" testID="nowcast-loading">
-          Loading radar nowcast…
-        </Text>
-      ) : (
-        <Text className="text-body text-text-2" testID="nowcast-error">
-          Radar nowcast unavailable
-        </Text>
+        ) : loading ? (
+          <Text className="flex-1 text-label text-text-2" testID="nowcast-loading">
+            Loading radar nowcast…
+          </Text>
+        ) : (
+          <Text className="flex-1 text-label text-text-2" testID="nowcast-error">
+            Radar nowcast unavailable
+          </Text>
+        )}
+        {typeLabel && (
+          <Text className="text-label font-medium text-precip" testID="nowcast-precip-type">
+            {typeLabel}
+          </Text>
+        )}
+        {data && (
+          <Text className="text-caption text-text-3" testID="nowcast-frame-age">
+            {frameAgeLabel(data.frame_timestamp, Date.now())}
+          </Text>
+        )}
+      </View>
+      {data && wet && (
+        <NowcastChart data={data} width={width > 0 ? width : Math.max(120, windowWidth - 32)} testID="nowcast-chart" />
       )}
     </View>
   );
