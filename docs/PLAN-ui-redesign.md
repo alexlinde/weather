@@ -1,6 +1,6 @@
 # Plan: UI redesign for pro users
 
-**Status:** approved 2026-12-11; Phases 0 and 1a in progress.
+**Status:** approved 2026-12-11; Phases 0 and 1a merged 2026-12-11; Phase 1b in progress.
 **Inputs:** first-principles design review of 2026-12-11 (14 screenshots of the live site at 390×844 and
 1440×900), adjusted by the owner's direction below. Finding IDs (IA-3, D-1, R-4, …) refer to that review.
 
@@ -95,13 +95,14 @@ letter-spacing.
 | `border` | `#2a2f37` | `#d9dde3` | Hairlines |
 | `text-1` | `#f2f4f7` | `#0f1215` | Primary text and data values |
 | `text-2` | `#a9b1bc` | `#4a525c` | Secondary |
-| `text-3` | `#808894` | `#68707b` | Tertiary (≥ 4.5:1 on `bg` in both modes) |
-| `accent` | `#f5c842` | `#a87800` | Interactive/selected only |
+| `text-3` | `#8a929e` | `#5f6773` | Tertiary (≥ 4.5:1 on `bg` in both modes) |
+| `accent` | `#f5c842` | `#8a6200` | Interactive/selected only |
 | `on-accent` | `#0b0d10` | `#ffffff` | Text on accent fills |
-| `precip` | `#5aa9ff` | `#1a6fd6` | Precipitation chance, nowcast rain |
+| `precip` | `#5aa9ff` | `#1462c2` | Precipitation chance, nowcast rain |
+| `danger` | `#ff6b6b` | `#c62828` | Errors and destructive actions |
 | `alert-*` | from `alerts.utils.ts` | same | Alert severity only, never UI state |
 
-Values are a starting point; Phase 1a verifies contrast (WCAG AA 4.5:1 for text) in both modes and adjusts.
+Final values (Phase 1a): every text role is ≥ 4.5:1 on bg, surface and surface-2 in both modes, enforced by `shared/theme/theme.test.ts`. Source of truth: `apps/mobile/shared/theme/tokens.js`.
 
 **Spacing.** 4-pt grid (4/8/12/16/24/32); 16 gutters, 12 inside cards, 16–24 between sections. Fewer
 boxes: hairlines and space instead of border-in-border.
@@ -117,7 +118,7 @@ darker low bins), warning polygon halos inverted, GL clear color from the theme.
 
 ## Phases
 
-### Phase 0: fixes and quick wins (radar side) — in progress
+### Phase 0: fixes and quick wins (radar side) — done
 
 | Item | Review ID |
 |---|---|
@@ -131,7 +132,7 @@ darker low bins), warning polygon halos inverted, GL clear color from the theme.
 | Readout precision: distance and coordinates rounded sensibly; values stay exact | RL-1 (partial) |
 | `accessibilityLabel`/`Role` on radar buttons, chips and sliders | A11y-1 |
 
-### Phase 1a: theme system and dashboard readability — in progress
+### Phase 1a: theme system and dashboard readability — done
 
 - Theme tokens for both modes (`tailwind.config.js` with NativeWind `dark:` variants, keeping
   `darkMode: 'class'`; plus `shared/theme.ts` for StyleSheet and GL code).
