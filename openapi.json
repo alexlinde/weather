@@ -266,6 +266,82 @@
         }
       }
     },
+    "/api/alerts/active": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Active Warnings",
+        "operationId": "active_warnings_api_alerts_active_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveWarningsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/point": {
+      "get": {
+        "tags": [
+          "alerts"
+        ],
+        "summary": "Point Alerts",
+        "operationId": "point_alerts_api_alerts_point_get",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointAlertsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
       "get": {
         "summary": "Radar Composite Tile Raw",
@@ -728,6 +804,32 @@
   },
   "components": {
     "schemas": {
+      "ActiveWarningsResponse": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/WarningPolygon"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
+          "updated": {
+            "type": "string",
+            "title": "Updated"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "alerts",
+          "updated"
+        ],
+        "title": "ActiveWarningsResponse"
+      },
       "CurrentObservation": {
         "properties": {
           "stationId": {
@@ -1409,6 +1511,164 @@
         ],
         "title": "LocationSearchResponse"
       },
+      "PointAlert": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "urgency": {
+            "type": "string",
+            "title": "Urgency"
+          },
+          "certainty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certainty"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "areaDesc": {
+            "type": "string",
+            "title": "Areadesc",
+            "default": ""
+          },
+          "senderName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sendername"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent"
+          },
+          "onset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "severity",
+          "urgency"
+        ],
+        "title": "PointAlert"
+      },
+      "PointAlertsResponse": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/PointAlert"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
+          "updated": {
+            "type": "string",
+            "title": "Updated"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "alerts",
+          "updated"
+        ],
+        "title": "PointAlertsResponse"
+      },
       "ProductCodec": {
         "properties": {
           "offset": {
@@ -1864,6 +2124,204 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WarningParameters": {
+        "properties": {
+          "tornadoDetection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tornadodetection"
+          },
+          "tornadoDamageThreat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tornadodamagethreat"
+          },
+          "maxHailSize": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxhailsize"
+          },
+          "maxWindGust": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxwindgust"
+          },
+          "thunderstormDamageThreat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thunderstormdamagethreat"
+          },
+          "flashFloodDetection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flashflooddetection"
+          },
+          "flashFloodDamageThreat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flashflooddamagethreat"
+          }
+        },
+        "type": "object",
+        "title": "WarningParameters",
+        "description": "Impact-based warning tags, first value of each NWS parameter, verbatim."
+      },
+      "WarningPolygon": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "areaDesc": {
+            "type": "string",
+            "title": "Areadesc",
+            "default": ""
+          },
+          "senderName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sendername"
+          },
+          "sent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent"
+          },
+          "onset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onset"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "polygons": {
+            "items": {
+              "items": {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Polygons"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/WarningParameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "severity",
+          "polygons"
+        ],
+        "title": "WarningPolygon"
       }
     }
   }
