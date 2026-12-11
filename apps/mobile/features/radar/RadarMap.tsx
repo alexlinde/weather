@@ -1,7 +1,7 @@
 /**
  * RadarMap — the public radar component. A native GL radar map (no WebView, no
  * iframe): an inline surface with compact controls plus a fullscreen modal with
- * the full control chrome (mode, presets, intensity, legend).
+ * the full control chrome (mode, presets, opacity, legend).
  */
 import { useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -82,6 +82,8 @@ function FullscreenRadar({
   const insets = useSafeAreaInsets();
   // Controls float over the map; measure them so the pin card stacks above.
   const [controlsHeight, setControlsHeight] = useState(0);
+  const closeTop = Math.max(insets.top + 8, 16);
+  const legendTop = closeTop + CLOSE_SIZE + 8;
   const controlsBottom = Math.max(insets.bottom, 16) + 16;
   const onControlsLayout = (e: LayoutChangeEvent) => setControlsHeight(e.nativeEvent.layout.height);
 
@@ -91,6 +93,7 @@ function FullscreenRadar({
         radar={radar}
         style={StyleSheet.absoluteFill}
         showLegend={showLegend}
+        legendTop={legendTop}
         bottomInset={controlsBottom + controlsHeight}
       />
 
@@ -115,12 +118,16 @@ function FullscreenRadar({
           dbzMax={radar.dbzMax}
           actions={radar.actions}
           onToggleLegend={() => setShowLegend((v) => !v)}
+          legendVisible={showLegend}
         />
       </View>
 
       <TouchableOpacity
-        style={[styles.closeButton, { top: Math.max(insets.top + 8, 16) }]}
+        style={[styles.closeButton, { top: closeTop }]}
         onPress={onClose}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel="Close full-screen radar"
         testID="radar-close-button"
       >
         <Text style={styles.closeText}>{'\u2715'}</Text>
@@ -128,6 +135,8 @@ function FullscreenRadar({
     </GestureHandlerRootView>
   );
 }
+
+const CLOSE_SIZE = 44;
 
 const styles = StyleSheet.create({
   inlineRoot: {
@@ -153,9 +162,9 @@ const styles = StyleSheet.create({
   closeButton: {
     position: 'absolute',
     right: 16,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: CLOSE_SIZE,
+    height: CLOSE_SIZE,
+    borderRadius: CLOSE_SIZE / 2,
     backgroundColor: 'rgba(13,17,23,0.88)',
     alignItems: 'center',
     justifyContent: 'center',

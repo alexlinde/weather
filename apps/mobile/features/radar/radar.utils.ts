@@ -285,3 +285,36 @@ export function compassLabel(deg: number): string {
   const i = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
   return COMPASS_16[i];
 }
+
+// ── Readout / timeline formatting ────────────────────────────────────────────
+
+/**
+ * Age of a frame as text: "now" (under 90 s), "2 min ago", "1 h 4 min ago",
+ * "2 h ago". Negative ages (clock skew) read as "now"; empty for bad input.
+ */
+export function formatFrameAge(timestampIso: string | null | undefined, nowMs: number): string {
+  if (!timestampIso) return '';
+  const t = Date.parse(timestampIso);
+  if (!isFinite(t)) return '';
+  const sec = (nowMs - t) / 1000;
+  if (sec < 90) return 'now';
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m === 0 ? `${h} h ago` : `${h} h ${m} min ago`;
+}
+
+/** Distance in miles: 1 decimal under 10 mi, whole miles above. */
+export function formatDistanceMi(mi: number): string {
+  return mi < 10 ? mi.toFixed(1) : String(Math.round(mi));
+}
+
+/** Zoom past which readout coordinates gain a third decimal. */
+export const COORD_PRECISE_ZOOM = 9;
+
+/** "lat, lng" with 2 decimals, or 3 once zoomed in past ~z9. */
+export function formatCoord(lat: number, lng: number, zoom: number): string {
+  const d = zoom > COORD_PRECISE_ZOOM ? 3 : 2;
+  return `${lat.toFixed(d)}, ${lng.toFixed(d)}`;
+}

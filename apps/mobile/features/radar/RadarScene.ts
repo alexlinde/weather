@@ -108,6 +108,23 @@ interface TileEntry {
   z: number;
 }
 
+const _dataMemo = new WeakMap<object, boolean>();
+
+/** True if any element is non-zero (memoised per array object). */
+function arrayHasData(data: ArrayLike<number>): boolean {
+  const hit = _dataMemo.get(data as object);
+  if (hit !== undefined) return hit;
+  let any = false;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] !== 0) {
+      any = true;
+      break;
+    }
+  }
+  _dataMemo.set(data as object, any);
+  return any;
+}
+
 class TileTextureCache {
   private _textures = new Map<string, TileEntry>();
   private _loading = new Map<string, Promise<THREE.DataTexture | null>>();
@@ -181,6 +198,18 @@ class TileTextureCache {
     const { px, py } = tilePixel(fx, fy, img.width);
     const v = img.data[py * img.width + px];
     return v === undefined ? null : v;
+  }
+
+  /**
+   * Whether a loaded tile has any non-zero byte (null when not loaded). The scan
+   * is memoised per texel array, so repeated calls are O(1).
+   */
+  tileHasData(frame: FrameRef, z: number, x: number, y: number): boolean | null {
+    const k = this._key(frame, z, x, y);
+    const e = k != null ? this._textures.get(k) : undefined;
+    const data = (e?.t.image as { data?: ArrayLike<number> } | undefined)?.data;
+    if (!data) return null;
+    return arrayHasData(data);
   }
 
   async load(frame: FrameRef, z: number, x: number, y: number): Promise<THREE.DataTexture | null> {
@@ -627,6 +656,26 @@ export class RadarScene {
     if (this._mode !== 'composite') return null;
     const byte = this._overviewCache.sampleAt(frame, lng, lat);
     return byte != null ? { byte, source: 'overview', product } : null;
+  }
+
+  /**
+   * Whether the active 2D product has any data in the visible tiles for the
+   * frame being shown, from already-loaded tile bytes (no network). 'unknown'
+   * until every visible tile has loaded; 'unavailable' when the frame lacks the
+   * product; always 'unknown' outside composite mode or for reflectivity.
+   */
+  productCoverage(): 'data' | 'empty' | 'unavailable' | 'unknown' {
+    if (this._mode !== 'composite' || this.productId === REFLECTIVITY) return 'unknown';
+    const frame = this._timestamps[this._frameA];
+    if (!frame?.timestamp) return 'unknown';
+    if (!this._compositeCache.available(frame)) return 'unavailable';
+    if (this._visibleTiles.length === 0) return 'unknown';
+    for (const t of this._visibleTiles) {
+      const has = this._compositeCache.tileHasData(frame, t.z, t.x, t.y);
+      if (has === true) return 'data';
+      if (has === null) return 'unknown';
+    }
+    return 'empty';
   }
 
   /** Id of the 2D product being rendered in composite mode. */

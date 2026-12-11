@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 
 import type { WarningPolygon } from '../../alerts/alerts.utils';
+import { useLocationsStore } from '../../locations/locations.store';
 import { useWarningsStore } from '../../alerts/warnings.store';
 import type { RadarController } from '../RadarController';
-import { useRadarReadoutStore } from '../radarReadout.store';
+import { defaultRadarReadoutStore } from '../radarReadout.store';
 import { RadarReadout } from './RadarReadout';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -30,18 +31,19 @@ const tor: WarningPolygon = {
 };
 
 const controller = {
+  camera: { zoom: 7 },
   sampleAt: () => null,
   onViewChange: () => () => {},
 } as unknown as RadarController;
 
 beforeEach(() => {
   useWarningsStore.setState({ enabled: true, warnings: [tor] });
-  useRadarReadoutStore.setState({ pin: null, hover: null });
+  defaultRadarReadoutStore.setState({ pin: null, hover: null });
 });
 
 describe('RadarReadout warnings', () => {
   it('lists the warnings containing the pin', async () => {
-    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.getByTestId('radar-readout-warning-0-event').props.children).toMatch(
       /^Tornado Warning · until /,
@@ -52,13 +54,13 @@ describe('RadarReadout warnings', () => {
   });
 
   it('shows no warning line outside polygons or when warnings are off', async () => {
-    useRadarReadoutStore.getState().setPin({ lng: -90, lat: 35.5 });
+    defaultRadarReadoutStore.getState().setPin({ lng: -90, lat: 35.5 });
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.queryByTestId('radar-readout-warning-0')).toBeNull();
     await screen.unmount();
 
     useWarningsStore.setState({ enabled: false });
-    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.getByTestId('radar-readout')).toBeTruthy();
     expect(screen.queryByTestId('radar-readout-warning-0')).toBeNull();
@@ -67,7 +69,7 @@ describe('RadarReadout warnings', () => {
 
 describe('RadarReadout layout', () => {
   it('lifts the pin card above floating controls via bottomInset', async () => {
-    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
     await render(<RadarReadout controller={controller} frameIndex={0} bottomInset={120} />);
     expect(screen.getByTestId('radar-readout').props.style).toEqual(
       expect.arrayContaining([expect.objectContaining({ bottom: 128 })]),
@@ -75,10 +77,34 @@ describe('RadarReadout layout', () => {
   });
 
   it('defaults to an 8px bottom offset', async () => {
-    useRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.getByTestId('radar-readout').props.style).toEqual(
       expect.arrayContaining([expect.objectContaining({ bottom: 8 })]),
     );
+  });
+});
+
+describe('RadarReadout precision', () => {
+  it('uses 2-decimal coordinates and 1-decimal distance under 10 mi', async () => {
+    useLocationsStore.setState({
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true }],
+      selectedId: 'home',
+    });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.4, lat: 35.55 });
+    await render(<RadarReadout controller={controller} frameIndex={0} />);
+    expect(screen.getByTestId('radar-readout-coords').props.children).toBe('35.55, -96.40');
+    expect(screen.getByTestId('radar-readout-distance').props.children).toMatch(/^\d\.\d mi /);
+  });
+
+  it('uses whole miles at 10 mi and beyond', async () => {
+    useLocationsStore.setState({
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true }],
+      selectedId: 'home',
+    });
+    defaultRadarReadoutStore.getState().setPin({ lng: -95.5, lat: 35.5 });
+    await render(<RadarReadout controller={controller} frameIndex={0} />);
+    expect(screen.getByTestId('radar-readout-distance').props.children).toMatch(/^\d+ mi /);
+    expect(screen.getByTestId('radar-readout-distance').props.children).not.toMatch(/\./);
   });
 });

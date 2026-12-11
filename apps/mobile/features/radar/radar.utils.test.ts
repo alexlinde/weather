@@ -3,6 +3,9 @@ import { describe, expect, it } from '@jest/globals';
 import {
   atlasTileUrl,
   compositeTileUrl,
+  formatCoord,
+  formatDistanceMi,
+  formatFrameAge,
   frameKey,
   LEVEL_HEIGHTS_M,
   levelHeightFractions,
@@ -221,5 +224,39 @@ describe('overview', () => {
     ]);
     expect(rect).toEqual([3 / 16, 5 / 16, 5 / 16, 7 / 16]);
     expect(tileSetMercatorRect([])).toBeNull();
+  });
+});
+
+describe('formatFrameAge', () => {
+  const t0 = Date.parse('2026-01-01T12:00:00Z');
+  const at = (sec: number) => formatFrameAge('2026-01-01T12:00:00Z', t0 + sec * 1000);
+  it('reads now for fresh or future frames', () => {
+    expect(at(0)).toBe('now');
+    expect(at(60)).toBe('now');
+    expect(at(-30)).toBe('now');
+  });
+  it('formats minutes and hours', () => {
+    expect(at(120)).toBe('2 min ago');
+    expect(at(10 * 60)).toBe('10 min ago');
+    expect(at(64 * 60)).toBe('1 h 4 min ago');
+    expect(at(120 * 60)).toBe('2 h ago');
+  });
+  it('is empty for missing or bad input', () => {
+    expect(formatFrameAge(null, t0)).toBe('');
+    expect(formatFrameAge('nope', t0)).toBe('');
+  });
+});
+
+describe('readout precision', () => {
+  it('formats distance with 1 decimal under 10 mi, integer above', () => {
+    expect(formatDistanceMi(3.456)).toBe('3.5');
+    expect(formatDistanceMi(9.94)).toBe('9.9');
+    expect(formatDistanceMi(10.4)).toBe('10');
+    expect(formatDistanceMi(123.6)).toBe('124');
+  });
+  it('formats coordinates with 2 decimals, 3 past z9', () => {
+    expect(formatCoord(35.12345, -96.98765, 7)).toBe('35.12, -96.99');
+    expect(formatCoord(35.12345, -96.98765, 9)).toBe('35.12, -96.99');
+    expect(formatCoord(35.12345, -96.98765, 9.5)).toBe('35.123, -96.988');
   });
 });
