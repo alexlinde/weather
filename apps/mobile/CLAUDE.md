@@ -58,7 +58,12 @@ and the type scale `text-display/title/headline/body/label/caption` (min 12 pt).
 components never use `dark:` variants or hex values. SVG/StyleSheet/GL code uses `useTheme()`
 (`shared/theme/theme.ts`). Text is the system sans; Space Mono (`font-mono`) only for numbers.
 Icons: `shared/ui/Icon.tsx` (MaterialCommunityIcons, theme-tinted); weather codes map to glyphs in
-`weather.utils.ts`. Radar chrome still uses its own dark StyleSheet colors (Phase 1b).
+`weather.utils.ts`. Radar chrome (`features/radar/**`) uses StyleSheet built per scheme from the
+roles (`components/radarChrome.ts`: `useThemedStyles`, `typeStyle`, `scrimPanel`): `scrim` for
+panels floating over the map, `accent` + `on-accent` for every selected control (mode, product,
+preset, legend, warnings, play, slider thumbs). Only data colors (radar ramps, NWS alert colors)
+are literal. GL colors (clear color, warning halo, basemap tint) come from
+`features/radar/radarTheme.ts` via `RadarController.setScheme`, which also swaps the basemap style.
 
 Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.store.ts` and applied by
 `useApplyAppearance` (`shared/theme/appearance.ts`, mounted in `app/_layout.tsx`) via NativeWind's

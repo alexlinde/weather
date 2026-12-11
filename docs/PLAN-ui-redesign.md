@@ -149,6 +149,13 @@ After Phase 0 merges (same files). Radar chrome (`RadarControls`, `RadarReadout`
 `RadarSurface`, `RadarMap`) moves to theme roles; one selection color; light basemap; GL clear color,
 warnings halo and pin marker from the theme; light-mode radar legibility check.
 
+Implemented on `ui/phase1b-radar-theme`: chrome on theme roles (`scrim` panels, one `accent`
+selection, type scale, Warnings on = selected style); basemap `streets-v2-light` / Carto
+`light_all` in light mode, swapped at runtime with old textures disposed; GL clear color,
+warning halo and basemap tint from `features/radar/radarTheme.ts`. Legibility fix: the light
+basemap is tinted darker (0.75 linear) so the 25-30 dBZ yellow and 60-75 dBZ white bands stay
+visible; color tables and readout values unchanged. Details: docs/MRMS.md (Light and dark schemes).
+
 ### Phase 2: dashboard layout
 
 - Above-the-fold layout per the wireframe, including sunrise/sunset in the today row.

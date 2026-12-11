@@ -1,5 +1,9 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { palette } from '../../../shared/theme/theme';
+import { useSchemeStore } from '../../../shared/theme/scheme.store';
 
 import fixture from '../radarProducts.fixture.json';
 import type { RadarProductsResponse } from '../radarProducts.utils';
@@ -173,5 +177,20 @@ describe('RadarControls accessibility', () => {
       expect(screen.getByTestId(id).props.accessibilityLabel).toBeTruthy();
     }
     expect(screen.getByTestId('radar-legend-toggle').props.accessibilityLabel).toBe('Legend');
+  });
+});
+
+describe('RadarControls theme', () => {
+  const bg = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)?.backgroundColor;
+
+  it.each(['dark', 'light'] as const)('uses the %s accent for every selected control', async (scheme) => {
+    useSchemeStore.setState({ scheme });
+    await renderControls('echotop18', actions(), { enabled: true, count: 1 });
+    const accent = palette[scheme].accent;
+    for (const id of ['radar-mode-composite', 'radar-product-echotop18', 'radar-warnings-toggle', 'radar-legend-toggle', 'radar-play-pause']) {
+      expect(bg(id)).toBe(accent);
+    }
+    expect(bg('radar-mode-3d')).not.toBe(accent);
+    expect(bg('radar-product-mesh')).toBe(palette[scheme]['surface-2']);
   });
 });

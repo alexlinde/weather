@@ -6,17 +6,26 @@ import * as THREE from 'three';
 
 import { loadRasterTexture } from './basemapTexture';
 import type { RadarCamera } from './RadarCamera';
+import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, TileCoord } from './types';
 
 const MIN_BASE_ZOOM = 2;
 const MAX_BASE_ZOOM = 16;
 
-export function basemapUrlTemplate(config: RadarConfig | null): string {
+/**
+ * Raster basemap per color scheme. Dark: MapTiler streets-v2-dark / Carto
+ * dark_all. Light: MapTiler streets-v2-light (grayscale streets with place
+ * labels; no green/yellow/blue land or water fills that would compete with the
+ * radar colors) / Carto light_all.
+ */
+export function basemapUrlTemplate(config: RadarConfig | null, scheme: ColorScheme = 'dark'): string {
   if (config?.maptiler_api_key) {
-    return `https://api.maptiler.com/maps/streets-v2-dark/{z}/{x}/{y}.png?key=${config.maptiler_api_key}`;
+    const style = scheme === 'dark' ? 'streets-v2-dark' : 'streets-v2-light';
+    return `https://api.maptiler.com/maps/${style}/{z}/{x}/{y}.png?key=${config.maptiler_api_key}`;
   }
-  // Free, no-key dark raster basemap (fits the app's dark theme).
-  return 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
+  // No-key raster fallback (Carto may require a key now; see CLAUDE.md).
+  const carto = scheme === 'dark' ? 'dark_all' : 'light_all';
+  return `https://basemaps.cartocdn.com/${carto}/{z}/{x}/{y}.png`;
 }
 
 function tileUrl(template: string, z: number, x: number, y: number): string {
@@ -59,21 +68,47 @@ export class BasemapLayer {
   private _loading = new Set<string>();
   private _visible: TileCoord[] = [];
   private _key = '';
+  private _tint = 1;
 
   constructor(
     scene: THREE.Scene,
-    opts: { template: string; isMobile: boolean; requestRepaint: () => void },
+    opts: { template: string; isMobile: boolean; requestRepaint: () => void; tint?: number },
   ) {
     this._scene = scene;
     this._template = opts.template;
+    this._tint = opts.tint ?? 1;
     this._maxTextures = opts.isMobile ? 60 : 120;
     this._requestRepaint = opts.requestRepaint;
   }
 
+  /**
+   * Switch tile source (scheme or key change). Every texture, mesh and
+   * in-flight load of the old source is disposed / discarded; tiles of the new
+   * source load for the current view on the next render.
+   */
   setTemplate(template: string): void {
     if (template === this._template) return;
     this._template = template;
     this._clearAll();
+    this._requestRepaint();
+  }
+
+  get template(): string {
+    return this._template;
+  }
+
+  /** Number of live basemap textures (tests / leak checks). */
+  get textureCount(): number {
+    return this._textures.size;
+  }
+
+  /** Color multiplier for every tile (1 = unchanged). */
+  setTint(tint: number): void {
+    if (tint === this._tint) return;
+    this._tint = tint;
+    for (const mesh of this._meshes.values()) {
+      (mesh.material as THREE.MeshBasicMaterial).color.setScalar(tint);
+    }
     this._requestRepaint();
   }
 
@@ -138,6 +173,7 @@ export class BasemapLayer {
         depthWrite: false,
         opacity: 1,
       });
+      mat.color.setScalar(this._tint);
       mat.map = null;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.matrixAutoUpdate = false;

@@ -13,6 +13,9 @@ import {
 } from '../radarProducts.utils';
 import { useRadarReadoutStore } from '../radarReadout.store';
 import { useRadarViewTick } from '../useRadarViewTick';
+import { Icon } from '../../../shared/ui/Icon';
+import type { Palette } from '../../../shared/theme/theme';
+import { MONO, scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
 
 interface RadarReadoutProps {
   controller: RadarController;
@@ -59,6 +62,7 @@ export function RadarReadout({
   const location = useLocationsStore(selectSelectedLocation);
   const warnings = useWarningsStore(selectVisibleWarnings);
   useRadarViewTick(controller, frameIndex);
+  const styles = useThemedStyles(makeStyles);
 
   const zoom = controller.camera.zoom;
   const fmtCoord = (lat: number, lng: number) => formatCoord(lat, lng, zoom);
@@ -90,7 +94,7 @@ export function RadarReadout({
               accessibilityRole="button"
               accessibilityLabel="Clear pin"
             >
-              <Text style={styles.closeText}>{'✕'}</Text>
+              <Icon name="close" size={16} role="text-2" />
             </TouchableOpacity>
           </View>
           <Text style={styles.sub} testID={`${testID}-coords`}>
@@ -128,38 +132,31 @@ export function RadarReadout({
   );
 }
 
-const panel = {
-  backgroundColor: 'rgba(13,17,23,0.82)',
-  borderRadius: 8,
-  borderWidth: 1,
-  borderColor: 'rgba(255,255,255,0.12)',
-  paddingVertical: 6,
-  paddingHorizontal: 10,
-} as const;
-
-const styles = StyleSheet.create({
-  card: {
-    ...panel,
-    position: 'absolute',
-    left: 8,
-    maxWidth: 260,
-  },
-  hoverBar: {
-    ...panel,
-    position: 'absolute',
-    left: 8,
-    top: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  value: { color: '#f5c842', fontSize: 13, fontFamily: 'monospace', fontWeight: '600' },
-  sub: { color: '#c9d1d9', fontSize: 10, fontFamily: 'monospace', marginTop: 1 },
-  close: { paddingHorizontal: 2 },
-  warning: { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)' },
-  swatch: { width: 8, height: 8, borderRadius: 2 },
-  warningEvent: { flex: 1, color: '#e6edf3', fontSize: 11, fontWeight: '600' },
-  warningRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  closeText: { color: '#c9d1d9', fontSize: 12 },
-});
+function makeStyles(c: Palette) {
+  const panel = {
+    ...scrimPanel(c),
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  } as const;
+  return StyleSheet.create({
+    card: { ...panel, position: 'absolute', left: 8, maxWidth: 280 },
+    hoverBar: {
+      ...panel,
+      position: 'absolute',
+      left: 8,
+      top: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    value: { color: c['text-1'], ...typeStyle('headline'), ...MONO, fontWeight: '600' },
+    sub: { color: c['text-2'], ...typeStyle('caption'), ...MONO, marginTop: 1 },
+    close: { paddingHorizontal: 2 },
+    warning: { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: c.border },
+    swatch: { width: 10, height: 10, borderRadius: 2 },
+    warningEvent: { flex: 1, color: c['text-1'], ...typeStyle('caption'), fontWeight: '600' },
+    warningRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  });
+}

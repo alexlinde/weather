@@ -1,6 +1,10 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Slider from '@react-native-community/slider';
 
+import { Icon } from '../../../shared/ui/Icon';
+import type { Palette } from '../../../shared/theme/theme';
+import { MONO, typeStyle, useThemedStyles } from './radarChrome';
+
 import { formatTimestamp } from '../RadarEngine';
 import { formatFrameAge } from '../radar.utils';
 import { useNow } from '../useNow';
@@ -71,6 +75,13 @@ export function RadarControls(props: RadarControlsProps) {
   const now = useNow();
   const age = formatFrameAge(frame.timestamp, now);
   const productsIn2dOnly = props.viewMode !== 'composite';
+  const { styles, colors: c } = useThemedStyles(makeStyles);
+  // Timeline / opacity / scale sliders: accent fill and thumb on a border-colored track.
+  const sliderTint = {
+    minimumTrackTintColor: c.accent,
+    maximumTrackTintColor: c.border,
+    thumbTintColor: c.accent,
+  };
 
   return (
     <View style={styles.wrapper} testID={props.testID}>
@@ -105,7 +116,7 @@ export function RadarControls(props: RadarControlsProps) {
             return (
               <TouchableOpacity
                 key={p.id}
-                style={[styles.chip, active && styles.productChipActive]}
+                style={[styles.chip, active && styles.chipActive]}
                 onPress={() => actions.setProduct?.(p.id)}
                 hitSlop={HIT_SLOP_V}
                 accessibilityRole="button"
@@ -116,10 +127,10 @@ export function RadarControls(props: RadarControlsProps) {
                 accessibilityState={{ selected: active }}
                 testID={`radar-product-${p.id}`}
               >
-                <Text style={[styles.chipText, active && styles.productChipTextActive]}>
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
                   {productChipLabel(p)}
                   {tag2d && (
-                    <Text style={styles.tag2d} testID={`radar-product-${p.id}-2d`}>
+                    <Text style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
                       {' 2D'}
                     </Text>
                   )}
@@ -143,7 +154,7 @@ export function RadarControls(props: RadarControlsProps) {
           accessibilityLabel={playing ? 'Pause radar loop' : 'Play radar loop'}
           testID="radar-play-pause"
         >
-          <Text style={styles.playPauseText}>{playing ? '\u275a\u275a' : '\u25b6'}</Text>
+          <Icon name={playing ? 'pause' : 'play'} size={22} color={c['on-accent']} />
         </TouchableOpacity>
 
         <Slider
@@ -155,9 +166,7 @@ export function RadarControls(props: RadarControlsProps) {
           onValueChange={(v) => {
             if (frame.total > 1) actions.seek(Math.round(v));
           }}
-          minimumTrackTintColor="#f5c842"
-          maximumTrackTintColor="#1e1e1e"
-          thumbTintColor="#f5c842"
+          {...sliderTint}
           accessibilityLabel="Radar timeline"
           accessibilityRole="adjustable"
           testID="radar-timeline"
@@ -182,13 +191,13 @@ export function RadarControls(props: RadarControlsProps) {
             accessibilityLabel="Expand radar to full screen"
             testID="radar-expand-button"
           >
-            <Text style={styles.expandText}>{'\u26f6'}</Text>
+            <Icon name="arrow-expand" size={20} role="text-1" />
           </TouchableOpacity>
         )}
 
         {variant === 'full' && props.onToggleLegend && (
           <TouchableOpacity
-            style={[styles.legendChip, props.legendVisible && styles.legendChipActive]}
+            style={[styles.chip, props.legendVisible && styles.chipActive]}
             onPress={props.onToggleLegend}
             hitSlop={HIT_SLOP_V}
             accessibilityRole="switch"
@@ -196,7 +205,7 @@ export function RadarControls(props: RadarControlsProps) {
             accessibilityState={{ checked: !!props.legendVisible }}
             testID="radar-legend-toggle"
           >
-            <Text style={[styles.chipText, props.legendVisible && styles.legendChipTextActive]}>
+            <Text style={[styles.chipText, props.legendVisible && styles.chipTextActive]}>
               Legend
             </Text>
           </TouchableOpacity>
@@ -229,7 +238,7 @@ export function RadarControls(props: RadarControlsProps) {
           {actions.toggleWarnings && (
             <View style={styles.presetRow}>
               <TouchableOpacity
-                style={[styles.chip, props.warningsEnabled && styles.warningsChipActive]}
+                style={[styles.chip, props.warningsEnabled && styles.chipActive]}
                 onPress={actions.toggleWarnings}
                 hitSlop={HIT_SLOP_V}
                 accessibilityRole="switch"
@@ -237,7 +246,7 @@ export function RadarControls(props: RadarControlsProps) {
                 accessibilityState={{ checked: !!props.warningsEnabled }}
                 testID="radar-warnings-toggle"
               >
-                <Text style={[styles.chipText, props.warningsEnabled && styles.warningsChipTextActive]}>
+                <Text style={[styles.chipText, props.warningsEnabled && styles.chipTextActive]}>
                   {props.warningsEnabled && props.warningCount
                     ? `Warnings (${props.warningCount})`
                     : 'Warnings'}
@@ -254,9 +263,7 @@ export function RadarControls(props: RadarControlsProps) {
               maximumValue={1}
               value={props.opacity}
               onValueChange={actions.setOpacity}
-              minimumTrackTintColor="#f5c842"
-              maximumTrackTintColor="#1e1e1e"
-              thumbTintColor="#f5c842"
+              {...sliderTint}
               accessibilityLabel="Radar opacity"
               accessibilityRole="adjustable"
               testID="radar-intensity"
@@ -275,9 +282,7 @@ export function RadarControls(props: RadarControlsProps) {
                 step={0.5}
                 value={props.verticalExaggeration}
                 onValueChange={actions.setVerticalExaggeration}
-                minimumTrackTintColor="#f5c842"
-                maximumTrackTintColor="#1e1e1e"
-                thumbTintColor="#f5c842"
+                {...sliderTint}
                 accessibilityLabel="Vertical scale"
                 accessibilityRole="adjustable"
                 testID="radar-exaggeration-slider"
@@ -299,9 +304,9 @@ export function RadarControls(props: RadarControlsProps) {
                   step={5}
                   value={props.dbzMin}
                   onValueChange={(v) => actions.setDbzRange(v, props.dbzMax)}
-                  minimumTrackTintColor="#1e1e1e"
-                  maximumTrackTintColor="#3fb950"
-                  thumbTintColor="#f5c842"
+                  minimumTrackTintColor={c.border}
+                  maximumTrackTintColor={c.accent}
+                  thumbTintColor={c.accent}
                   accessibilityLabel="Minimum dBZ"
                   accessibilityRole="adjustable"
                   testID="radar-dbz-min"
@@ -316,9 +321,7 @@ export function RadarControls(props: RadarControlsProps) {
                   step={5}
                   value={props.dbzMax}
                   onValueChange={(v) => actions.setDbzRange(props.dbzMin, v)}
-                  minimumTrackTintColor="#3fb950"
-                  maximumTrackTintColor="#1e1e1e"
-                  thumbTintColor="#f5c842"
+                  {...sliderTint}
                   accessibilityLabel="Maximum dBZ"
                   accessibilityRole="adjustable"
                   testID="radar-dbz-max"
@@ -335,96 +338,59 @@ export function RadarControls(props: RadarControlsProps) {
 /** Chips/segments stay visually compact; extend the touch area to >= 44 pt. */
 const HIT_SLOP_V = { top: 7, bottom: 7, left: 4, right: 4 } as const;
 
-const styles = StyleSheet.create({
-  wrapper: { gap: 8 },
-  segmentRow: {
-    flexDirection: 'row',
-    backgroundColor: '#111111',
-    borderRadius: 8,
-    padding: 3,
+/**
+ * Theme-role styles. One selection treatment everywhere (mode, product, preset,
+ * legend, warnings): accent fill with on-accent text.
+ */
+function makeStyles(c: Palette) {
+  const chipBase = {
+    backgroundColor: c['surface-2'],
     borderWidth: 1,
-    borderColor: '#1e1e1e',
-  },
-  segment: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderRadius: 6,
-  },
-  segmentActive: { backgroundColor: '#1f6feb' },
-  segmentText: { color: '#8b949e', fontSize: 12, fontWeight: '600' },
-  segmentTextActive: { color: '#ffffff' },
-  controlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  playPauseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#111111',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#1e1e1e',
-  },
-  playPauseText: { color: '#f5c842', fontSize: 14 },
-  slider: { flex: 1, height: 44 },
-  timestampText: {
-    color: '#888888',
-    fontSize: 11,
-    fontFamily: 'monospace',
-    minWidth: 48,
-    textAlign: 'right',
-  },
-  timeBlock: { alignItems: 'flex-end', minWidth: 64 },
-  ageText: { color: '#8b949e', fontSize: 10, textAlign: 'right' },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    backgroundColor: '#111111',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#1e1e1e',
-  },
-  expandText: { color: '#e6edf3', fontSize: 16 },
-  presetRow: { flexDirection: 'row', gap: 8 },
-  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  note: { width: '100%', color: '#8b949e', fontSize: 10 },
-  tag2d: { color: '#6e7681', fontSize: 9, fontWeight: '700' },
-  legendChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#111111',
-    borderWidth: 1,
-    borderColor: '#1e1e1e',
-  },
-  legendChipActive: { borderColor: '#f5c842' },
-  legendChipTextActive: { color: '#f5c842' },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#111111',
-    borderWidth: 1,
-    borderColor: '#1e1e1e',
-  },
-  chipActive: { backgroundColor: '#f5c842', borderColor: '#f5c842' },
-  chipText: { color: '#8b949e', fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#0d1117' },
-  productChipActive: { backgroundColor: '#1f6feb', borderColor: '#1f6feb' },
-  productChipTextActive: { color: '#ffffff' },
-  warningsChipActive: { backgroundColor: 'rgba(255,0,0,0.18)', borderColor: '#ff4d4d' },
-  warningsChipTextActive: { color: '#ffffff' },
-  intensityRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  intensityLabel: { color: '#8b949e', fontSize: 11, minWidth: 56 },
-  intensitySlider: { flex: 1, height: 44 },
-  dbzBlock: { gap: 2 },
-  dbzRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dbzEnd: { color: '#8b949e', fontSize: 10, minWidth: 26 },
-  dbzSlider: { flex: 1, height: 44 },
-});
+    borderColor: c.border,
+  } as const;
+  const styles = StyleSheet.create({
+    wrapper: { gap: 8 },
+    segmentRow: { ...chipBase, flexDirection: 'row', borderRadius: 8, padding: 3 },
+    segment: { flex: 1, paddingVertical: 7, alignItems: 'center', borderRadius: 6 },
+    segmentActive: { backgroundColor: c.accent },
+    segmentText: { color: c['text-2'], ...typeStyle('label'), fontWeight: '600' },
+    segmentTextActive: { color: c['on-accent'] },
+    controlsRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    playPauseButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: c.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    slider: { flex: 1, height: 44 },
+    timeBlock: { alignItems: 'flex-end', minWidth: 64 },
+    timestampText: { color: c['text-1'], ...typeStyle('label'), ...MONO, textAlign: 'right' },
+    ageText: { color: c['text-2'], ...typeStyle('caption'), textAlign: 'right' },
+    iconButton: {
+      ...chipBase,
+      width: 44,
+      height: 44,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    note: { width: '100%', color: c['text-2'], ...typeStyle('caption') },
+    tag2d: { color: c['text-3'], ...typeStyle('caption'), fontWeight: '700' },
+    chip: { ...chipBase, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 16 },
+    chipActive: { backgroundColor: c.accent, borderColor: c.accent },
+    chipText: { color: c['text-2'], ...typeStyle('label'), fontWeight: '600' },
+    chipTextActive: { color: c['on-accent'] },
+    intensityRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    intensityLabel: { color: c['text-2'], ...typeStyle('caption'), minWidth: 56 },
+    intensitySlider: { flex: 1, height: 44 },
+    dbzBlock: { gap: 2 },
+    dbzRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    dbzEnd: { color: c['text-2'], ...typeStyle('caption'), minWidth: 28 },
+    dbzSlider: { flex: 1, height: 44 },
+  });
+  return { styles, colors: c };
+}

@@ -12,6 +12,8 @@ import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
 import type { LngLat } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
+import { radarGLTheme } from './radarTheme';
+import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, ViewMode } from './types';
 
 interface CamAnim {
@@ -44,14 +46,20 @@ export class RadarController {
   private _started = false;
   private _camAnim: CamAnim | null = null;
   private _viewListeners = new Set<() => void>();
+  private _config: RadarConfig | null;
+  private _scheme: ColorScheme;
 
   constructor(opts: {
     apiBase: string;
     isMobile: boolean;
     config: RadarConfig | null;
+    /** Color scheme for the basemap and GL chrome colors (default dark). */
+    scheme?: ColorScheme;
     initial?: { center?: LngLat; zoom?: number };
   }) {
     this._apiBase = opts.apiBase;
+    this._config = opts.config;
+    this._scheme = opts.scheme ?? 'dark';
     const requestRepaint = () => {
       this._needsRender = true;
     };
@@ -59,10 +67,11 @@ export class RadarController {
       camera: this.camera,
       apiBase: opts.apiBase,
       isMobile: opts.isMobile,
-      basemapTemplate: basemapUrlTemplate(opts.config),
+      basemapTemplate: basemapUrlTemplate(opts.config, this._scheme),
       requestRepaint,
       onDataLoaded: () => this._notifyView(),
     });
+    this.scene.setTheme(radarGLTheme(this._scheme));
     this.engine = new RadarEngine({ apiBase: opts.apiBase, isMobile: opts.isMobile });
 
     if (opts.initial?.center || opts.initial?.zoom != null) {
@@ -153,6 +162,31 @@ export class RadarController {
       this._camAnim = null;
       this.engine.onViewportChange();
     }
+  }
+
+  // ── Theme / config ────────────────────────────────────────────────────
+
+  get scheme(): ColorScheme {
+    return this._scheme;
+  }
+
+  /** Backend /api/config (basemap key); re-picks the basemap source. */
+  setConfig(config: RadarConfig | null): void {
+    this._config = config;
+    this.scene.setBasemapTemplate(basemapUrlTemplate(config, this._scheme));
+    this._needsRender = true;
+  }
+
+  /**
+   * Follow the app color scheme at runtime: swaps the basemap style (old tiles
+   * disposed) and the GL chrome colors (clear color, warning halo, basemap tint).
+   */
+  setScheme(scheme: ColorScheme): void {
+    if (scheme === this._scheme) return;
+    this._scheme = scheme;
+    this.scene.setTheme(radarGLTheme(scheme));
+    this.scene.setBasemapTemplate(basemapUrlTemplate(this._config, scheme));
+    this._needsRender = true;
   }
 
   requestRender(): void {
