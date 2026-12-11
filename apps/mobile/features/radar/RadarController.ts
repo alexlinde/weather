@@ -10,7 +10,7 @@ import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
-import { cameraForBounds, type LngLat, type LngLatBounds } from './mercator';
+import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
 import type { ColorScheme } from '../../shared/theme/theme';
@@ -49,7 +49,7 @@ export class RadarController {
   private _config: RadarConfig | null;
   private _scheme: ColorScheme;
   private _suspended = false;
-  private _pendingFit: { bounds: LngLatBounds; padding: number; maxZoom: number } | null = null;
+  private _pendingFit: { bounds: LngLatBounds; padding: Padding; maxZoom: number } | null = null;
 
   constructor(opts: {
     apiBase: string;
@@ -280,7 +280,7 @@ export class RadarController {
    * Fit a lng/lat box into the view (e.g. a warning polygon). Before the GL
    * host reports its size the fit is deferred to `initGL`.
    */
-  fitBounds(bounds: LngLatBounds, opts: { padding?: number; maxZoom?: number } = {}): void {
+  fitBounds(bounds: LngLatBounds, opts: { padding?: Padding; maxZoom?: number } = {}): void {
     const padding = opts.padding ?? 32;
     const maxZoom = opts.maxZoom ?? 10;
     if (!this._ctx) {

@@ -108,3 +108,21 @@ describe('dashboard gestures', () => {
     expect(panPointers('map', 'ios')).toBe(1);
   });
 });
+
+describe('cameraForBounds with per-side padding', () => {
+  it('centers the box in the area left free by the chrome', () => {
+    const b = { west: -100, south: 35, east: -99, north: 36 };
+    const pad = { top: 60, right: 20, bottom: 300, left: 20 };
+    const { center, zoom } = cameraForBounds(b, 400, 800, { padding: pad, maxZoom: 20 });
+    const c = lngLatToMercator(center.lng, center.lat);
+    const world = TILE_SIZE * 2 ** zoom;
+    const nw = lngLatToMercator(-100, 36);
+    const se = lngLatToMercator(-99, 35);
+    // screen y of the box edges (viewport center = camera center at y 400)
+    const top = 400 + (nw.y - c.y) * world;
+    const bottom = 400 + (se.y - c.y) * world;
+    expect(top).toBeGreaterThanOrEqual(60 - 1e-6);
+    expect(bottom).toBeLessThanOrEqual(800 - 300 + 1e-6);
+    expect((top + bottom) / 2).toBeCloseTo((60 + 500) / 2, 6);
+  });
+});

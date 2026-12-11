@@ -3,7 +3,7 @@ import { useLocationsStore } from '../locations/locations.store';
 import type { AlertNotificationData } from './push.utils';
 
 interface RouterLike {
-  navigate: (href: string) => void;
+  navigate: (href: `/alert?id=${string}`) => void;
 }
 
 /**

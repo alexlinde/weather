@@ -64,7 +64,7 @@ export function radarRouteParams(view: RadarRouteView): Record<string, string> {
 }
 
 /** `/radar?...` href string for a view. */
-export function radarHref(view: RadarRouteView): string {
+export function radarHref(view: RadarRouteView): '/radar' | `/radar?${string}` {
   const q = Object.entries(radarRouteParams(view))
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join('&');

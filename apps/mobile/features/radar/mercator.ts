@@ -49,27 +49,31 @@ export interface LngLatBounds {
   north: number;
 }
 
+export type Padding = number | { top: number; right: number; bottom: number; left: number };
+
 /**
  * Center and zoom that fit `bounds` into a `width` × `height` px viewport
- * (top-down, no pitch) with `padding` px on every side. Zoom is clamped to
- * [minZoom, maxZoom]; a degenerate (point) box gets `maxZoom`.
+ * (top-down, no pitch), inside `padding` px (one number, or per side for
+ * chrome floating over the map; the box is centered in the padded area).
+ * Zoom is clamped to [minZoom, maxZoom]; a degenerate (point) box gets
+ * `maxZoom`.
  */
 export function cameraForBounds(
   bounds: LngLatBounds,
   width: number,
   height: number,
-  opts: { padding?: number; minZoom?: number; maxZoom?: number } = {},
+  opts: { padding?: Padding; minZoom?: number; maxZoom?: number } = {},
 ): { center: LngLat; zoom: number } {
-  const padding = opts.padding ?? 24;
+  const p = opts.padding ?? 24;
+  const pad = typeof p === 'number' ? { top: p, right: p, bottom: p, left: p } : p;
   const minZoom = opts.minZoom ?? 2.5;
   const maxZoom = opts.maxZoom ?? 10;
   const nw = lngLatToMercator(bounds.west, bounds.north);
   const se = lngLatToMercator(bounds.east, bounds.south);
   const dx = Math.abs(se.x - nw.x);
   const dy = Math.abs(se.y - nw.y);
-  const center = mercatorToLngLat((nw.x + se.x) / 2, (nw.y + se.y) / 2);
-  const availW = Math.max(1, width - 2 * padding);
-  const availH = Math.max(1, height - 2 * padding);
+  const availW = Math.max(1, width - pad.left - pad.right);
+  const availH = Math.max(1, height - pad.top - pad.bottom);
   let zoom = maxZoom;
   if (dx > 0 || dy > 0) {
     // world size in px at zoom z is TILE_SIZE * 2^z
@@ -78,5 +82,9 @@ export function cameraForBounds(
     zoom = Math.min(zx, zy);
   }
   zoom = Math.max(minZoom, Math.min(maxZoom, zoom));
-  return { center, zoom };
+  // Shift the camera so the box center lands on the padded area's center.
+  const world = TILE_SIZE * 2 ** zoom;
+  const cx = (nw.x + se.x) / 2 + (pad.right - pad.left) / 2 / world;
+  const cy = (nw.y + se.y) / 2 + (pad.bottom - pad.top) / 2 / world;
+  return { center: mercatorToLngLat(cx, cy), zoom };
 }

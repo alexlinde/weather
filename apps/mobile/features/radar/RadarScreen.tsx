@@ -90,15 +90,27 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
     return () => clearTimeout(t);
   }, [route.alertId, base]);
   useEffect(() => {
-    if (!route.alertId || alertDone.current) return;
+    if (!route.alertId || alertDone.current || controlsHeight === 0) return;
     const inList = warnings.some((w) => w.id === route.alertId);
     if (!inList && warningsLoadedAt === 0 && !alertWaitOver) return;
     const target = resolveAlertTarget(route.alertId, warnings, locationCenter);
     if (!target) return;
     alertDone.current = true;
-    if (target.kind === 'bounds') radar.controller.fitBounds(target.bounds, { padding: 48, maxZoom: 10 });
+    if (target.kind === 'bounds') {
+      // Keep the polygon clear of the close button, legend and control panel.
+      radar.controller.fitBounds(target.bounds, {
+        padding: {
+          top: legendTop,
+          right: showLegend ? 132 : 24,
+          bottom: controlsBottom + controlsHeight + 16,
+          left: 24,
+        },
+        maxZoom: 10,
+      });
+    }
     else radar.controller.jumpTo({ center: target.center, zoom: ALERT_POINT_ZOOM });
-  }, [route.alertId, warnings, warningsLoadedAt, alertWaitOver, locationCenter, radar.controller]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.alertId, warnings, warningsLoadedAt, alertWaitOver, controlsHeight, radar.controller]);
 
   // Web: keep the URL in step with the view (bookmarkable, survives reload).
   const product = radar.product;

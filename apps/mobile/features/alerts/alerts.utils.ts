@@ -263,7 +263,7 @@ export function findAlert(
 }
 
 /** Route to an alert's detail screen. */
-export function alertHref(id: string): string {
+export function alertHref(id: string): `/alert?id=${string}` {
   return `/alert?id=${encodeURIComponent(id)}`;
 }
 
