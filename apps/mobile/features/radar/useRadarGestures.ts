@@ -26,7 +26,7 @@
  * Handlers run on the JS thread (`runOnJS(true)`) so they can call straight into
  * the controller's camera math.
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Platform } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 
@@ -42,6 +42,11 @@ export function panPointers(mode: RadarGestureMode, os: string = Platform.OS): n
   return mode === 'page' && os !== 'web' ? 2 : 1;
 }
 
+/** Whether map gestures lock the page scroll (native page mode only). */
+export function scrollLockApplies(mode: RadarGestureMode, os: string = Platform.OS): boolean {
+  return mode === 'page' && os !== 'web';
+}
+
 export function useRadarGestures(
   controller: RadarController | null,
   readout: RadarReadoutStore,
@@ -53,13 +58,25 @@ export function useRadarGestures(
     lastY: 0,
     lastScale: 1,
     active: 0,
+    release: () => {},
   });
   const onInteractionRef = useRef(opts.onInteraction);
   onInteractionRef.current = opts.onInteraction;
 
+  // Never leave the page locked behind an unmounted or rebuilt map.
+  useEffect(() => () => state.current.release(), [controller, readout, mode]);
+
   return useMemo(() => {
     const s = state.current;
+    // The page scroll lock only matters on native, where a two-finger map pan
+    // would also scroll the page. On web a mouse drag never scrolls the page
+    // and touch uses `touch-action: pan-y`, so nothing is locked there.
+    let panTracking = false;
+    let pinchTracking = false;
+    let dragTracking = false;
+    const lockable = scrollLockApplies(mode);
     const begin = () => {
+      if (!lockable) return;
       s.active += 1;
       if (s.active === 1) onInteractionRef.current?.(true);
     };
@@ -67,6 +84,20 @@ export function useRadarGestures(
       if (s.active === 0) return;
       s.active -= 1;
       if (s.active === 0) onInteractionRef.current?.(false);
+    };
+    // Fail-safe: whatever the gesture callbacks did, the lock is released once
+    // no finger is left on the map (onFinalize is not reliably delivered).
+    const release = () => {
+      panTracking = false;
+      pinchTracking = false;
+      dragTracking = false;
+      if (s.active === 0) return;
+      s.active = 0;
+      onInteractionRef.current?.(false);
+    };
+    s.release = release;
+    const onTouchesUp = (e: { numberOfTouches: number; changedTouches: unknown[] }) => {
+      if (e.numberOfTouches <= e.changedTouches.length) release();
     };
     const pointers = panPointers(mode);
 
@@ -76,7 +107,6 @@ export function useRadarGestures(
       if (ll) readout.getState().setPin(ll);
     };
 
-    let panTracking = false;
     const pan = Gesture.Pan()
       .minPointers(pointers)
       .maxPointers(pointers)
@@ -100,9 +130,9 @@ export function useRadarGestures(
         if (panTracking) end();
         panTracking = false;
       })
+      .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
-    let pinchTracking = false;
     const pinch = Gesture.Pinch()
       .onBegin(() => {
         s.lastScale = 1;
@@ -121,6 +151,7 @@ export function useRadarGestures(
         controller.zoomAround(e.focalX, e.focalY, dZoom);
         s.lastScale = e.scale;
       })
+      .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
     const tap = Gesture.Tap()
@@ -132,7 +163,6 @@ export function useRadarGestures(
       .runOnJS(true);
 
     // Pan that only activates after a long press (fails if the finger moves first).
-    let dragTracking = false;
     const pinDrag = Gesture.Pan()
       .maxPointers(1)
       .activateAfterLongPress(PIN_LONG_PRESS_MS)
@@ -146,6 +176,7 @@ export function useRadarGestures(
         if (dragTracking) end();
         dragTracking = false;
       })
+      .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
     return Gesture.Race(pinDrag, Gesture.Simultaneous(pan, pinch), tap);

@@ -31,6 +31,12 @@ export interface RadarViewSnapshot {
   playing: boolean;
   /** Dropped readout pin (shared by every view; hover stays per view). */
   pin: ReadoutPoint | null;
+  /**
+   * Saved location the camera was last centered for. A dashboard map that
+   * mounts for a different location starts at that location instead of the
+   * shared camera.
+   */
+  locationKey: string | null;
 }
 
 export interface RadarViewState extends RadarViewSnapshot {
@@ -41,6 +47,8 @@ export interface RadarViewState extends RadarViewSnapshot {
   setViewMode: (mode: ViewMode) => void;
   setStyle: (s: Partial<Pick<RadarViewSnapshot, 'preset' | 'opacity' | 'verticalExaggeration' | 'dbzMin' | 'dbzMax'>>) => void;
   setPin: (p: ReadoutPoint) => void;
+  /** Center on a saved location: camera (zoom kept by the caller) + its key. */
+  centerOnLocation: (key: string | null, center: LngLat, zoom: number) => void;
   clearPin: () => void;
   /** Test helper. */
   reset: () => void;
@@ -58,6 +66,7 @@ export const RADAR_VIEW_DEFAULTS: RadarViewSnapshot = {
   frameTime: null,
   playing: false,
   pin: null,
+  locationKey: null,
 };
 
 export const useRadarViewStore = create<RadarViewState>((set, get) => ({
@@ -79,6 +88,8 @@ export const useRadarViewStore = create<RadarViewState>((set, get) => ({
   },
   setStyle: (s) => set(s),
   setPin: (p) => set({ pin: { lng: p.lng, lat: p.lat } }),
+  centerOnLocation: (key, center, zoom) =>
+    set({ locationKey: key, center: { lng: center.lng, lat: center.lat }, zoom }),
   clearPin: () => set({ pin: null }),
   reset: () => set({ ...RADAR_VIEW_DEFAULTS }),
 }));

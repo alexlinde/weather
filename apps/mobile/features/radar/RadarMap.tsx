@@ -57,23 +57,45 @@ export function RadarMap({
   apiBase,
 }: RadarMapProps) {
   const base = apiBase ?? API_BASE_URL;
-  // Start from the shared view if another radar view set one, else the location.
+  // Start from the shared view if another radar view set one for this same
+  // location, else center on the location (and record that as the shared view,
+  // so the radar screen and a re-applied camera agree).
   const [initial] = useState(() => {
     const v = useRadarViewStore.getState();
-    return v.center && v.zoom != null
-      ? { center: v.center, zoom: v.zoom }
-      : { center: { lng: lon, lat }, zoom: DASHBOARD_RADAR_ZOOM };
+    const sameLocation = locationKey === undefined || v.locationKey === null || v.locationKey === locationKey;
+    if (v.center && v.zoom != null && sameLocation) {
+      if (v.locationKey === null && locationKey !== undefined) {
+        useRadarViewStore.setState({ locationKey });
+      }
+      return { center: v.center, zoom: v.zoom };
+    }
+    const zoom = v.zoom ?? DASHBOARD_RADAR_ZOOM;
+    const center = { lng: lon, lat };
+    useRadarViewStore.getState().centerOnLocation(locationKey ?? null, center, zoom);
+    return { center, zoom };
   });
   const radar = useRadarController({ apiBase: base, center: initial.center, zoom: initial.zoom, active });
   const styles = useThemedStyles(makeStyles);
   const [controlsHeight, setControlsHeight] = useState(0);
 
-  // Switching location recenters the map (zoom kept).
+  // Switching location recenters the map (zoom kept). The location is usually
+  // changed on the Locations screen while this map is suspended, and on return
+  // the map re-applies the shared camera; so the new center goes into the
+  // shared view state too, or the map would jump back to the old location.
+  // Coordinates arriving later for the same location (from its first
+  // observation) also recenter, once.
   const lastKey = useRef(locationKey);
+  const lastCenter = useRef({ lat, lon });
   useEffect(() => {
-    if (lastKey.current === locationKey) return;
+    const keyChanged = lastKey.current !== locationKey;
+    const coordsChanged = lastCenter.current.lat !== lat || lastCenter.current.lon !== lon;
     lastKey.current = locationKey;
-    radar.controller.jumpTo({ center: { lng: lon, lat } });
+    lastCenter.current = { lat, lon };
+    if (!keyChanged && !coordsChanged) return;
+    const center = { lng: lon, lat };
+    const zoom = useRadarViewStore.getState().zoom ?? radar.controller.camera.getZoom();
+    useRadarViewStore.getState().centerOnLocation(locationKey ?? null, center, zoom);
+    radar.controller.jumpTo({ center });
   }, [locationKey, lat, lon, radar.controller]);
 
   const productLabel = radar.activeProduct ? productChipLabel(radar.activeProduct) : 'Reflectivity';
