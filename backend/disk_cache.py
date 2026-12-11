@@ -362,11 +362,13 @@ def put_motion(
     v: np.ndarray,
     confidence: np.ndarray,
     png_bytes: bytes,
+    algo_version: int | None = None,
 ) -> None:
     """Save motion field for *timestamp* (displacement toward next frame).
 
     Stamps a fresh ``motion_rev`` into meta.json so clients re-fetch the
-    (immutable-cached) motion URL when a motion field is recomputed.
+    (immutable-cached) motion URL when a motion field is recomputed, and
+    records *algo_version* as ``motion_algo`` (see :func:`get_motion_algo`).
     """
     stem = _ts_to_stem(timestamp)
     ts_dir = TILT_GRIDS_DIR / stem
@@ -378,7 +380,8 @@ def put_motion(
     tmp = ts_dir / "motion.png.tmp"
     tmp.write_bytes(png_bytes)
     os.replace(tmp, ts_dir / "motion.png")
-    update_meta(timestamp, motion_rev=time.time_ns() // 1_000_000)
+    update_meta(timestamp, motion_rev=time.time_ns() // 1_000_000,
+                motion_algo=algo_version)
 
 
 def delete_motion(timestamp: str) -> None:
@@ -386,7 +389,7 @@ def delete_motion(timestamp: str) -> None:
     ts_dir = TILT_GRIDS_DIR / _ts_to_stem(timestamp)
     (ts_dir / "motion.png").unlink(missing_ok=True)
     (ts_dir / "motion.npz").unlink(missing_ok=True)
-    update_meta(timestamp, motion_rev=None)
+    update_meta(timestamp, motion_rev=None, motion_algo=None)
 
 
 def get_motion_png(timestamp: str) -> bytes | None:
@@ -414,6 +417,13 @@ def has_motion(timestamp: str) -> bool:
     """Check whether a motion field exists on disk for *timestamp*."""
     stem = _ts_to_stem(timestamp)
     return (TILT_GRIDS_DIR / stem / "motion.png").exists()
+
+
+def get_motion_algo(timestamp: str) -> int | None:
+    """Algorithm version the stored motion field was computed with (None: unknown/pre-versioning)."""
+    meta = get_meta(timestamp)
+    algo = meta.get("motion_algo") if meta else None
+    return int(algo) if algo is not None else None
 
 
 _ts_list_cache: list[dict[str, Any]] | None = None
