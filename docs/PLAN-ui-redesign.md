@@ -1,0 +1,174 @@
+# Plan: UI redesign for pro users
+
+**Status:** approved 2026-12-11; Phases 0 and 1a in progress.
+**Inputs:** first-principles design review of 2026-12-11 (14 screenshots of the live site at 390×844 and
+1440×900), adjusted by the owner's direction below. Finding IDs (IA-3, D-1, R-4, …) refer to that review.
+
+## Direction (owner decisions)
+
+- **Pro users, not casual users.** The app brings GRLevelX / RadarScope-style capability to mobile.
+  Density is a feature. The problem is legibility and hierarchy, not the amount of data. Don't hide
+  detail behind sheets or replace values with plain-language labels.
+- **Above the fold on a phone** (390×844 pt with safe areas), with no scrolling:
+  1. location header;
+  2. alert rows (only when there are alerts);
+  3. current conditions;
+  4. today's forecast, **including sunrise and sunset**;
+  5. the live radar map.
+- **Light and dark mode.** The current dark UI is too hard to read. Follow the system appearance, with
+  a manual override (System / Light / Dark).
+
+Not adopted from the review: a static radar preview on the dashboard, the plain-language readout
+bands ("moderate rain"), and hiding product selection behind a sheet.
+
+## Target layouts
+
+### Now (dashboard, phone)
+
+```
+┌──────────────────────────────────────┐
+│ Home ▾                     ⚙   [⚠ 1] │  location name = switcher; settings; alert count
+│ ⚠ Winter Storm Warning · until 4 PM ›│  ≤2 compact rows + "N more"; tap → alert detail
+├──────────────────────────────────────┤
+│ 4°  ☀ Mostly sunny       H 5°  L −6° │  condition from today's daypart, not an emoji
+│ Feels 2° · SW 8 G 15 km/h            │  feels-like hidden when |Δ| < 1°
+│ Dew −4° · RH 56% · 1018.2 hPa ↗ ·    │  dense data line, mono numbers, nulls hidden
+│ 0 mm/h · UV 1 · KCATRUCK306 · 4m     │
+├──────────────────────────────────────┤
+│ Today  Sunny, high 5°. Snow 20% tonight│ day + night phrase, precip %
+│ ☀↑ 7:10 AM   ☀↓ 4:37 PM   9h 27m     │  sunrise / sunset / day length
+│ ☂ Dry for the next hour              │  nowcast: 1 line dry, chart row when wet
+├──────────────────────────────────────┤
+│ ┌──────────────────────────────────┐ │  LIVE radar (animated, pin readout), shares the
+│ │ ● Home   echoes   ⚠ polygons     │ │  Radar screen's controller; 1-finger vertical
+│ │ Reflectivity · 14:02 · 2m ago  ⛶ │ │  swipe scrolls the page, 2 fingers pan/zoom
+│ └──────────────────────────────────┘ │
+╞═════════════ fold ═══════════════════╡
+│ 5-day: rows with shared high–low range bars, precip % when ≥ 20 %             │
+│ Station: wind dial, pressure, solar/UV, daylight arc, 7-day history           │
+└──────────────────────────────────────┘
+```
+
+Vertical budget (pt): safe area 59 + header 44 + conditions ~110 + today ~84 + radar ≥ 300 + gaps
+~48 ≈ 645, leaving room for up to two alert rows (~32 each) and the home indicator. Phase 2 must check
+this at 390×844 and 375×667 (on the smaller phone the radar may start partly below the fold; the
+conditions and today rows must not).
+
+### Radar screen
+
+- Top bar: location, product, frame time and "N min ago".
+- Product chips always visible: all six fit without horizontal scrolling on a phone (two rows or
+  short labels).
+- Right-hand column of 44 pt buttons: recenter, Layers, 2D/3D, legend.
+- Bottom: timeline with tick marks and a "now" marker; compact horizontal legend strip.
+- Layers panel: Warnings (with count), echo filter (today's presets), opacity, vertical scale, 3D style
+  (Stacked / Volume).
+- Pin card: exact value, coordinates, distance and bearing; warnings at the point; actions (center,
+  measure from here; later cross-section).
+- Markers for home and saved locations.
+- 3D: two-finger tilt and rotate; double-tap zoom; haptic on pin drop.
+- Desktop: keyboard shortcuts (Space, ←/→, 1–6, L, Esc).
+
+## Visual system
+
+**Typography.** System sans (SF Pro on iOS; Inter or system-ui on web) for all text. Space Mono only for
+numeric values and coordinates. Minimum 12 pt anywhere; body 15; sentence-case section labels without
+letter-spacing.
+
+| Role | Size/line | Weight |
+|---|---|---|
+| Display (hero temperature) | 56/60 | 600, mono |
+| Title | 20/26 | 600 |
+| Headline | 17/22 | 600 |
+| Body | 15/20 | 400 |
+| Label | 13/18 | 500 |
+| Caption | 12/16 | 400 |
+
+**Color roles.** Defined once; values for both modes. Every component reads roles, never hex.
+
+| Role | Dark | Light | Use |
+|---|---|---|---|
+| `bg` | `#0b0d10` | `#f6f7f9` | App background |
+| `surface` | `#15181d` | `#ffffff` | Cards |
+| `surface-2` | `#1d2127` | `#eef0f3` | Raised: sheets, map chrome |
+| `scrim` | `rgba(11,13,16,0.78)` | `rgba(255,255,255,0.85)` | Chrome floating over the map |
+| `border` | `#2a2f37` | `#d9dde3` | Hairlines |
+| `text-1` | `#f2f4f7` | `#0f1215` | Primary text and data values |
+| `text-2` | `#a9b1bc` | `#4a525c` | Secondary |
+| `text-3` | `#808894` | `#68707b` | Tertiary (≥ 4.5:1 on `bg` in both modes) |
+| `accent` | `#f5c842` | `#a87800` | Interactive/selected only |
+| `on-accent` | `#0b0d10` | `#ffffff` | Text on accent fills |
+| `precip` | `#5aa9ff` | `#1a6fd6` | Precipitation chance, nowcast rain |
+| `alert-*` | from `alerts.utils.ts` | same | Alert severity only, never UI state |
+
+Values are a starting point; Phase 1a verifies contrast (WCAG AA 4.5:1 for text) in both modes and adjusts.
+
+**Spacing.** 4-pt grid (4/8/12/16/24/32); 16 gutters, 12 inside cards, 16–24 between sections. Fewer
+boxes: hairlines and space instead of border-in-border.
+
+**Icons.** One family. SF Symbols via `expo-symbols` on iOS with a matching `@expo/vector-icons` set on
+web, or one cross-platform set. A condition-icon set replaces the emoji in `ICON_CODE_MAP`. Every
+icon-only button has an `accessibilityLabel` and a 44 pt target.
+
+**Map in light mode.** Light basemap (MapTiler `streets-v2` or `dataviz-light`; Carto `light_all`
+fallback). Radar color tables stay standard, but light mode needs: radar opacity default tuned,
+low-dBZ greens/yellows checked against the light basemap (consider a thin dark edge or slightly
+darker low bins), warning polygon halos inverted, GL clear color from the theme.
+
+## Phases
+
+### Phase 0: fixes and quick wins (radar side) — in progress
+
+| Item | Review ID |
+|---|---|
+| Pin readout scoped per radar view; no stale pin on the dashboard map | IA-3 |
+| Legend no longer covers the close button; ☰ replaced by a legend control with a label | R-4, R-5 |
+| Timeline shows "N min ago"; "30/30" frame counter removed | R-3 |
+| "Intensity" renamed "Opacity" | R-9 |
+| Home and saved-location markers on the radar | R-2 |
+| Product chips: show that 2D-only products switch 3D back to composite; all six reachable | R-6 |
+| Empty-product feedback ("No hail detected in view") | R-12 |
+| Readout precision: distance and coordinates rounded sensibly; values stay exact | RL-1 (partial) |
+| `accessibilityLabel`/`Role` on radar buttons, chips and sliders | A11y-1 |
+
+### Phase 1a: theme system and dashboard readability — in progress
+
+- Theme tokens for both modes (`tailwind.config.js` with NativeWind `dark:` variants, keeping
+  `darkMode: 'class'`; plus `shared/theme.ts` for StyleSheet and GL code).
+- Appearance setting (System / Light / Dark), persisted; follows the OS by default.
+- Type scale; sans for text, mono for numbers; legible gray text.
+- Apply to the dashboard, alerts, nowcast, locations and forecast components.
+- Hero: real condition icon and phrase, high/low, wind summary; feels-like hidden when equal (D-1).
+- Hide null sensors; no wind needle pointing north on missing data (D-3).
+- One icon family for the dashboard; condition icons replace emoji.
+
+### Phase 1b: theme the radar
+
+After Phase 0 merges (same files). Radar chrome (`RadarControls`, `RadarReadout`, `RadarLegend`,
+`RadarSurface`, `RadarMap`) moves to theme roles; one selection color; light basemap; GL clear color,
+warnings halo and pin marker from the theme; light-mode radar legibility check.
+
+### Phase 2: dashboard layout
+
+- Above-the-fold layout per the wireframe, including sunrise/sunset in the today row.
+- Compact data line replaces the eight station tiles above the fold; full station section below.
+- One radar controller shared by the dashboard map and the radar screen (view carries over).
+- Gestures on the dashboard map: one-finger vertical swipe scrolls the page; two fingers pan and zoom;
+  tap drops a pin; expand button opens the radar screen.
+- 5-day list with shared high–low range bars.
+- Alert detail with "Show on radar" (fit to polygon); push taps for warnings open the radar there.
+- Radar as a route (`/radar`, with `lat`, `lon`, `product`, `alert` params) instead of a `<Modal>`.
+
+### Phase 3: radar screen
+
+Top bar, button column, Layers panel, timeline ticks, legend strip, pin card actions, 3D tilt/rotate,
+double-tap zoom, haptics.
+
+### Phase 4: desktop web
+
+Map plus a Now column at ≥ 1024 px, floating radar control panel with a max width, max content widths,
+keyboard shortcuts.
+
+### Later (from `docs/GR2Analyst.md`)
+
+Measure tool, county lines and range rings, cross-section.
