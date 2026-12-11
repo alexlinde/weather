@@ -41,3 +41,42 @@ export function metersToMercatorAlt(meters: number): number {
 export function clampLat(lat: number): number {
   return Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
 }
+
+export interface LngLatBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * Center and zoom that fit `bounds` into a `width` × `height` px viewport
+ * (top-down, no pitch) with `padding` px on every side. Zoom is clamped to
+ * [minZoom, maxZoom]; a degenerate (point) box gets `maxZoom`.
+ */
+export function cameraForBounds(
+  bounds: LngLatBounds,
+  width: number,
+  height: number,
+  opts: { padding?: number; minZoom?: number; maxZoom?: number } = {},
+): { center: LngLat; zoom: number } {
+  const padding = opts.padding ?? 24;
+  const minZoom = opts.minZoom ?? 2.5;
+  const maxZoom = opts.maxZoom ?? 10;
+  const nw = lngLatToMercator(bounds.west, bounds.north);
+  const se = lngLatToMercator(bounds.east, bounds.south);
+  const dx = Math.abs(se.x - nw.x);
+  const dy = Math.abs(se.y - nw.y);
+  const center = mercatorToLngLat((nw.x + se.x) / 2, (nw.y + se.y) / 2);
+  const availW = Math.max(1, width - 2 * padding);
+  const availH = Math.max(1, height - 2 * padding);
+  let zoom = maxZoom;
+  if (dx > 0 || dy > 0) {
+    // world size in px at zoom z is TILE_SIZE * 2^z
+    const zx = dx > 0 ? Math.log2(availW / (dx * TILE_SIZE)) : Infinity;
+    const zy = dy > 0 ? Math.log2(availH / (dy * TILE_SIZE)) : Infinity;
+    zoom = Math.min(zx, zy);
+  }
+  zoom = Math.max(minZoom, Math.min(maxZoom, zoom));
+  return { center, zoom };
+}

@@ -117,6 +117,10 @@ export class RadarEngine {
     this._scene = scene;
     scene.setTimestamps(this.timestamps);
     if (this.viewMode !== 'composite') scene.setMode(this.viewMode);
+    // Settings applied before the GL context existed (shared view state).
+    scene.setOpacity(this.opacity);
+    scene.setDbzRange(this.dbzMin, this.dbzMax);
+    scene.setVerticalExaggeration(this.verticalExaggeration);
     if (this._pendingProduct !== undefined) {
       scene.setProduct(this._pendingProduct);
       this._pendingProduct = undefined;

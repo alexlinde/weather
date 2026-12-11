@@ -7,7 +7,16 @@ import * as THREE from 'three';
 
 import type { GLHostProps } from './glHostTypes';
 
-export function GLHost({ onCreated, onResize, onWheelZoom, onHover, onHoverEnd, style }: GLHostProps) {
+export function GLHost({
+  onCreated,
+  onResize,
+  onWheelZoom,
+  wheelMode = 'zoom',
+  onWheelPassThrough,
+  onHover,
+  onHoverEnd,
+  style,
+}: GLHostProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onCreatedRef = useRef(onCreated);
@@ -16,6 +25,10 @@ export function GLHost({ onCreated, onResize, onWheelZoom, onHover, onHoverEnd, 
   onCreatedRef.current = onCreated;
   onResizeRef.current = onResize;
   onWheelZoomRef.current = onWheelZoom;
+  const wheelModeRef = useRef(wheelMode);
+  wheelModeRef.current = wheelMode;
+  const onWheelPassThroughRef = useRef(onWheelPassThrough);
+  onWheelPassThroughRef.current = onWheelPassThrough;
   const onHoverRef = useRef(onHover);
   const onHoverEndRef = useRef(onHoverEnd);
   onHoverRef.current = onHover;
@@ -66,6 +79,11 @@ export function GLHost({ onCreated, onResize, onWheelZoom, onHover, onHoverEnd, 
     // pinch arrives as a wheel event with ctrlKey set and small deltas, so it
     // gets a larger factor than a discrete mouse wheel notch.
     const onWheel = (e: WheelEvent) => {
+      if (wheelModeRef.current === 'page' && !e.ctrlKey && !e.metaKey) {
+        // Let the page scroll; the map only zooms with ctrl/cmd or a pinch.
+        onWheelPassThroughRef.current?.();
+        return;
+      }
       e.preventDefault();
       const r = container.getBoundingClientRect();
       const focalX = e.clientX - r.left;
@@ -95,6 +113,13 @@ export function GLHost({ onCreated, onResize, onWheelZoom, onHover, onHoverEnd, 
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       renderer.dispose();
+      // Free the WebGL context now rather than at GC: browsers cap live
+      // contexts (~16), and every /radar visit creates one.
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // already lost
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -1,178 +1,189 @@
 /**
- * RadarMap — the public radar component. A native GL radar map (no WebView, no
- * iframe): an inline surface with compact controls plus a fullscreen modal with
- * the full control chrome (mode, presets, opacity, legend).
+ * RadarMap — the live radar on the dashboard: a GL radar view (no WebView, no
+ * iframe) with a status chip, an expand button and a compact play / timeline
+ * bar floating over the map. The full radar is the `/radar` route
+ * (`RadarScreen`); both views share their view state (`radarView.store.ts`),
+ * so expanding and returning keeps center, zoom, frame, product, mode and pin.
+ *
+ * Gestures are in `page` mode: one-finger vertical swipes scroll the dashboard.
  */
-import { useState } from 'react';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { View, Modal, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
 import { RadarControls } from './components/RadarControls';
 import { RadarSurface } from './RadarSurface';
 import { useRadarController } from './useRadarController';
+import { useRadarViewStore } from './radarView.store';
+import { productChipLabel } from './radarProducts.utils';
 import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
-import { scrimPanel, useThemedStyles } from './components/radarChrome';
+import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
+
+export const DASHBOARD_RADAR_ZOOM = 7;
+
+/** Dashboard radar height: ~40 % of the window, 300–440 px. */
+export function dashboardRadarHeight(windowHeight: number): number {
+  return Math.round(Math.max(300, Math.min(440, windowHeight * 0.4)));
+}
 
 interface RadarMapProps {
   lat: number;
   lon: number;
+  /** Selected location id: when it changes the map recenters on lat/lon. */
+  locationKey?: string;
+  /** Map height in px. */
+  height?: number;
+  /** False while another screen covers the dashboard (the view is suspended). */
+  active?: boolean;
+  /** Open the radar screen (the caller builds the route from the shared view). */
+  onExpand?: () => void;
+  /** A map gesture is in progress (lock the page scroll meanwhile). */
+  onInteraction?: (active: boolean) => void;
   testID?: string;
   apiBase?: string;
 }
 
-export function RadarMap({ lat, lon, testID, apiBase }: RadarMapProps) {
+export function RadarMap({
+  lat,
+  lon,
+  locationKey,
+  height = 320,
+  active = true,
+  onExpand,
+  onInteraction,
+  testID,
+  apiBase,
+}: RadarMapProps) {
   const base = apiBase ?? API_BASE_URL;
-  const [fullScreen, setFullScreen] = useState(false);
-  const radar = useRadarController({ apiBase: base, center: { lng: lon, lat }, zoom: 7 });
+  // Start from the shared view if another radar view set one, else the location.
+  const [initial] = useState(() => {
+    const v = useRadarViewStore.getState();
+    return v.center && v.zoom != null
+      ? { center: v.center, zoom: v.zoom }
+      : { center: { lng: lon, lat }, zoom: DASHBOARD_RADAR_ZOOM };
+  });
+  const radar = useRadarController({ apiBase: base, center: initial.center, zoom: initial.zoom, active });
   const styles = useThemedStyles(makeStyles);
+  const [controlsHeight, setControlsHeight] = useState(0);
+
+  // Switching location recenters the map (zoom kept).
+  const lastKey = useRef(locationKey);
+  useEffect(() => {
+    if (lastKey.current === locationKey) return;
+    lastKey.current = locationKey;
+    radar.controller.jumpTo({ center: { lng: lon, lat } });
+  }, [locationKey, lat, lon, radar.controller]);
+
+  const productLabel = radar.activeProduct ? productChipLabel(radar.activeProduct) : 'Reflectivity';
+  const onControlsLayout = (e: LayoutChangeEvent) => setControlsHeight(e.nativeEvent.layout.height);
 
   return (
-    <View testID={testID}>
-      <GestureHandlerRootView style={styles.inlineRoot}>
-        <RadarSurface radar={radar} style={StyleSheet.absoluteFill} testID="radar-surface" />
-      </GestureHandlerRootView>
-
-      <View style={styles.inlineControls}>
-        <RadarControls
-          variant="inline"
-          frame={radar.frame}
-          playing={radar.playing}
-          viewMode={radar.viewMode}
-          product={radar.product}
-          products={radar.products}
-          preset={radar.preset}
-          opacity={radar.opacity}
-          verticalExaggeration={radar.verticalExaggeration}
-          warningsEnabled={radar.warningsEnabled}
-          warningCount={radar.warningCount}
-          dbzMin={radar.dbzMin}
-          dbzMax={radar.dbzMax}
-          actions={radar.actions}
-          onExpand={() => setFullScreen(true)}
+    <View testID={testID} style={styles.outer}>
+      <GestureHandlerRootView style={[styles.mapRoot, { height }]}>
+        <RadarSurface
+          radar={radar}
+          style={StyleSheet.absoluteFill}
+          gestureMode="page"
+          onInteraction={onInteraction}
+          bottomInset={controlsHeight + 12}
+          testID="radar-surface"
         />
-      </View>
 
-      <Modal
-        visible={fullScreen}
-        animationType="slide"
-        supportedOrientations={['portrait', 'landscape']}
-        onRequestClose={() => setFullScreen(false)}
-        testID="radar-fullscreen-modal"
-      >
-        {fullScreen && (
-          <FullscreenRadar lat={lat} lon={lon} apiBase={base} onClose={() => setFullScreen(false)} />
+        <View style={styles.statusChip} pointerEvents="none" testID="radar-status">
+          <Text style={styles.statusText} numberOfLines={1}>
+            {productLabel}
+            {radar.viewMode !== 'composite' ? ` · ${radar.viewMode === '3d' ? '3D' : 'Volume'}` : ''}
+          </Text>
+          {radar.warningsEnabled && radar.warningCount > 0 ? (
+            <View style={styles.warnRow} testID="radar-status-warnings">
+              <Icon name="alert" size={13} role="text-2" />
+              <Text style={styles.statusMono}>{radar.warningCount}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {onExpand && (
+          <TouchableOpacity
+            style={styles.expandButton}
+            onPress={onExpand}
+            accessibilityRole="button"
+            accessibilityLabel="Open full radar"
+            testID="radar-expand-button"
+          >
+            <Icon name="arrow-expand" size={20} role="text-1" />
+          </TouchableOpacity>
         )}
-      </Modal>
+
+        <View style={styles.controls} onLayout={onControlsLayout} testID="radar-inline-controls">
+          <RadarControls
+            variant="inline"
+            frame={radar.frame}
+            playing={radar.playing}
+            viewMode={radar.viewMode}
+            product={radar.product}
+            products={radar.products}
+            preset={radar.preset}
+            opacity={radar.opacity}
+            verticalExaggeration={radar.verticalExaggeration}
+            warningsEnabled={radar.warningsEnabled}
+            warningCount={radar.warningCount}
+            dbzMin={radar.dbzMin}
+            dbzMax={radar.dbzMax}
+            actions={radar.actions}
+          />
+        </View>
+      </GestureHandlerRootView>
     </View>
   );
 }
 
-function FullscreenRadar({
-  lat,
-  lon,
-  apiBase,
-  onClose,
-}: {
-  lat: number;
-  lon: number;
-  apiBase: string;
-  onClose: () => void;
-}) {
-  const radar = useRadarController({ apiBase, center: { lng: lon, lat }, zoom: 7 });
-  const [showLegend, setShowLegend] = useState(true);
-  const insets = useSafeAreaInsets();
-  const styles = useThemedStyles(makeStyles);
-  // Controls float over the map; measure them so the pin card stacks above.
-  const [controlsHeight, setControlsHeight] = useState(0);
-  const closeTop = Math.max(insets.top + 8, 16);
-  const legendTop = closeTop + CLOSE_SIZE + 8;
-  const controlsBottom = Math.max(insets.bottom, 16) + 16;
-  const onControlsLayout = (e: LayoutChangeEvent) => setControlsHeight(e.nativeEvent.layout.height);
-
-  return (
-    <GestureHandlerRootView style={styles.fullRoot}>
-      <RadarSurface
-        radar={radar}
-        style={StyleSheet.absoluteFill}
-        showLegend={showLegend}
-        legendTop={legendTop}
-        bottomInset={controlsBottom + controlsHeight}
-      />
-
-      <View
-        style={[styles.fullControls, { bottom: controlsBottom }]}
-        onLayout={onControlsLayout}
-        testID="radar-full-controls"
-      >
-        <RadarControls
-          variant="full"
-          frame={radar.frame}
-          playing={radar.playing}
-          viewMode={radar.viewMode}
-          product={radar.product}
-          products={radar.products}
-          preset={radar.preset}
-          opacity={radar.opacity}
-          verticalExaggeration={radar.verticalExaggeration}
-          warningsEnabled={radar.warningsEnabled}
-          warningCount={radar.warningCount}
-          dbzMin={radar.dbzMin}
-          dbzMax={radar.dbzMax}
-          actions={radar.actions}
-          onToggleLegend={() => setShowLegend((v) => !v)}
-          legendVisible={showLegend}
-        />
-      </View>
-
-      <TouchableOpacity
-        style={[styles.closeButton, { top: closeTop }]}
-        onPress={onClose}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel="Close full-screen radar"
-        testID="radar-close-button"
-      >
-        <Icon name="close" size={22} role="text-1" />
-      </TouchableOpacity>
-    </GestureHandlerRootView>
-  );
-}
-
-const CLOSE_SIZE = 44;
-
 function makeStyles(c: Palette) {
   return StyleSheet.create({
-    inlineRoot: {
-      height: 240,
+    outer: { marginHorizontal: 16 },
+    mapRoot: {
       borderRadius: 8,
       overflow: 'hidden',
-      marginHorizontal: 16,
       borderWidth: 1,
       borderColor: c.border,
     },
-    inlineControls: { marginHorizontal: 16, marginTop: 8, marginBottom: 16 },
-    fullRoot: { flex: 1, backgroundColor: c['surface-2'] },
-    // Controls float over the map on a scrim panel (legible over any basemap).
-    fullControls: {
+    statusChip: {
       ...scrimPanel(c),
       position: 'absolute',
-      left: 12,
-      right: 12,
-      borderRadius: 12,
-      padding: 10,
+      top: 8,
+      left: 8,
+      maxWidth: '70%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
     },
-    closeButton: {
+    statusText: { color: c['text-1'], ...typeStyle('label'), fontWeight: '600', flexShrink: 1 },
+    warnRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    statusMono: { color: c['text-2'], ...typeStyle('caption'), ...MONO },
+    expandButton: {
       ...scrimPanel(c),
       position: 'absolute',
-      right: 16,
-      width: CLOSE_SIZE,
-      height: CLOSE_SIZE,
-      borderRadius: CLOSE_SIZE / 2,
+      top: 6,
+      right: 6,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    controls: {
+      ...scrimPanel(c),
+      position: 'absolute',
+      left: 6,
+      right: 6,
+      bottom: 6,
+      borderRadius: 10,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
     },
   });
 }

@@ -14,8 +14,8 @@ import { RadarPinMarker } from './components/RadarPinMarker';
 import { RadarProductNote } from './components/RadarProductNote';
 import { RadarReadout } from './components/RadarReadout';
 import { createHoverResampler, type HoverResampler } from './hoverResample';
-import { createRadarReadoutStore, RadarReadoutProvider } from './radarReadout.store';
-import { useRadarGestures } from './useRadarGestures';
+import { createRadarReadoutStore, linkSharedPin, RadarReadoutProvider } from './radarReadout.store';
+import { useRadarGestures, type RadarGestureMode } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
 import type { Palette } from '../../shared/theme/theme';
 import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
@@ -28,13 +28,45 @@ interface RadarSurfaceProps {
   legendTop?: number;
   /** Px at the bottom covered by floating controls; the pin card sits above it. */
   bottomInset?: number;
+  /**
+   * `map` (radar screen): one finger pans, the wheel zooms. `page` (dashboard
+   * map in a scroll view): one-finger vertical swipes and the plain wheel
+   * scroll the page; two fingers (native) / drag (web) pan, pinch or
+   * ctrl/cmd + wheel zoom.
+   */
+  gestureMode?: RadarGestureMode;
+  /** A map gesture started (true) or ended (false); lock the parent scroll meanwhile. */
+  onInteraction?: (active: boolean) => void;
   testID?: string;
 }
 
-export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomInset = 0, testID }: RadarSurfaceProps) {
-  // Pin / hover state is scoped to this view (not shared with other radar maps).
-  const [readout] = useState(createRadarReadoutStore);
-  const gesture = useRadarGestures(radar.controller, readout);
+const WHEEL_HINT_MS = 1500;
+
+export function RadarSurface({
+  radar,
+  style,
+  showLegend,
+  legendTop = 8,
+  bottomInset = 0,
+  gestureMode = 'map',
+  onInteraction,
+  testID,
+}: RadarSurfaceProps) {
+  // Hover is scoped to this view; the pin is shared with the other radar views.
+  const [readout] = useState(() => createRadarReadoutStore({ sharedPin: true }));
+  useEffect(() => linkSharedPin(readout), [readout]);
+  const gesture = useRadarGestures(radar.controller, readout, { mode: gestureMode, onInteraction });
+  // Web, page mode: a plain wheel over the map scrolls the page; say how to zoom.
+  const [wheelHint, setWheelHint] = useState(false);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+  }, []);
+  const onWheelPassThrough = () => {
+    setWheelHint(true);
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    hintTimer.current = setTimeout(() => setWheelHint(false), WHEEL_HINT_MS);
+  };
   const loading = radar.frame.total === 0 && radar.status.state !== 'error';
   const error = radar.status.state === 'error';
   const { controller } = radar;
@@ -61,12 +93,14 @@ export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomIn
   return (
     <RadarReadoutProvider store={readout}>
     <View style={[styles.container, style]} testID={testID}>
-      <GestureDetector gesture={gesture}>
+      <GestureDetector gesture={gesture} touchAction={gestureMode === 'page' ? 'pan-y' : 'none'}>
         <View style={StyleSheet.absoluteFill}>
           <GLHost
             onCreated={radar.onGLCreated}
             onResize={radar.onResize}
             onWheelZoom={(fx, fy, dz) => radar.controller.zoomAround(fx, fy, dz)}
+            wheelMode={gestureMode === 'page' ? 'page' : 'zoom'}
+            onWheelPassThrough={onWheelPassThrough}
             onHover={Platform.OS === 'web' ? onHover : undefined}
             onHoverEnd={Platform.OS === 'web' ? onHoverEnd : undefined}
             style={StyleSheet.absoluteFill}
@@ -88,6 +122,14 @@ export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomIn
       {showLegend && (
         <View style={[styles.legend, { top: legendTop }]} pointerEvents="none">
           <RadarLegend product={radar.activeProduct} testID="radar-legend" />
+        </View>
+      )}
+
+      {wheelHint && (
+        <View style={styles.overlay} pointerEvents="none" testID="radar-wheel-hint">
+          <Text style={styles.overlayPanel}>
+            {(typeof navigator !== 'undefined' && /Mac/.test(navigator.platform ?? '')) ? '\u2318' : 'Ctrl'} + scroll to zoom
+          </Text>
         </View>
       )}
 
