@@ -27,16 +27,24 @@ describe('AlertRows', () => {
     expect(screen.queryByTestId('alert-rows')).toBeNull();
   });
 
-  it('shows two rows and "N more", which expands', async () => {
+  it('shows two rows without a "more" row; expanded shows all', async () => {
     const alerts = [pa('a', 'Winter Storm Warning'), pa('b', 'Wind Advisory'), pa('c', 'Flood Watch'), pa('d', 'Freeze Watch')];
-    await render(<AlertRows alerts={alerts} />);
+    const { rerender } = await render(<AlertRows alerts={alerts} />);
     expect(screen.getByTestId('alert-rows-item-0-event')).toHaveTextContent('Winter Storm Warning');
     expect(screen.getByTestId('alert-rows-item-1')).toBeTruthy();
     expect(screen.queryByTestId('alert-rows-item-2')).toBeNull();
-    expect(screen.getByTestId('alert-rows-more')).toHaveTextContent('2 more');
-    await fireEvent.press(screen.getByTestId('alert-rows-more'));
-    expect(screen.getByTestId('alert-rows-item-3')).toBeTruthy();
     expect(screen.queryByTestId('alert-rows-more')).toBeNull();
+    expect(screen.queryByText(/more/)).toBeNull();
+    await rerender(<AlertRows alerts={alerts} expanded />);
+    expect(screen.getByTestId('alert-rows-item-3')).toBeTruthy();
+  });
+
+  it('puts the until-time in its own label, without a separator', async () => {
+    const end = new Date(Date.now() + 3600_000).toISOString();
+    await render(<AlertRows alerts={[{ ...pa('a', 'Wind Advisory'), ends: end }]} />);
+    expect(screen.getByTestId('alert-rows-item-0-event')).toHaveTextContent('Wind Advisory');
+    expect(screen.getByTestId('alert-rows-item-0-until')).toHaveTextContent(/^until /);
+    expect(screen.queryByText(/·/)).toBeNull();
   });
 
   it('opens the alert detail on tap', async () => {

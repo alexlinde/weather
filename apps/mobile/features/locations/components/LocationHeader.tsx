@@ -9,16 +9,41 @@ interface LocationHeaderProps {
   alertCount?: number;
   /** Color of the most important alert (data color, from alerts.utils). */
   alertColor?: string;
-  onAlertsPress?: () => void;
+  /** Alerts beyond this many are hidden until expanded (default 2, as `AlertRows`). */
+  alertRowsMax?: number;
+  /** The alert rows show every alert. */
+  alertsExpanded?: boolean;
+  /** Toggles the alert rows' expansion (only offered when some are hidden). */
+  onToggleAlerts?: () => void;
   testID?: string;
 }
 
 /**
  * Dashboard header: the location name is the switcher (opens the Locations
- * screen), then settings (also on the Locations screen) and an alert count pill.
+ * screen), an alert count pill and settings (also on the Locations screen).
+ * The pill toggles the expanded alert list when rows are hidden; with every
+ * alert already shown it is a plain badge.
  */
-export function LocationHeader({ name, alertCount = 0, alertColor, onAlertsPress, testID }: LocationHeaderProps) {
+export function LocationHeader({
+  name,
+  alertCount = 0,
+  alertColor,
+  alertRowsMax = 2,
+  alertsExpanded = false,
+  onToggleAlerts,
+  testID,
+}: LocationHeaderProps) {
   const router = useRouter();
+  const expandable = alertCount > alertRowsMax;
+  const pillClass = 'mr-1 h-7 flex-row items-center gap-1 rounded-full border border-border bg-surface pl-2';
+  const pillContent = (
+    <>
+      <Icon name="alert" size={16} color={alertColor} />
+      <Text className="font-mono text-label text-text-1">{alertCount}</Text>
+      {expandable && <Icon name={alertsExpanded ? 'chevron-up' : 'chevron-down'} size={16} role="text-2" />}
+    </>
+  );
+  const plural = alertCount === 1 ? '' : 's';
   return (
     <View className="h-11 flex-row items-center pl-4 pr-1" testID={testID}>
       <Pressable
@@ -33,19 +58,29 @@ export function LocationHeader({ name, alertCount = 0, alertColor, onAlertsPress
         </Text>
         <Icon name="chevron-down" size={22} role="text-2" />
       </Pressable>
-      {alertCount > 0 && (
-        <TouchableOpacity
-          onPress={onAlertsPress}
-          className="mr-1 min-h-[32px] flex-row items-center gap-1 rounded-full border border-border bg-surface px-2.5"
-          hitSlop={{ top: 6, bottom: 6 }}
-          accessibilityRole="button"
-          accessibilityLabel={`${alertCount} active alert${alertCount === 1 ? '' : 's'}`}
-          testID="location-header-alerts"
-        >
-          <Icon name="alert" size={16} color={alertColor} />
-          <Text className="font-mono text-label text-text-1">{alertCount}</Text>
-        </TouchableOpacity>
-      )}
+      {alertCount > 0 &&
+        (expandable ? (
+          <TouchableOpacity
+            onPress={onToggleAlerts}
+            className={`${pillClass} pr-2`}
+            hitSlop={{ top: 8, bottom: 8 }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: alertsExpanded }}
+            accessibilityLabel={`${alertCount} active alert${plural}, ${alertsExpanded ? 'show fewer' : 'show all'}`}
+            testID="location-header-alerts"
+          >
+            {pillContent}
+          </TouchableOpacity>
+        ) : (
+          <View
+            className={`${pillClass} pr-2.5`}
+            accessible
+            accessibilityLabel={`${alertCount} active alert${plural}`}
+            testID="location-header-alerts"
+          >
+            {pillContent}
+          </View>
+        ))}
       <TouchableOpacity
         onPress={() => router.push('/locations')}
         className="h-11 w-11 items-center justify-center"

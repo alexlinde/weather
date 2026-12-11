@@ -18,6 +18,9 @@ export interface PointAlertsEntry {
 
 interface PointAlertsState {
   byPoint: Record<string, PointAlertsEntry>;
+  /** Dashboard: all alert rows shown (the header pill toggles it). Session only. */
+  rowsExpanded: boolean;
+  setRowsExpanded: (expanded: boolean) => void;
   load: (lat: number, lon: number) => Promise<void>;
 }
 
@@ -29,6 +32,8 @@ const inflight = new Map<string, Promise<void>>();
 
 export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
   byPoint: {},
+  rowsExpanded: false,
+  setRowsExpanded: (rowsExpanded) => set({ rowsExpanded }),
   load: (lat, lon) => {
     const key = pointKey(lat, lon);
     const running = inflight.get(key);

@@ -1,7 +1,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import { HeroModule } from './HeroModule';
-import { denseDataItems } from '../weather.utils';
+import { todayCondition } from '../weather.utils';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 
 const mockCurrent: CurrentObservation = {
@@ -37,17 +37,43 @@ describe('HeroModule', () => {
     expect(screen.queryByText('Denver Tech Center')).toBeNull();
   });
 
-  it('renders the dense data line items in order', async () => {
-    const dataItems = denseDataItems(mockCurrent, 'e', { trend: 'rising', nowMs: 0 });
-    await render(<HeroModule current={mockCurrent} units="e" dataItems={dataItems} />);
-    expect(screen.getByTestId('hero-data-line')).toHaveTextContent(
-      'Dew 42° · RH 35% · 29.95 inHg ↗ · Rain 0 in/hr · UV 4 · KCATRUCK306',
-    );
+  it('renders the strip cells on fixed columns with units in the labels', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" trend="rising" />);
+    expect(screen.getByTestId('hero-strip-dew')).toHaveTextContent('Dew42°');
+    expect(screen.getByTestId('hero-strip-rh')).toHaveTextContent('RH35%');
+    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro inHg29\.95/);
+    expect(screen.getByTestId('hero-strip-trend-rising', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain in/hr0.00');
+    expect(screen.getByTestId('hero-strip-uv')).toHaveTextContent('UV4');
+    expect(screen.queryByTestId('hero-data-line')).toBeNull();
   });
 
-  it('omits the data line without items', async () => {
-    await render(<HeroModule current={mockCurrent} units="e" />);
-    expect(screen.queryByTestId('hero-data-line')).toBeNull();
+  it('shows a dash for null sensors without shifting columns; drops a null UV', async () => {
+    await render(<HeroModule current={{ ...mockCurrent, humidity: null, uv: null }} units="e" />);
+    expect(screen.getByTestId('hero-strip-rh-value')).toHaveTextContent('—');
+    expect(screen.getByTestId('hero-strip-pressure')).toBeTruthy();
+    expect(screen.queryByTestId('hero-strip-uv')).toBeNull();
+  });
+
+  it('shows the station line with distance and age', async () => {
+    const now = 1_000_000 * 1000 + 7 * 60_000;
+    await render(
+      <HeroModule current={{ ...mockCurrent, observationEpoch: 1_000_000, distanceMi: 1.24 }} units="e" now={now} />,
+    );
+    expect(screen.getByTestId('hero-station')).toHaveTextContent('KCATRUCK306 · 1.2 mi · 7 min ago');
+  });
+
+  it('uses a typographic minus for negative temperatures', async () => {
+    await render(<HeroModule current={{ ...mockCurrent, temp: -12.2, feelsLike: -18 }} units="m" />);
+    expect(screen.getByTestId('hero-temp')).toHaveTextContent('\u221212');
+    expect(screen.getByTestId('hero-feels-like')).toHaveTextContent('Feels\u221218°');
+  });
+
+  it('without a wind sensor keeps the station line and no wind row', async () => {
+    await render(<HeroModule current={{ ...mockCurrent, windSpeed: null, feelsLike: 68 }} units="e" />);
+    expect(screen.queryByTestId('hero-wind')).toBeNull();
+    expect(screen.queryByTestId('hero-feels-like')).toBeNull();
+    expect(screen.getByTestId('hero-station')).toBeTruthy();
   });
 
   it('displays feels-like when available', async () => {
@@ -77,25 +103,24 @@ describe('HeroModule', () => {
     expect(screen.getByText('°C')).toBeTruthy();
   });
 
-  it('shows the condition and high/low from today\'s forecast', async () => {
+  it('shows the forecast condition (icon + phrase) in the observation column, without H/L', async () => {
     const noon = Date.parse('2026-04-05T12:00:00-06:00');
-    await render(<HeroModule current={mockCurrent} units="e" today={today} now={noon} />);
-    expect(screen.getByTestId('hero-condition-phrase').props.children).toBe('Mostly Sunny');
+    await render(<HeroModule current={mockCurrent} units="e" condition={todayCondition(today, noon)} />);
+    expect(screen.getByTestId('hero-condition-phrase')).toHaveTextContent('Mostly Sunny');
     expect(screen.getByTestId('hero-condition-icon', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByTestId('hero-hilo')).toBeTruthy();
-    expect(screen.getByText('72°')).toBeTruthy();
-    expect(screen.getByText('48°')).toBeTruthy();
+    expect(screen.queryByTestId('hero-hilo')).toBeNull();
+    expect(screen.queryByText('72°')).toBeNull();
   });
 
   it('omits the condition without a forecast', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.queryByTestId('hero-condition')).toBeNull();
-    expect(screen.queryByTestId('hero-hilo')).toBeNull();
   });
 
   it('summarizes the wind', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
-    expect(screen.getByText('NW 8 G 12 mph')).toBeTruthy();
+    expect(screen.getByTestId('hero-wind')).toHaveTextContent('WindNW 8 G 12 mph');
+    expect(screen.getByText('NW 8 G 12')).toBeTruthy();
   });
 });
 

@@ -10,7 +10,7 @@ import { TodayBlock } from '../features/weather/components/TodayBlock';
 import { MeasurementGrid } from '../features/weather/components/MeasurementGrid';
 import { ForecastList } from '../features/weather/components/ForecastList';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
-import { denseDataItems } from '../features/weather/weather.utils';
+import { todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
 import { LocationHeader } from '../features/locations/components/LocationHeader';
 import { dashboardRadarHeight, RadarMap } from '../features/radar/RadarMap';
@@ -21,7 +21,8 @@ import { radarHref } from '../features/radar/radarRoute.utils';
 import { useNow } from '../features/radar/useNow';
 import { AlertRows } from '../features/alerts/components/AlertRows';
 import { usePointAlerts } from '../features/alerts/usePointAlerts';
-import { alertColor, alertHref } from '../features/alerts/alerts.utils';
+import { usePointAlertsStore } from '../features/alerts/pointAlerts.store';
+import { alertColor } from '../features/alerts/alerts.utils';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
 import { SectionHeader } from '../shared/ui/SectionHeader';
 import { useTheme } from '../shared/theme/theme';
@@ -47,6 +48,12 @@ export default function WeatherScreen() {
   const lat = location.lat ?? current?.lat ?? null;
   const lon = location.lon ?? current?.lon ?? null;
   const alerts = usePointAlerts(lat, lon);
+  // The header pill toggles the full alert list (shared with AlertRows); collapse on location change.
+  const alertsExpanded = usePointAlertsStore((s) => s.rowsExpanded);
+  const setAlertsExpanded = usePointAlertsStore((s) => s.setRowsExpanded);
+  useEffect(() => {
+    setAlertsExpanded(false);
+  }, [location.id, setAlertsExpanded]);
 
   // Fetch the selected location once storage has hydrated, and whenever the
   // selection changes (fresh data within 5 min is reused by the store).
@@ -110,8 +117,6 @@ export default function WeatherScreen() {
     );
   }
 
-  const today = forecast[0] ?? null;
-
   return (
     <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
       <ScrollView
@@ -133,10 +138,11 @@ export default function WeatherScreen() {
           name={location.name}
           alertCount={alerts.length}
           alertColor={alerts[0] ? alertColor(alerts[0].event, alerts[0].severity) : undefined}
-          onAlertsPress={() => alerts[0] && router.push(alertHref(alerts[0].id))}
+          alertsExpanded={alertsExpanded}
+          onToggleAlerts={() => setAlertsExpanded(!alertsExpanded)}
           testID="location-header"
         />
-        <AlertRows alerts={alerts} testID="alert-rows" />
+        <AlertRows alerts={alerts} expanded={alertsExpanded} testID="alert-rows" />
         {error && (
           <View
             className="mx-4 mt-1 rounded-lg border border-danger px-3 py-2"
@@ -149,13 +155,16 @@ export default function WeatherScreen() {
           <HeroModule
             current={current}
             units={units}
-            today={today}
-            dataItems={denseDataItems(current, units, { trend: trend?.dir ?? null, nowMs: now })}
+            condition={todayCondition(forecast[0], now)}
+            trend={trend?.dir ?? null}
+            now={now}
+            topGap={alerts.length > 0 || error ? 8 : 4}
             testID="hero-module"
           />
         )}
         <TodayBlock
-          today={today}
+          forecast={forecast}
+          now={now}
           nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
           testID="today-block"
         />
