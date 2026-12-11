@@ -116,7 +116,7 @@ components read the selected one through `useSelectedLocationWeather`.
 ended and superseded alerts are filtered out. Client: `features/alerts/` (`AlertRows` under
 the header, `AlertDetailScreen` at `/alert?id=` with "Show on radar" → `/radar?alert=`), `features/radar/WarningsLayer.ts` (GL fill +
 halo + outline, screen-constant line width, near-plane trimming; renders above radar, below the
-pin), the Warnings toggle in `RadarControls`, warning lines in `RadarReadout`. Flash Flood
+pin), the Warnings toggle in the radar screen's Layers panel (`RadarLayersPanel`), warning lines in `RadarReadout`. Flash Flood
 Warning is deliberately green (#00FF00), not the NWS table's dark red, for contrast on the dark
 basemap. Details: `docs/MRMS.md` (Warnings overlay).
 

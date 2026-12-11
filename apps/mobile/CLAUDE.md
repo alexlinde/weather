@@ -32,8 +32,29 @@ also forces context loss. Hover readout stays per view.
 Dashboard map gestures (`gestureMode="page"`): native — one-finger swipe scrolls the page, two fingers pan, pinch
 zooms, tap drops the pin, long-press drag moves it; the page scroll is locked while a map gesture is active. Web — a
 plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cmd + wheel and trackpad pinch zoom, mouse
-drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans). The radar screen keeps
-one-finger pan and wheel zoom.
+drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans).
+
+Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
+- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
+  product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Legend
+  (full vertical `RadarLegend`), and a compass that resets north/tilt, shown only off the mode's default
+  (`radarOrientation.utils.ts`).
+- `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
+  close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
+  opacity, 3D style (Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
+- Bottom bar: `RadarLegendStrip` (color bar + ticks + units; hidden while a pin card shows) over `RadarTimeline`
+  (step back / play / step forward, responder-based scrubber with a tick per frame or per 10 min, gap ticks in
+  `danger`, round-time labels, "now" marker, time "(+Nm)" on gap frames, age). Helpers: `radarTimeline.utils.ts`,
+  `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric units, readout included).
+- Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
+  (`onMeasure` is the hook for "Measure from here", hidden until implemented).
+- Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
+  ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
+- Gestures (`useRadarGestures`, `map` mode): one finger pans, pinch zooms, two-finger rotate turns the bearing (all
+  modes), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
+  zooms out, web right-drag rotates/tilts, wheel zooms. Haptics (`haptics.native.ts`, `expo-haptics`; web no-op):
+  light impact on pin drop, selection tick on frame step.
 
 `app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: search, add, rename, delete). `app/+html.tsx` is the web root HTML (web-only).
 
@@ -44,9 +65,9 @@ one-finger pan and wheel zoom.
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, unit labels, formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
-- `features/radar/` — `RadarMap.tsx` (dashboard) and `RadarScreen.tsx` (`/radar`); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
+- `features/radar/` — `RadarMap.tsx` (dashboard; inline `RadarControls`) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
 - `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
-- `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarControls`, warning lines in `RadarReadout`
+- `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarLayersPanel`, warning lines in `RadarReadout`
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
 - `features/push/` — `PushSettings` switch, `push.store.ts`, `usePushSync` (registration sync), `usePushNotifications` (tap routing, mounted in `app/_layout.tsx`), `pushDevice.native.ts` vs `pushDevice.ts` (web no-op)
 - `shared/lib/` — `api-client.ts`, `constants.ts` (API base URL, default station), `persist-storage.ts`

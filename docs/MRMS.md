@@ -258,11 +258,11 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 - **Registry and selection**: `radarProduct.store.ts` loads `/api/radar/products` once (session only) and persists only the selected product id (`weather.radar.product`); an id the server no longer offers falls back to reflectivity. `radarProducts.utils.ts` holds the pure helpers (codec decode, ramp colors, legend rows, readout formatting).
 - **LUT path**: reflectivity keeps its original `colorize()` shader path. Any other product is colored by `u_productMode`: `buildProductLut` makes a 256×1 RGBA table (entry b = ramp color at the codec value of byte b; byte 0 transparent) uploaded as a nearest-filtered texture, and the composite shader looks up the nearest byte, so hard ramp steps stay hard. Alpha = LUT alpha × the opacity slider.
 - **Interpolation**: products with `interpolate: "advect"` (MESH, VIL, echo tops) use the same motion-advected blend between frames as reflectivity; `"none"` (rotation, QPE) shows frame A only, with no advection or blend.
-- **2D only**: picking a product while in 3D/volume switches to composite; switching to 3D/volume resets the product to reflectivity. The dBZ preset chips are shown for reflectivity only; the legend lists the registry's ticks for other products and keeps the NWS dBZ bands for reflectivity.
+- **2D only**: picking a product while in 3D/volume switches to composite; switching to 3D/volume resets the product to reflectivity. The echo filter presets (Layers panel) apply to reflectivity only; the legend lists the registry's ticks for other products and keeps the NWS dBZ bands for reflectivity.
 
 ### Tap readout
 
-A tap drops a pin and a 350 ms long-press followed by a drag moves it (`useRadarGestures.ts`, `Gesture.Race(pinDrag, Simultaneous(pan, pinch), tap)`); on web a hover bar follows the pointer. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
+A tap drops a pin and a 350 ms long-press followed by a drag moves it (`useRadarGestures.ts`, `Gesture.Race(pinDrag, Simultaneous(pan, pinch), tap)`; on the radar screen also rotate, tilt and right-drag in the simultaneous group, and `Exclusive(twoFingerTap, doubleTap, tap)`, so a single tap waits out the double-tap); on web a hover bar follows the pointer. On the radar screen the pin card adds Center and Clear actions. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
 
 The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. Outside composite mode there is no overview fallback, so the readout only finds a value where a composite tile is loaded.
 
@@ -298,7 +298,7 @@ The radar follows the app color scheme at runtime (`useRadarController` -> `Rada
 
 ### Warnings overlay
 
-`features/radar/WarningsLayer.ts` draws active NWS warning polygons (`GET /api/alerts/active`, from `features/alerts/warnings.store.ts`) as GL meshes in the radar scene: translucent fill, a wider soft halo and a crisp outline. Line width is constant in screen pixels (expanded in the shader), and polygons are trimmed against the camera near plane so tilted 3D views do not blow up. Render order is above the radar, below the readout pin. Colors come from `alerts.utils.ts`; Flash Flood Warning is deliberately green (#00FF00) rather than the NWS table's dark red, for contrast on the dark basemap. The Warnings toggle lives in `RadarControls`; `RadarReadout` lists the warnings covering the pinned point.
+`features/radar/WarningsLayer.ts` draws active NWS warning polygons (`GET /api/alerts/active`, from `features/alerts/warnings.store.ts`) as GL meshes in the radar scene: translucent fill, a wider soft halo and a crisp outline. Line width is constant in screen pixels (expanded in the shader), and polygons are trimmed against the camera near plane so tilted 3D views do not blow up. Render order is above the radar, below the readout pin. Colors come from `alerts.utils.ts`; Flash Flood Warning is deliberately green (#00FF00) rather than the NWS table's dark red, for contrast on the dark basemap. The Warnings toggle lives in the radar screen's Layers panel (`RadarLayersPanel`, with the active count); `RadarReadout` lists the warnings covering the pinned point.
 
 ## NWS Reflectivity Color Scale
 
@@ -375,7 +375,7 @@ The `/timestamps` endpoint computes the median inter-frame cadence and annotates
 
 The frontend uses this to:
 1. **Weight animation timing** — per-frame weight array proportional to gap duration (capped at 3×), so transitions spanning larger gaps play proportionally slower.
-2. **Show gap markers on the scrubber** — amber tick marks at gap positions with tooltip showing gap duration.
+2. **Show gap markers on the scrubber** — taller tick marks (`danger` role) at gap frames on the radar screen timeline (`radarTimeline.utils.ts`).
 3. **Annotate the frame time display** — shows e.g. "14:08 (+4m)" on gap frames.
 
 ## Virtual Volumes (Level Carry-Forward)
