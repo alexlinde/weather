@@ -1,5 +1,7 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 
+import { alertColor, formatUntil, warningDetails, warningsAtPoint } from '../../alerts/alerts.utils';
+import { selectVisibleWarnings, useWarningsStore } from '../../alerts/warnings.store';
 import { selectSelectedLocation, useLocationsStore } from '../../locations/locations.store';
 import type { RadarController } from '../RadarController';
 import { compassLabel, haversineMi, initialBearingDeg } from '../radar.utils';
@@ -54,9 +56,11 @@ export function RadarReadout({
   const hover = useRadarReadoutStore((s) => s.hover);
   const clearPin = useRadarReadoutStore((s) => s.clearPin);
   const location = useLocationsStore(selectSelectedLocation);
+  const warnings = useWarningsStore(selectVisibleWarnings);
   useRadarViewTick(controller, frameIndex);
 
   const hasLoc = location?.lat != null && location?.lon != null;
+  const pinWarnings = pin ? warningsAtPoint(warnings, pin.lng, pin.lat) : [];
 
   return (
     <>
@@ -95,6 +99,25 @@ export function RadarReadout({
               )} of ${location.name}`}
             </Text>
           )}
+          {pinWarnings.map((w, i) => {
+            const until = formatUntil(w);
+            const details = warningDetails(w.parameters);
+            return (
+              <View key={w.id} style={styles.warning} testID={`${testID}-warning-${i}`}>
+                <View style={styles.warningRow}>
+                  <View style={[styles.swatch, { backgroundColor: alertColor(w.event, w.severity) }]} />
+                  <Text style={styles.warningEvent} testID={`${testID}-warning-${i}-event`}>
+                    {until ? `${w.event} · ${until}` : w.event}
+                  </Text>
+                </View>
+                {details.length > 0 && (
+                  <Text style={styles.sub} testID={`${testID}-warning-${i}-details`}>
+                    {details.join(' · ')}
+                  </Text>
+                )}
+              </View>
+            );
+          })}
         </View>
       )}
     </>
@@ -116,7 +139,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 8,
     bottom: 8,
-    maxWidth: 240,
+    maxWidth: 260,
   },
   hoverBar: {
     ...panel,
@@ -131,5 +154,9 @@ const styles = StyleSheet.create({
   value: { color: '#f5c842', fontSize: 13, fontFamily: 'monospace', fontWeight: '600' },
   sub: { color: '#c9d1d9', fontSize: 10, fontFamily: 'monospace', marginTop: 1 },
   close: { paddingHorizontal: 2 },
+  warning: { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)' },
+  swatch: { width: 8, height: 8, borderRadius: 2 },
+  warningEvent: { flex: 1, color: '#e6edf3', fontSize: 11, fontWeight: '600' },
+  warningRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   closeText: { color: '#c9d1d9', fontSize: 12 },
 });

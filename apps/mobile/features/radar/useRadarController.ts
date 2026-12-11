@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { selectVisibleWarnings, useWarningsStore, WARNINGS_REFRESH_MS } from '../alerts/warnings.store';
 import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
@@ -80,6 +81,23 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     }
   }, [controller, product, activeProduct]);
 
+  // NWS warning polygons: refresh every 60 s while mounted and enabled (the
+  // store shares one request between radar instances), and draw them.
+  const warningsEnabled = useWarningsStore((s) => s.enabled);
+  const warnings = useWarningsStore(selectVisibleWarnings);
+
+  useEffect(() => {
+    if (!warningsEnabled) return;
+    const load = () => void useWarningsStore.getState().load(opts.apiBase);
+    load();
+    const id = setInterval(load, WARNINGS_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [opts.apiBase, warningsEnabled]);
+
+  useEffect(() => {
+    controller.setWarnings(warnings);
+  }, [controller, warnings]);
+
   // Subscribe to engine events.
   useEffect(() => {
     const e = controller.engine;
@@ -131,6 +149,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         if (mode !== 'composite') useRadarProductStore.getState().setProduct(REFLECTIVITY);
         controller.setViewMode(mode);
       },
+      toggleWarnings: () => useWarningsStore.getState().toggle(),
       /** Pick a 2D product; the effect above switches to composite if needed. */
       setProduct: (id: ProductId) => useRadarProductStore.getState().setProduct(id),
       setPreset: (key: PresetKey) => {
@@ -171,6 +190,8 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     product,
     products,
     activeProduct,
+    warningsEnabled,
+    warningCount: warnings.length,
     preset,
     opacity,
     verticalExaggeration,

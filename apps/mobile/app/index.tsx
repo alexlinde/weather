@@ -12,6 +12,7 @@ import { LocationSourceLine } from '../features/locations/components/LocationSou
 import { RadarMap } from '../features/radar/RadarMap';
 import { ForecastStrip } from '../features/weather/components/ForecastStrip';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
+import { AlertBanner } from '../features/alerts/components/AlertBanner';
 
 export default function WeatherScreen() {
   // Wait for both persisted stores: fetching before `units` hydrates would
@@ -84,6 +85,11 @@ export default function WeatherScreen() {
         testID="weather-scroll"
       >
         <LocationSwitcher testID="location-switcher" />
+        <AlertBanner
+          lat={location.lat ?? current?.lat}
+          lon={location.lon ?? current?.lon}
+          testID="alert-banner"
+        />
         {error && (
           <View
             className="mx-4 mt-3 rounded border border-red-400 px-3 py-2"

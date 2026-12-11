@@ -41,6 +41,8 @@ export function RadarMap({ lat, lon, testID, apiBase }: RadarMapProps) {
           preset={radar.preset}
           opacity={radar.opacity}
           verticalExaggeration={radar.verticalExaggeration}
+          warningsEnabled={radar.warningsEnabled}
+          warningCount={radar.warningCount}
           dbzMin={radar.dbzMin}
           dbzMax={radar.dbzMax}
           actions={radar.actions}
@@ -92,6 +94,8 @@ function FullscreenRadar({
           preset={radar.preset}
           opacity={radar.opacity}
           verticalExaggeration={radar.verticalExaggeration}
+          warningsEnabled={radar.warningsEnabled}
+          warningCount={radar.warningCount}
           dbzMin={radar.dbzMin}
           dbzMax={radar.dbzMax}
           actions={radar.actions}

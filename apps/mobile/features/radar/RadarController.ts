@@ -5,6 +5,7 @@
  */
 import type * as THREE from 'three';
 
+import type { WarningPolygon } from '../alerts/alerts.utils';
 import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
@@ -215,6 +216,11 @@ export class RadarController {
   /** Raw byte of the active 2D product under a lng/lat for the frame being shown. */
   sampleAt(lng: number, lat: number): ReturnType<RadarScene['sampleAt']> {
     return this.scene.sampleAt(lng, lat);
+  }
+
+  /** NWS warning polygons to draw over the radar (empty = none). */
+  setWarnings(warnings: readonly WarningPolygon[]): void {
+    this.scene.setWarnings(warnings);
   }
 
   /** Select the 2D product (null = reflectivity). */

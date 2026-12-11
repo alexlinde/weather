@@ -140,6 +140,10 @@ from .weather import weather_router  # noqa: E402
 
 app.include_router(weather_router)
 
+from .alerts import router as alerts_router  # noqa: E402  NWS alerts: /api/alerts/*
+
+app.include_router(alerts_router)
+
 
 # ── Raw tiles (single-channel uint8, uploaded straight to an R8 DataTexture) ──
 #

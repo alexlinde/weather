@@ -32,6 +32,7 @@ export interface RadarControlsActions {
   setVerticalExaggeration: (val: number) => void;
   setDbzRange: (min: number, max: number) => void;
   setProduct?: (id: ProductId) => void;
+  toggleWarnings?: () => void;
 }
 
 interface RadarControlsProps {
@@ -46,6 +47,10 @@ interface RadarControlsProps {
   preset: PresetKey;
   opacity: number;
   verticalExaggeration: number;
+  /** NWS warning polygons shown (persisted toggle). */
+  warningsEnabled?: boolean;
+  /** Active warnings, for the toggle's count badge. */
+  warningCount?: number;
   dbzMin: number;
   dbzMax: number;
   actions: RadarControlsActions;
@@ -178,6 +183,24 @@ export function RadarControls(props: RadarControlsProps) {
                   </Text>
                 </TouchableOpacity>
               ))}
+            </View>
+          )}
+
+          {actions.toggleWarnings && (
+            <View style={styles.presetRow}>
+              <TouchableOpacity
+                style={[styles.chip, props.warningsEnabled && styles.warningsChipActive]}
+                onPress={actions.toggleWarnings}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: !!props.warningsEnabled }}
+                testID="radar-warnings-toggle"
+              >
+                <Text style={[styles.chipText, props.warningsEnabled && styles.warningsChipTextActive]}>
+                  {props.warningsEnabled && props.warningCount
+                    ? `Warnings (${props.warningCount})`
+                    : 'Warnings'}
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
 
@@ -334,6 +357,8 @@ const styles = StyleSheet.create({
   chipTextActive: { color: '#0d1117' },
   productChipActive: { backgroundColor: '#1f6feb', borderColor: '#1f6feb' },
   productChipTextActive: { color: '#ffffff' },
+  warningsChipActive: { backgroundColor: 'rgba(255,0,0,0.18)', borderColor: '#ff4d4d' },
+  warningsChipTextActive: { color: '#ffffff' },
   intensityRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   intensityLabel: { color: '#8b949e', fontSize: 11, minWidth: 56 },
   intensitySlider: { flex: 1, height: 32 },
