@@ -26,6 +26,7 @@ import type {
   FrameUpdate,
   PresetKey,
   RadarConfig,
+  TimestampEntry,
   ViewMode,
 } from './types';
 
@@ -104,6 +105,8 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     message: 'Loading radar\u2026',
   });
   const [playing, setPlaying] = useState(false);
+  /** Loop frames (timeline ticks / labels). */
+  const [timestamps, setTimestamps] = useState<TimestampEntry[]>(() => controller.engine.timestamps);
   const [viewMode, setViewMode] = useState<ViewMode>(initialView.viewMode);
   const [preset, setPreset] = useState<PresetKey>(initialView.preset);
   const [opacity, setOpacityState] = useState(initialView.opacity);
@@ -177,7 +180,8 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         if (activeRef.current) shared().setViewMode(mode);
       }),
       e.on('preset', ({ preset: p }) => setPreset(p)),
-      e.on('timestamps', () => {
+      e.on('timestamps', ({ timestamps: list }) => {
+        setTimestamps(list);
         if (!pendingFrame.current || !activeRef.current) return;
         if (applySharedFrame(controller, shared())) pendingFrame.current = false;
       }),
@@ -296,6 +300,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     controller,
     ready,
     frame,
+    timestamps,
     status,
     playing,
     viewMode,

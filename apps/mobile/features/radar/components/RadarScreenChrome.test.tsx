@@ -1,0 +1,245 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { palette } from '../../../shared/theme/theme';
+import { useSchemeStore } from '../../../shared/theme/scheme.store';
+import fixture from '../radarProducts.fixture.json';
+import type { RadarProductsResponse } from '../radarProducts.utils';
+import type { FrameUpdate, ViewMode } from '../types';
+import { RadarButtonColumn } from './RadarButtonColumn';
+import { RadarLayersPanel, type RadarLayersPanelProps } from './RadarLayersPanel';
+import { RadarLegendStrip } from './RadarLegendStrip';
+import { RadarTimeline } from './RadarTimeline';
+import { RadarTopBar } from './RadarTopBar';
+
+jest.mock('@react-native-community/slider', () => {
+  const { View } = require('react-native');
+  return { __esModule: true, default: View };
+});
+
+const products = (fixture as RadarProductsResponse).products;
+const bg = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style)?.backgroundColor;
+
+function frame(over: Partial<FrameUpdate> = {}): FrameUpdate {
+  return { index: 1, total: 3, timestamp: null, formattedTime: '', isGap: false, gapMinutes: null, ...over };
+}
+
+async function renderTopBar(viewMode: ViewMode = 'composite', width = 374, onSelect = jest.fn()) {
+  await render(
+    <RadarTopBar
+      locationName="Truckee"
+      productLabel="Reflectivity"
+      viewMode={viewMode}
+      frame={frame({ timestamp: new Date(Date.now() - 3 * 60_000).toISOString() })}
+      products={products}
+      product="reflectivity"
+      onSelectProduct={onSelect}
+      onClose={jest.fn()}
+      width={width}
+    />,
+  );
+  return onSelect;
+}
+
+describe('RadarTopBar', () => {
+  it('shows location, product · mode, time and age, and all six chips in one row', async () => {
+    await renderTopBar();
+    expect(screen.getByTestId('radar-top-location').props.children).toBe('Truckee');
+    expect(screen.getByTestId('radar-top-product').props.children).toBe('Reflectivity · 2D');
+    expect(screen.getByTestId('radar-top-age').props.children).toBe('3 min ago');
+    for (const p of products) expect(screen.getByTestId(`radar-product-${p.id}`)).toBeTruthy();
+    const row = StyleSheet.flatten(screen.getByTestId('radar-products').props.style);
+    expect(row.flexDirection).toBe('row');
+    expect(row.flexWrap).toBeUndefined();
+    expect(screen.getByText('Hail')).toBeTruthy();
+    expect(screen.getByText('Rain')).toBeTruthy();
+  });
+
+  it('uses full chip labels when wide', async () => {
+    await renderTopBar('composite', 560);
+    expect(screen.getByText('Reflectivity')).toBeTruthy();
+    expect(screen.getByText('Rain 1h')).toBeTruthy();
+  });
+
+  it('selects a product', async () => {
+    const onSelect = await renderTopBar();
+    await fireEvent.press(screen.getByTestId('radar-product-vil'));
+    expect(onSelect).toHaveBeenCalledWith('vil');
+  });
+
+  it('tags 2D-only products in 3D', async () => {
+    await renderTopBar('3d');
+    expect(screen.getByTestId('radar-top-product').props.children).toBe('Reflectivity · 3D');
+    expect(screen.getByTestId('radar-product-mesh-2d')).toBeTruthy();
+    expect(screen.queryByTestId('radar-product-reflectivity-2d')).toBeNull();
+  });
+
+  it.each(['dark', 'light'] as const)('selected chip uses the %s accent', async (scheme) => {
+    useSchemeStore.setState({ scheme });
+    await renderTopBar();
+    expect(bg('radar-product-reflectivity')).toBe(palette[scheme].accent);
+    expect(bg('radar-product-mesh')).toBe(palette[scheme]['surface-2']);
+  });
+});
+
+describe('RadarButtonColumn', () => {
+  function renderColumn(over: Partial<Parameters<typeof RadarButtonColumn>[0]> = {}) {
+    const props = {
+      viewMode: 'composite' as ViewMode,
+      layersOpen: false,
+      legendOpen: false,
+      onRecenter: jest.fn(),
+      onToggleLayers: jest.fn(),
+      onToggle3d: jest.fn(),
+      onToggleLegend: jest.fn(),
+      bearing: 0,
+      showReset: false,
+      onResetOrientation: jest.fn(),
+      ...over,
+    };
+    return render(<RadarButtonColumn {...props} />).then(() => props);
+  }
+
+  it('has 44 pt labelled buttons and hides reset at the default orientation', async () => {
+    const p = await renderColumn();
+    for (const id of ['radar-recenter', 'radar-layers-button', 'radar-3d-toggle', 'radar-legend-toggle']) {
+      const el = screen.getByTestId(id);
+      expect(el.props.accessibilityLabel).toBeTruthy();
+      const st = StyleSheet.flatten(el.props.style);
+      expect(st.width).toBe(44);
+      expect(st.height).toBe(44);
+    }
+    expect(screen.queryByTestId('radar-reset-orientation')).toBeNull();
+    await fireEvent.press(screen.getByTestId('radar-3d-toggle'));
+    expect(p.onToggle3d).toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('radar-recenter'));
+    expect(p.onRecenter).toHaveBeenCalled();
+  });
+
+  it('shows reset when rotated and marks open panels with the accent', async () => {
+    useSchemeStore.setState({ scheme: 'dark' });
+    const p = await renderColumn({ showReset: true, bearing: 30, layersOpen: true, viewMode: 'volume' });
+    await fireEvent.press(screen.getByTestId('radar-reset-orientation'));
+    expect(p.onResetOrientation).toHaveBeenCalled();
+    expect(bg('radar-layers-button')).toBe(palette.dark.accent);
+    expect(bg('radar-3d-toggle')).toBe(palette.dark.accent);
+    expect(bg('radar-legend-toggle')).not.toBe(palette.dark.accent);
+  });
+});
+
+describe('RadarLayersPanel', () => {
+  function renderPanel(over: Partial<RadarLayersPanelProps> = {}) {
+    const props: RadarLayersPanelProps = {
+      viewMode: 'composite',
+      style3d: '3d',
+      isReflectivity: true,
+      preset: 'custom',
+      opacity: 0.8,
+      verticalExaggeration: 2,
+      dbzMin: 5,
+      dbzMax: 75,
+      warningsEnabled: true,
+      warningCount: 3,
+      actions: {
+        setPreset: jest.fn(),
+        setOpacity: jest.fn(),
+        setVerticalExaggeration: jest.fn(),
+        setDbzRange: jest.fn(),
+        toggleWarnings: jest.fn(),
+      },
+      onSelectStyle3d: jest.fn(),
+      onClose: jest.fn(),
+      ...over,
+    };
+    return render(<RadarLayersPanel {...props} />).then(() => props);
+  }
+
+  it('shows warnings with the count and toggles', async () => {
+    const p = await renderPanel();
+    expect(screen.getByTestId('radar-warnings-count').props.children).toBe('3 active');
+    expect(screen.getByTestId('radar-warnings-toggle').props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByTestId('radar-warnings-toggle'));
+    expect(p.actions.toggleWarnings).toHaveBeenCalled();
+  });
+
+  it('shows presets and the custom dBZ range for reflectivity only', async () => {
+    const p = await renderPanel();
+    expect(screen.getByTestId('radar-dbz-range')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('radar-preset-severe'));
+    expect(p.actions.setPreset).toHaveBeenCalledWith('severe');
+    await screen.unmount();
+    await renderPanel({ isReflectivity: false });
+    expect(screen.queryByTestId('radar-preset')).toBeNull();
+    expect(screen.queryByTestId('radar-dbz-range')).toBeNull();
+    expect(screen.getByTestId('radar-presets-na')).toBeTruthy();
+  });
+
+  it('shows vertical scale only in 3D and picks a 3D style', async () => {
+    const p = await renderPanel();
+    expect(screen.queryByTestId('radar-exaggeration')).toBeNull();
+    await fireEvent.press(screen.getByTestId('radar-style3d-volume'));
+    expect(p.onSelectStyle3d).toHaveBeenCalledWith('volume');
+    await screen.unmount();
+    await renderPanel({ viewMode: 'volume', style3d: 'volume' });
+    expect(screen.getByTestId('radar-exaggeration')).toBeTruthy();
+    expect(screen.getByTestId('radar-style3d-volume').props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it('closes', async () => {
+    const p = await renderPanel();
+    await fireEvent.press(screen.getByTestId('radar-layers-close'));
+    expect(p.onClose).toHaveBeenCalled();
+  });
+});
+
+describe('RadarTimeline', () => {
+  const ts = Array.from({ length: 3 }, (_, i) => ({
+    timestamp: new Date(Date.UTC(2026, 11, 11, 14, i * 2)).toISOString(),
+    is_gap: i === 2,
+  }));
+
+  it('steps, plays and marks gap frames', async () => {
+    const onStep = jest.fn();
+    const onTogglePlay = jest.fn();
+    await render(
+      <RadarTimeline
+        frame={frame({ timestamp: ts[1].timestamp })}
+        timestamps={ts}
+        playing={false}
+        onTogglePlay={onTogglePlay}
+        onSeek={jest.fn()}
+        onStep={onStep}
+      />,
+    );
+    await fireEvent.press(screen.getByTestId('radar-step-back'));
+    await fireEvent.press(screen.getByTestId('radar-step-forward'));
+    expect(onStep.mock.calls).toEqual([[-1], [1]]);
+    await fireEvent.press(screen.getByTestId('radar-play-pause'));
+    expect(onTogglePlay).toHaveBeenCalled();
+    expect(screen.getByTestId('radar-timeline-gap-2')).toBeTruthy();
+    expect(screen.getByTestId('radar-timeline-now')).toBeTruthy();
+    expect(screen.getByTestId('radar-timeline').props.accessibilityRole).toBe('adjustable');
+  });
+
+  it('shows the gap annotation on a gap frame', async () => {
+    await render(
+      <RadarTimeline
+        frame={frame({ index: 2, timestamp: ts[2].timestamp, isGap: true, gapMinutes: 4 })}
+        timestamps={ts}
+        playing={false}
+        onTogglePlay={jest.fn()}
+        onSeek={jest.fn()}
+        onStep={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('radar-timestamp').props.children).toMatch(/\(\+4m\)$/);
+  });
+});
+
+describe('RadarLegendStrip', () => {
+  it('shows the units of the active product', async () => {
+    await render(<RadarLegendStrip product={products.find((p) => p.id === 'echotop18')} />);
+    expect(screen.getByTestId('radar-legend-strip-units').props.children).toBe('kft');
+  });
+});

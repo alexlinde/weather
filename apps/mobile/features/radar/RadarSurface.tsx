@@ -3,7 +3,7 @@
  * detector, with a loading/error overlay and an optional legend. Controls are
  * rendered by the parent so they can sit outside the map area.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
@@ -13,6 +13,8 @@ import { RadarLocationMarkers } from './components/RadarLocationMarkers';
 import { RadarPinMarker } from './components/RadarPinMarker';
 import { RadarProductNote } from './components/RadarProductNote';
 import { RadarReadout } from './components/RadarReadout';
+import { useWeatherStore } from '../weather/weather.store';
+import { productForUnits } from './radarLegendStrip.utils';
 import { createHoverResampler, type HoverResampler } from './hoverResample';
 import { createRadarReadoutStore, linkSharedPin, RadarReadoutProvider } from './radarReadout.store';
 import { useRadarGestures, type RadarGestureMode } from './useRadarGestures';
@@ -28,6 +30,13 @@ interface RadarSurfaceProps {
   legendTop?: number;
   /** Px at the bottom covered by floating controls; the pin card sits above it. */
   bottomInset?: number;
+  /** Px at the top covered by floating chrome; the hover bar and product note sit below. */
+  topInset?: number;
+  /** Px from the right edge for the legend (radar screen: left of the button column). */
+  legendRight?: number;
+  /** Radar screen pin card actions (see `RadarReadout`). */
+  pinActions?: ComponentProps<typeof RadarReadout>['pinActions'];
+  pinCardMaxWidth?: number;
   /**
    * `map` (radar screen): one finger pans, the wheel zooms. `page` (dashboard
    * map in a scroll view): one-finger vertical swipes and the plain wheel
@@ -48,6 +57,10 @@ export function RadarSurface({
   showLegend,
   legendTop = 8,
   bottomInset = 0,
+  topInset = 0,
+  legendRight = 8,
+  pinActions,
+  pinCardMaxWidth,
   gestureMode = 'map',
   onInteraction,
   testID,
@@ -71,6 +84,13 @@ export function RadarSurface({
   const error = radar.status.state === 'error';
   const { controller } = radar;
   const styles = useThemedStyles(makeStyles);
+  // Inch products (QPE, MESH) read in mm with metric units.
+  const units = useWeatherStore((s) => s.units);
+  const products = useMemo(
+    () => radar.products?.map((p) => productForUnits(p, units)) ?? radar.products,
+    [radar.products, units],
+  );
+  const legendProduct = useMemo(() => productForUnits(radar.activeProduct ?? null, units), [radar.activeProduct, units]);
 
   const hoverRef = useRef<HoverResampler | null>(null);
   useEffect(() => {
@@ -113,15 +133,23 @@ export function RadarSurface({
       <RadarReadout
         controller={controller}
         frameIndex={radar.frame.index}
-        products={radar.products}
+        products={products}
         bottomInset={bottomInset}
+        topInset={topInset}
+        pinActions={pinActions}
+        cardMaxWidth={pinCardMaxWidth}
       />
 
-      <RadarProductNote controller={controller} frameIndex={radar.frame.index} product={radar.activeProduct} />
+      <RadarProductNote
+        controller={controller}
+        frameIndex={radar.frame.index}
+        product={radar.activeProduct}
+        top={8 + topInset}
+      />
 
       {showLegend && (
-        <View style={[styles.legend, { top: legendTop }]} pointerEvents="none">
-          <RadarLegend product={radar.activeProduct} testID="radar-legend" />
+        <View style={[styles.legend, { top: legendTop, right: legendRight }]} pointerEvents="none">
+          <RadarLegend product={legendProduct} testID="radar-legend" />
         </View>
       )}
 

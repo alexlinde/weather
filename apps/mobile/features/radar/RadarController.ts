@@ -13,6 +13,7 @@ import { RadarScene } from './RadarScene';
 import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
+import { defaultPitch } from './radarOrientation.utils';
 import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, ViewMode } from './types';
 
@@ -142,7 +143,7 @@ export class RadarController {
    */
   setViewMode(mode: ViewMode): void {
     this.engine.setViewMode(mode);
-    const toPitch = mode === 'composite' ? 0 : 50;
+    const toPitch = defaultPitch(mode);
     const toBearing = mode === 'composite' ? 0 : this.camera.bearing;
     this._camAnim = {
       fromPitch: this.camera.pitch,
@@ -268,6 +269,26 @@ export class RadarController {
   rotateBy(dBearingDeg: number, dPitchDeg: number): void {
     this.camera.rotateBy(dBearingDeg, dPitchDeg);
     this._afterCameraChange();
+  }
+
+  /** Set bearing and/or pitch directly (gestures); pitch is clamped by the camera. */
+  setOrientation(opts: { bearing?: number; pitch?: number }): void {
+    this._camAnim = null;
+    this.camera.jumpTo(opts);
+    this._afterCameraChange();
+  }
+
+  /** Ease back to north-up and the view mode's default pitch (flat in composite). */
+  resetOrientation(): void {
+    this._camAnim = {
+      fromPitch: this.camera.pitch,
+      toPitch: defaultPitch(this.engine.viewMode),
+      fromBearing: this.camera.bearing,
+      toBearing: 0,
+      start: Date.now(),
+      dur: 400,
+    };
+    this._needsRender = true;
   }
 
   /** Move the camera (center / zoom) without animation. */

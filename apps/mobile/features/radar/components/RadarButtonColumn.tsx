@@ -1,0 +1,120 @@
+/**
+ * Radar screen right-hand column of 44 pt scrim buttons: recenter on the
+ * location, Layers, 2D/3D, Legend, and — only while the bearing or pitch is
+ * off the mode's default — a compass that resets north and tilt.
+ */
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+
+import { Icon, type IconName } from '../../../shared/ui/Icon';
+import type { Palette } from '../../../shared/theme/theme';
+import { scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
+import type { ViewMode } from '../types';
+
+export const BUTTON_SIZE = 44;
+
+export interface RadarButtonColumnProps {
+  viewMode: ViewMode;
+  layersOpen: boolean;
+  legendOpen: boolean;
+  /** Recenter on the selected location (hidden when it has no coordinates). */
+  onRecenter?: () => void;
+  onToggleLayers: () => void;
+  onToggle3d: () => void;
+  onToggleLegend: () => void;
+  /** Camera bearing (deg); the reset button shows when `showReset`. */
+  bearing: number;
+  showReset: boolean;
+  onResetOrientation: () => void;
+}
+
+export function RadarButtonColumn(props: RadarButtonColumnProps) {
+  const { styles, colors: c } = useThemedStyles(makeStyles);
+  const in3d = props.viewMode !== 'composite';
+
+  const button = (opts: {
+    id: string;
+    label: string;
+    onPress: () => void;
+    icon?: IconName;
+    text?: string;
+    selected?: boolean;
+    role?: 'button' | 'switch';
+  }) => (
+    <TouchableOpacity
+      key={opts.id}
+      style={[styles.button, opts.selected && styles.buttonActive]}
+      onPress={opts.onPress}
+      accessibilityRole={opts.role ?? 'button'}
+      accessibilityLabel={opts.label}
+      accessibilityState={opts.role === 'switch' ? { checked: !!opts.selected } : { selected: !!opts.selected }}
+      testID={opts.id}
+    >
+      {opts.icon ? (
+        <Icon name={opts.icon} size={22} color={opts.selected ? c['on-accent'] : c['text-1']} />
+      ) : (
+        <Text style={[styles.buttonText, opts.selected && styles.buttonTextActive]}>{opts.text}</Text>
+      )}
+    </TouchableOpacity>
+  );
+
+  return (
+    <View style={styles.column} testID="radar-button-column">
+      {props.onRecenter &&
+        button({ id: 'radar-recenter', label: 'Center on location', icon: 'crosshairs-gps', onPress: props.onRecenter })}
+      {button({
+        id: 'radar-layers-button',
+        label: 'Layers',
+        icon: 'layers-outline',
+        onPress: props.onToggleLayers,
+        selected: props.layersOpen,
+        role: 'switch',
+      })}
+      {button({
+        id: 'radar-3d-toggle',
+        label: in3d ? 'Switch to 2D' : 'Switch to 3D',
+        text: in3d ? '3D' : '2D',
+        onPress: props.onToggle3d,
+        selected: in3d,
+      })}
+      {button({
+        id: 'radar-legend-toggle',
+        label: 'Legend',
+        icon: 'format-list-bulleted',
+        onPress: props.onToggleLegend,
+        selected: props.legendOpen,
+        role: 'switch',
+      })}
+      {props.showReset && (
+        <TouchableOpacity
+          style={styles.button}
+          onPress={props.onResetOrientation}
+          accessibilityRole="button"
+          accessibilityLabel="Reset north and tilt"
+          testID="radar-reset-orientation"
+        >
+          <View style={{ transform: [{ rotate: `${-props.bearing}deg` }] }}>
+            <Icon name="navigation" size={22} role="text-1" />
+          </View>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+function makeStyles(c: Palette) {
+  const styles = StyleSheet.create({
+    column: { gap: 8 },
+    button: {
+      ...scrimPanel(c),
+      width: BUTTON_SIZE,
+      height: BUTTON_SIZE,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    buttonActive: { backgroundColor: c.accent, borderColor: c.accent },
+    buttonText: { color: c['text-1'], ...typeStyle('label'), fontWeight: '700' },
+    buttonTextActive: { color: c['on-accent'] },
+  });
+  return { styles, colors: c };
+}

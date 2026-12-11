@@ -24,6 +24,19 @@ interface RadarReadoutProps {
   products?: RadarProduct[] | null;
   /** Px at the bottom covered by floating controls (fullscreen); the card sits above. */
   bottomInset?: number;
+  /** Px at the top covered by floating chrome (radar screen top bar); the hover bar sits below. */
+  topInset?: number;
+  /**
+   * Radar screen pin card: an action row (Center, Clear) replaces the close
+   * button. `onMeasure` is the hook for "Measure from here" (not implemented;
+   * the action is hidden while it is undefined).
+   */
+  pinActions?: {
+    onCenter: (p: { lng: number; lat: number }) => void;
+    onMeasure?: (p: { lng: number; lat: number }) => void;
+  };
+  /** Card width cap (default 280; the radar screen passes a wider one). */
+  cardMaxWidth?: number;
   testID?: string;
 }
 
@@ -54,6 +67,9 @@ export function RadarReadout({
   frameIndex,
   products,
   bottomInset = 0,
+  topInset = 0,
+  pinActions,
+  cardMaxWidth = 280,
   testID = 'radar-readout',
 }: RadarReadoutProps) {
   const pin = useRadarReadoutStore((s) => s.pin);
@@ -72,7 +88,7 @@ export function RadarReadout({
   return (
     <>
       {hover && (
-        <View style={styles.hoverBar} pointerEvents="none" testID={`${testID}-hover`}>
+        <View style={[styles.hoverBar, { top: 8 + topInset }]} pointerEvents="none" testID={`${testID}-hover`}>
           <Text style={styles.value} testID={`${testID}-hover-value`}>
             {valueText(controller, products, hover.lng, hover.lat)}
           </Text>
@@ -81,11 +97,12 @@ export function RadarReadout({
       )}
 
       {pin && (
-        <View style={[styles.card, { bottom: 8 + bottomInset }]} testID={testID}>
+        <View style={[styles.card, { bottom: 8 + bottomInset, maxWidth: cardMaxWidth }]} testID={testID}>
           <View style={styles.row}>
             <Text style={styles.value} testID={`${testID}-value`}>
               {valueText(controller, products, pin.lng, pin.lat)}
             </Text>
+            {!pinActions && (
             <TouchableOpacity
               onPress={clearPin}
               hitSlop={16}
@@ -96,6 +113,7 @@ export function RadarReadout({
             >
               <Icon name="close" size={16} role="text-2" />
             </TouchableOpacity>
+            )}
           </View>
           <Text style={styles.sub} testID={`${testID}-coords`}>
             {fmtCoord(pin.lat, pin.lng)}
@@ -126,6 +144,42 @@ export function RadarReadout({
               </View>
             );
           })}
+          {pinActions && (
+            <View style={styles.actions} testID={`${testID}-actions`}>
+              <TouchableOpacity
+                style={styles.action}
+                onPress={() => pinActions.onCenter(pin)}
+                accessibilityRole="button"
+                accessibilityLabel="Center map on pin"
+                testID={`${testID}-center`}
+              >
+                <Icon name="crosshairs" size={16} role="text-1" />
+                <Text style={styles.actionText}>Center</Text>
+              </TouchableOpacity>
+              {pinActions.onMeasure && (
+                <TouchableOpacity
+                  style={styles.action}
+                  onPress={() => pinActions.onMeasure?.(pin)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Measure from here"
+                  testID={`${testID}-measure`}
+                >
+                  <Icon name="ruler" size={16} role="text-1" />
+                  <Text style={styles.actionText}>Measure</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.action}
+                onPress={clearPin}
+                accessibilityRole="button"
+                accessibilityLabel="Clear pin"
+                testID={`${testID}-clear`}
+              >
+                <Icon name="close" size={16} role="text-1" />
+                <Text style={styles.actionText}>Clear</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       )}
     </>
@@ -158,5 +212,15 @@ function makeStyles(c: Palette) {
     swatch: { width: 10, height: 10, borderRadius: 2 },
     warningEvent: { flex: 1, color: c['text-1'], ...typeStyle('caption'), fontWeight: '600' },
     warningRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    actions: {
+      flexDirection: 'row',
+      gap: 8,
+      marginTop: 6,
+      paddingTop: 2,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+    },
+    action: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, paddingHorizontal: 6 },
+    actionText: { color: c['text-1'], ...typeStyle('label'), fontWeight: '600' },
   });
 }

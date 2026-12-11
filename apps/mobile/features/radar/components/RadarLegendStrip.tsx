@@ -1,0 +1,74 @@
+/**
+ * Compact horizontal legend for the active product: a thin color bar with a
+ * few labeled ticks and the units (radar screen, above the timeline). The full
+ * vertical legend (`RadarLegend`) is behind the Legend button.
+ */
+import { useMemo, useState } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+
+import type { Palette } from '../../../shared/theme/theme';
+import { MONO, typeStyle, useThemedStyles } from './radarChrome';
+import { legendStrip } from '../radarLegendStrip.utils';
+import type { RadarProduct } from '../radarProducts.utils';
+
+const LABEL_W = 36;
+
+export function RadarLegendStrip({
+  product,
+  testID = 'radar-legend-strip',
+}: {
+  /** Active product in display units (`productForUnits`); null = reflectivity. */
+  product: RadarProduct | null | undefined;
+  testID?: string;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  const strip = useMemo(() => legendStrip(product), [product]);
+  const [width, setWidth] = useState(0);
+  return (
+    <View style={styles.row} testID={testID} pointerEvents="none">
+      <View style={styles.barCol} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+        <View style={styles.bar}>
+          {strip.blocks.map((color, i) => (
+            <View key={i} style={[styles.block, { backgroundColor: color }]} />
+          ))}
+        </View>
+        <View style={styles.labels}>
+          {width > 0 &&
+            strip.ticks.map((t) => {
+              const x = t.frac * width;
+              const left = Math.max(0, Math.min(width - LABEL_W, x - LABEL_W / 2));
+              const align = x - LABEL_W / 2 < 0 ? 'left' : 'center';
+              return (
+                <Text key={t.label} style={[styles.label, { left, textAlign: align }]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              );
+            })}
+        </View>
+      </View>
+      <Text style={styles.units} testID={`${testID}-units`}>
+        {strip.units}
+      </Text>
+    </View>
+  );
+}
+
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    barCol: { flex: 1 },
+    // Blocks are data colors; the hairline keeps pale bins visible on the light scrim.
+    bar: {
+      flexDirection: 'row',
+      height: 8,
+      borderRadius: 2,
+      overflow: 'hidden',
+      borderWidth: 0.5,
+      borderColor: c.border,
+    },
+    block: { flex: 1 },
+    labels: { height: 16, marginTop: 1 },
+    label: { position: 'absolute', width: LABEL_W, color: c['text-2'], ...typeStyle('caption'), ...MONO },
+    units: { color: c['text-2'], ...typeStyle('caption'), marginTop: 4 },
+  });
+}

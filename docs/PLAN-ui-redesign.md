@@ -182,6 +182,15 @@ max/min). Push taps open the alert detail rather than the radar directly. Not ve
 Top bar, button column, Layers panel, timeline ticks, legend strip, pin card actions, 3D tilt/rotate,
 double-tap zoom, haptics.
 
+Implemented on `ui/phase3-radar`. Chrome at 390×844 (web, measured): top bar 374×92, button column 44×200, bottom bar
+374×81, about 22 % of the screen (was about 44 %: controls panel 366×318 + legend 108×242 + close button). All six
+product chips fit one row (short labels under 520 px). The 2D/3D button toggles composite and the 3D style picked in
+Layers (Stacked / Volume). Composite may rotate (bearing) but stays flat; the reset button appears off the default.
+Gap frames get taller `danger` ticks. Metric units show QPE and MESH in mm. Desktop (≥ 768 px): bars max 560 px,
+anchored left; Layers is a popover beside the column; keyboard Space, ←/→, 1–6, L, Esc. Measure from here is a hidden
+hook (`pinActions.onMeasure`). Not verified on a device: two-finger rotate / tilt / two-finger tap, haptics, safe-area
+spacing on iOS; web right-drag rotate/tilt could not be driven by the test browser. Details: apps/mobile/CLAUDE.md.
+
 ### Phase 4: desktop web
 
 Map plus a Now column at ≥ 1024 px, floating radar control panel with a max width, max content widths,
