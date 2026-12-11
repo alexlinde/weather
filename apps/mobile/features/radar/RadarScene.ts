@@ -24,6 +24,7 @@
  */
 import * as THREE from 'three';
 
+import type { WarningPolygon } from '../alerts/alerts.utils';
 import { BasemapLayer } from './BasemapLayer';
 import { createColorRampData } from './colors';
 import {
@@ -36,6 +37,7 @@ import {
   loadProductTexels,
 } from './decode';
 import { lngLatToMercator, metersToMercatorAlt } from './mercator';
+import { WarningsLayer } from './WarningsLayer';
 import {
   frameKey,
   LEVEL_HEIGHTS_M,
@@ -527,6 +529,9 @@ export class RadarScene {
   private _camPosVec = new THREE.Vector3();
 
   private _basemap: BasemapLayer | null = null;
+  /** NWS warning polygons, above the radar. */
+  private _warnings: WarningsLayer | null = null;
+  private _pendingWarnings: readonly WarningPolygon[] = [];
 
   // Volume resources
   private _volAtlasDataA: Uint8Array<ArrayBuffer> | null = null;
@@ -951,12 +956,21 @@ export class RadarScene {
       isMobile: this._isMobile,
       requestRepaint: this._requestRepaint,
     });
+    this._warnings = new WarningsLayer(this._scene);
+    this._warnings.setWarnings(this._pendingWarnings);
+  }
+
+  /** Warning polygons to draw (empty = none). Safe before `init`. */
+  setWarnings(warnings: readonly WarningPolygon[]): void {
+    this._pendingWarnings = warnings;
+    if (this._warnings?.setWarnings(warnings)) this._requestRepaint();
   }
 
   resize(width: number, height: number, dpr: number): void {
     if (!this._renderer) return;
     this._renderer.setPixelRatio(1); // we pre-multiply size by dpr ourselves
     this._renderer.setSize(Math.round(width * dpr), Math.round(height * dpr), false);
+    this._warnings?.setViewport(Math.round(width * dpr), Math.round(height * dpr), dpr);
   }
 
   render(): void {
@@ -984,6 +998,8 @@ export class RadarScene {
     this._clearMeshes();
     this._disposeVolumeResources();
     this._basemap?.dispose();
+    this._warnings?.dispose();
+    this._warnings = null;
     this._colorRampTex?.dispose();
     this._productLutTex?.dispose();
     this._dummyTex?.dispose();

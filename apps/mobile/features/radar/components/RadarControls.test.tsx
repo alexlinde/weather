@@ -23,10 +23,11 @@ function actions(): RadarControlsActions {
     setVerticalExaggeration: jest.fn(),
     setDbzRange: jest.fn(),
     setProduct: jest.fn(),
+    toggleWarnings: jest.fn(),
   };
 }
 
-async function renderControls(product: string, a = actions()) {
+async function renderControls(product: string, a = actions(), warnings = { enabled: true, count: 0 }) {
   await render(
     <RadarControls
       variant="full"
@@ -38,6 +39,8 @@ async function renderControls(product: string, a = actions()) {
       preset="custom"
       opacity={0.8}
       verticalExaggeration={1}
+      warningsEnabled={warnings.enabled}
+      warningCount={warnings.count}
       dbzMin={5}
       dbzMax={75}
       actions={a}
@@ -68,6 +71,23 @@ describe('RadarControls products', () => {
     await renderControls('vil');
     expect(screen.queryByTestId('radar-presets')).toBeNull();
     expect(screen.queryByTestId('radar-dbz-range')).toBeNull();
+  });
+});
+
+describe('RadarControls warnings toggle', () => {
+  it('shows the active count while enabled and toggles', async () => {
+    const a = await renderControls('reflectivity', actions(), { enabled: true, count: 3 });
+    const chip = screen.getByTestId('radar-warnings-toggle');
+    expect(chip.props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByText('Warnings (3)')).toBeTruthy();
+    await fireEvent.press(chip);
+    expect(a.toggleWarnings).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a plain label when disabled', async () => {
+    await renderControls('reflectivity', actions(), { enabled: false, count: 3 });
+    expect(screen.getByText('Warnings')).toBeTruthy();
+    expect(screen.getByTestId('radar-warnings-toggle').props.accessibilityState).toEqual({ checked: false });
   });
 });
 
