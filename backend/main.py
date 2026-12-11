@@ -11,6 +11,7 @@ Endpoints:
     GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
     GET /api/radar/timestamps                                — available timestamps (+ revs)
     GET /api/radar/refresh                           — force re-seed
+    POST/DELETE /api/push/register, POST /api/push/test — NWS alert push (backend/push.py)
     GET /api/config                                  — frontend map config
     GET /health                                      — cache status
 """
@@ -111,9 +112,22 @@ async def lifespan(app: FastAPI):
         refresh_task = asyncio.create_task(_periodic_refresh())
         logger.info("Periodic refresh task started (every %ds)", REFRESH_INTERVAL_S)
 
+    from . import push
+
+    push_task: asyncio.Task | None = None
+    if push.poller_enabled():
+        push_task = asyncio.create_task(push.run_poller(_refresh_stop))
+        logger.info("Push alert poller started (every %ds)", push.POLL_INTERVAL_S)
+
     yield
 
     _refresh_stop.set()
+    if push_task is not None:
+        push_task.cancel()
+        try:
+            await push_task
+        except asyncio.CancelledError:
+            pass
     if refresh_task is not None:
         refresh_task.cancel()
         try:
@@ -143,6 +157,10 @@ app.include_router(weather_router)
 from .alerts import router as alerts_router  # noqa: E402  NWS alerts: /api/alerts/*
 
 app.include_router(alerts_router)
+
+from .push import router as push_router  # noqa: E402  Push notifications: /api/push/*
+
+app.include_router(push_router)
 
 
 # ── Raw tiles (single-channel uint8, uploaded straight to an R8 DataTexture) ──
