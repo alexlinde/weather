@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import type { LocationResult } from '@weather-cloud/shared';
 import { useLocationsStore, type SavedLocation } from '../locations.store';
 import { searchLocations, MIN_SEARCH_QUERY_LENGTH } from '../locations.api';
+import { PushSettings } from '../../push/components/PushSettings';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 
@@ -195,6 +196,7 @@ export function LocationsScreen() {
           keyboardShouldPersistTaps="handled"
           keyExtractor={(l) => l.id}
           renderItem={({ item }) => <SavedLocationRow location={item} />}
+          ListHeaderComponent={<PushSettings />}
           testID="saved-locations-list"
         />
       )}

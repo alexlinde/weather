@@ -43,7 +43,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   getAlerts.mockReset();
   _resetPointAlertsInflight();
-  usePointAlertsStore.setState({ byPoint: {} });
+  usePointAlertsStore.setState({ byPoint: {}, expandAlertId: null });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -94,6 +94,17 @@ describe('AlertBanner', () => {
     expect(screen.getByTestId('alert-banner-item-0-instruction').props.children).toBe('Take shelter now.');
     await fireEvent.press(screen.getByTestId('alert-banner-item-0'));
     expect(screen.queryByTestId('alert-banner-item-0-description')).toBeNull();
+  });
+
+  it('expands the alert a tapped notification asked for, once', async () => {
+    respond([alert('wsw', 'Winter Storm Warning'), alert('tor', 'Tornado Warning', { severity: 'Extreme' })]);
+    usePointAlertsStore.getState().expandAlert('wsw');
+    await render(<AlertBanner lat={35.1} lon={-97.4} />);
+    await flush();
+    // Sorted: tor first, wsw second.
+    expect(screen.queryByTestId('alert-banner-item-0-description')).toBeNull();
+    expect(screen.getByTestId('alert-banner-item-1-description')).toBeTruthy();
+    expect(usePointAlertsStore.getState().expandAlertId).toBeNull();
   });
 
   it('refreshes every 2 minutes and on location change', async () => {

@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { usePushNotifications } from '../features/push/usePushNotifications';
 import '../global.css';
 
 SplashScreen.preventAutoHideAsync();
@@ -28,6 +29,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <PushNotifications />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen
@@ -37,4 +39,10 @@ export default function RootLayout() {
       </Stack>
     </GestureHandlerRootView>
   );
+}
+
+/** Push sync + notification tap routing (native; a no-op on web). */
+function PushNotifications() {
+  usePushNotifications();
+  return null;
 }

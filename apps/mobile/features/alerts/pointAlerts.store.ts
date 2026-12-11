@@ -18,7 +18,10 @@ export interface PointAlertsEntry {
 
 interface PointAlertsState {
   byPoint: Record<string, PointAlertsEntry>;
+  /** Alert the banner should expand (set when a push notification is tapped). */
+  expandAlertId: string | null;
   load: (lat: number, lon: number) => Promise<void>;
+  expandAlert: (id: string | null) => void;
 }
 
 export function pointKey(lat: number, lon: number): string {
@@ -29,6 +32,8 @@ const inflight = new Map<string, Promise<void>>();
 
 export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
   byPoint: {},
+  expandAlertId: null,
+  expandAlert: (id) => set({ expandAlertId: id }),
   load: (lat, lon) => {
     const key = pointKey(lat, lon);
     const running = inflight.get(key);
