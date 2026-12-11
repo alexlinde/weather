@@ -3,6 +3,7 @@ import { Appearance, Platform, useColorScheme as useSystemColorScheme } from 're
 import { colorScheme } from 'nativewind';
 import { useAppearanceStore, type AppearanceMode } from './appearance.store';
 import type { ColorScheme } from './tokens';
+import { useSchemeStore } from './scheme.store';
 
 /** The scheme to render for a mode, given the OS scheme. */
 export function resolveScheme(mode: AppearanceMode, system: string | null | undefined): ColorScheme {
@@ -27,16 +28,15 @@ export function useApplyAppearance(): void {
 
   useEffect(() => {
     if (!hydrated) return;
+    const scheme = resolveScheme(mode, system ?? Appearance.getColorScheme());
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined') return;
-      const scheme = resolveScheme(mode, system ?? Appearance.getColorScheme());
-      // Set only on a real change: NativeWind notifies every subscriber, including
-      // components that rendered but have not mounted yet (a dev warning on web).
       if (colorScheme.get() !== scheme) colorScheme.set(scheme);
       // Native form controls and scrollbars follow the page scheme.
       document.documentElement.style.colorScheme = scheme;
     } else {
       colorScheme.set(mode);
     }
+    if (useSchemeStore.getState().scheme !== scheme) useSchemeStore.setState({ scheme });
   }, [mode, hydrated, system]);
 }

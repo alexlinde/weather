@@ -8,8 +8,10 @@ import { useAppearanceStore } from '../../../shared/theme/appearance.store';
 import { useWeatherStore } from '../../weather/weather.store';
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -138,6 +140,15 @@ describe('LocationsScreen', () => {
     await fireEvent.changeText(screen.getByTestId('rename-input-a'), 'X');
     await fireEvent.press(screen.getByTestId('rename-cancel-a'));
     expect(useLocationsStore.getState().locations[1].name).toBe('Brooklyn');
+  });
+
+  it('done goes to the dashboard when opened by deep link', async () => {
+    mockCanGoBack = false;
+    mockReplace.mockClear();
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('locations-done'));
+    expect(mockReplace).toHaveBeenCalledWith('/');
+    mockCanGoBack = true;
   });
 
   it('done goes back', async () => {

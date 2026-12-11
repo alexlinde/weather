@@ -14,6 +14,12 @@ import type { Units } from '../../weather/weather.utils';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 
+/** Leave the modal; opened by deep link (no history) it goes to the dashboard. */
+function close(router: ReturnType<typeof useRouter>) {
+  if (router.canGoBack?.() === false) router.replace('/');
+  else router.back();
+}
+
 /** Text-button hit area: >= 44 pt tall. */
 const ACTION = 'min-h-[44px] justify-center px-2';
 
@@ -111,7 +117,7 @@ function SavedLocationRow({ location }: { location: SavedLocation }) {
         accessibilityRole="button"
         onPress={() => {
           selectLocation(location.id);
-          router.back();
+          close(router);
         }}
         testID={`saved-location-${location.id}`}
       >
@@ -185,7 +191,7 @@ export function LocationsScreen() {
 
   const onPick = (r: LocationResult) => {
     addLocation(r);
-    router.back();
+    close(router);
   };
 
   return (
@@ -194,7 +200,7 @@ export function LocationsScreen() {
         <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
           Locations
         </Text>
-        <TouchableOpacity onPress={() => router.back()} className={ACTION} accessibilityRole="button" testID="locations-done">
+        <TouchableOpacity onPress={() => close(router)} className={ACTION} accessibilityRole="button" testID="locations-done">
           <Text className="text-body font-semibold text-accent">Done</Text>
         </TouchableOpacity>
       </View>

@@ -6,9 +6,9 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 ## Screen structure
 
 Dashboard (`app/index.tsx`): vertical ScrollView with a `LocationSwitcher` chip row on top, then an `AlertBanner` (NWS alerts at the location; expandable), then:
-1. `HeroModule` — large temp, feels-like, condition, unit toggle (`LocationSourceLine` shows which station/distance backs a non-home location)
+1. `HeroModule` — large temp, forecast condition icon/phrase, high/low, feels-like (when ≥ 1° off), wind (`LocationSourceLine` shows which station/distance backs a non-home location)
 2. `NowcastCard` (`features/nowcast/`, rain in N minutes; sits between the hero and the grid)
-3. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc
+3. `MeasurementGrid` — humidity, dew point, pressure, precip, solar, UV, wind dial, sun arc (sensors without a value are hidden)
 4. `RadarMap` (`features/radar/`) — custom GL radar fed by the backend's MRMS pipeline, with mode (composite / 3D / volume), play/scrub, presets and legend controls
 5. `ForecastStrip` — horizontal 5-day forecast cards
 6. `HistoryChart` — 7-day high/low temperature bar chart
@@ -50,8 +50,23 @@ The backend must be running (`pnpm dev:backend`, :8000). Web defaults to same or
 
 ## Styling
 
-Always-dark theme: bg `#080808`, accent `#f5c842` (gold), surface `#111111`, border `#1e1e1e`.
-Colors are defined in `tailwind.config.js`. Use NativeWind classes; the radar GL controls and some SVG charts use `StyleSheet`/inline styles for historical reasons.
+Light and dark themes. Tokens are defined once in `shared/theme/tokens.js` (CommonJS, read by
+`tailwind.config.js` and `shared/theme/theme.ts`): color roles `bg`, `surface`, `surface-2`, `scrim`,
+`border`, `text-1/2/3`, `accent` (gold; interactive/selected only), `on-accent`, `precip`, `danger`,
+and the type scale `text-display/title/headline/body/label/caption` (min 12 pt). Role classes
+(`bg-surface`, `text-text-2`) resolve through CSS variables emitted for `:root` and `.dark:root`, so
+components never use `dark:` variants or hex values. SVG/StyleSheet/GL code uses `useTheme()`
+(`shared/theme/theme.ts`). Text is the system sans; Space Mono (`font-mono`) only for numbers.
+Icons: `shared/ui/Icon.tsx` (MaterialCommunityIcons, theme-tinted); weather codes map to glyphs in
+`weather.utils.ts`. Radar chrome still uses its own dark StyleSheet colors (Phase 1b).
+
+Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.store.ts` and applied by
+`useApplyAppearance` (`shared/theme/appearance.ts`, mounted in `app/_layout.tsx`) via NativeWind's
+`colorScheme`: native calls `Appearance.setColorScheme`; web resolves "system" from `matchMedia` and
+toggles the `dark` class on `<html>`. `app/+html.tsx` has a pre-paint script doing the same from
+localStorage, so the static export does not flash. `useTheme` reads `scheme.store.ts`, not
+NativeWind's `useColorScheme` (that hook subscribes during render and triggers React warnings).
+The settings (Appearance, Units) are on the Locations screen (gear button next to the chips).
 
 ## Testing
 

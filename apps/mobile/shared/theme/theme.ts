@@ -2,7 +2,6 @@
  * Theme values for code that cannot use NativeWind classes (SVG charts,
  * StyleSheet, GL). Same tokens as `tailwind.config.js` (see `tokens.js`).
  */
-import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import {
   palette,
   typeScale,
@@ -12,6 +11,7 @@ import {
   type Palette,
   type TypeRole,
 } from './tokens';
+import { useSchemeStore } from './scheme.store';
 
 export { palette, typeScale, fonts };
 export type { ColorRole, ColorScheme, Palette, TypeRole };
@@ -31,8 +31,7 @@ export function themeFor(scheme: ColorScheme): Theme {
  * Re-renders when the scheme changes.
  */
 export function useTheme(): Theme {
-  const { colorScheme } = useNativeWindColorScheme();
-  return themeFor(colorScheme === 'dark' ? 'dark' : 'light');
+  return themeFor(useSchemeStore((s) => s.scheme));
 }
 
 /** "#rrggbb" + alpha -> "rgba(r,g,b,a)". */
