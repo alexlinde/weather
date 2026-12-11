@@ -51,6 +51,14 @@ export function AlertBanner({ lat, lon, testID = 'alert-banner' }: AlertBannerPr
 
 function AlertCard({ alert, testID }: { alert: PointAlert; testID: string }) {
   const [expanded, setExpanded] = useState(false);
+  // A tapped push notification asks for this alert to be expanded.
+  const requested = usePointAlertsStore((s) => s.expandAlertId === alert.id);
+  const expandAlert = usePointAlertsStore((s) => s.expandAlert);
+  useEffect(() => {
+    if (!requested) return;
+    setExpanded(true);
+    expandAlert(null);
+  }, [requested, expandAlert]);
   const color = alertColor(alert.event, alert.severity);
   const until = formatUntil(alert);
   const hasMore = Boolean(alert.description || alert.instruction);

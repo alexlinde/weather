@@ -126,6 +126,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/push/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register */
+        post: operations["register_api_push_register_post"];
+        /** Unregister */
+        delete: operations["unregister_api_push_register_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Push */
+        post: operations["test_push_api_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin": {
         parameters: {
             query?: never;
@@ -642,6 +677,11 @@ export interface components {
             expires?: string | null;
             /** Ends */
             ends?: string | null;
+            /** Messagetype */
+            messageType?: string | null;
+            /** References */
+            references?: string[];
+            parameters?: components["schemas"]["WarningParameters"];
         };
         /** PointAlertsResponse */
         PointAlertsResponse: {
@@ -699,6 +739,17 @@ export interface components {
              * @description Alpha 0-255 (may be fractional)
              */
             a: number;
+        };
+        /** PushLocation */
+        PushLocation: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
         };
         /** RadarBounds */
         RadarBounds: {
@@ -849,6 +900,40 @@ export interface components {
             count: number;
             motion: components["schemas"]["RadarMotionConfig"];
             gap_info: components["schemas"]["RadarGapInfo"];
+        };
+        /** RegisterRequest */
+        RegisterRequest: {
+            /** Token */
+            token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
+            /** Locations */
+            locations: components["schemas"]["PushLocation"][];
+        };
+        /** RegisterResponse */
+        RegisterResponse: {
+            /** Registered */
+            registered: boolean;
+            /** Locations */
+            locations: number;
+        };
+        /** TestPushResponse */
+        TestPushResponse: {
+            /** Sent */
+            sent: boolean;
+        };
+        /** TokenRequest */
+        TokenRequest: {
+            /** Token */
+            token: string;
+        };
+        /** UnregisterResponse */
+        UnregisterResponse: {
+            /** Removed */
+            removed: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -1124,6 +1209,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PointAlertsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_api_push_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unregister_api_push_register_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnregisterResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_push_api_push_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestPushResponse"];
                 };
             };
             /** @description Validation Error */

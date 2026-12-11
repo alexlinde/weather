@@ -106,6 +106,11 @@ class PointAlert(BaseModel):
     onset: Optional[str] = None
     expires: Optional[str] = None
     ends: Optional[str] = None
+    # "Alert" / "Update" (cancellations are filtered out).
+    messageType: Optional[str] = None
+    # Ids of earlier alerts this one updates or supersedes (CAP references).
+    references: list[str] = Field(default_factory=list)
+    parameters: WarningParameters = Field(default_factory=WarningParameters)
 
 
 class PointAlertsResponse(BaseModel):
@@ -279,6 +284,21 @@ def _first(params: dict[str, Any], key: str) -> Optional[str]:
     return str(v) if v is not None else None
 
 
+def _parameters(params: Any) -> WarningParameters:
+    params = params if isinstance(params, dict) else {}
+    return WarningParameters(**{k: _first(params, k) for k in WarningParameters.model_fields})
+
+
+def _references(refs: Any) -> list[str]:
+    if not isinstance(refs, list):
+        return []
+    return [
+        r["identifier"]
+        for r in refs
+        if isinstance(r, dict) and isinstance(r.get("identifier"), str)
+    ]
+
+
 def reshape_warnings(features: list[dict[str, Any]]) -> list[WarningPolygon]:
     out: list[WarningPolygon] = []
     for p in _current_properties(features):
@@ -301,12 +321,7 @@ def reshape_warnings(features: list[dict[str, Any]]) -> list[WarningPolygon]:
                 expires=p.get("expires"),
                 ends=p.get("ends"),
                 polygons=polygons,
-                parameters=WarningParameters(
-                    **{
-                        k: _first(params, k)
-                        for k in WarningParameters.model_fields
-                    }
-                ),
+                parameters=_parameters(params),
             )
         )
     return out
@@ -329,6 +344,9 @@ def reshape_point_alerts(features: list[dict[str, Any]]) -> list[PointAlert]:
             onset=p.get("onset"),
             expires=p.get("expires"),
             ends=p.get("ends"),
+            messageType=p.get("messageType"),
+            references=_references(p.get("references")),
+            parameters=_parameters(p.get("parameters")),
         )
         for p in _current_properties(features)
     ]

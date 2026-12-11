@@ -231,6 +231,24 @@ def test_point_includes_zone_alerts(client, upstream):
     assert upstream.requests[0].url.params["point"] == "35.123,-97.432"
 
 
+def test_point_passes_references_and_parameters(client, upstream):
+    upstream.features = [
+        feature(
+            "tor2",
+            "Tornado Warning",
+            poly(SQUARE),
+            messageType="Update",
+            references=[{"identifier": "tor1", "sender": "w-nws.webmaster@noaa.gov"}, {"bad": 1}],
+            parameters={"tornadoDamageThreat": ["CONSIDERABLE"], "tornadoDetection": ["OBSERVED"]},
+        ),
+    ]
+    a = client.get("/api/alerts/point", params={"lat": 35.5, "lon": -96.5}).json()["alerts"][0]
+    assert a["messageType"] == "Update"
+    assert a["references"] == ["tor1"]
+    assert a["parameters"]["tornadoDamageThreat"] == "CONSIDERABLE"
+    assert a["parameters"]["tornadoDetection"] == "OBSERVED"
+
+
 def test_point_cache_keyed_by_rounded_point(client, upstream):
     client.get("/api/alerts/point", params={"lat": 35.1231, "lon": -97.4321})
     client.get("/api/alerts/point", params={"lat": 35.1234, "lon": -97.4324})  # same rounded point
