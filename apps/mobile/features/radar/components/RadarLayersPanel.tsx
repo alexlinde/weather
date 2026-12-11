@@ -1,0 +1,239 @@
+/**
+ * Layers panel of the radar screen (bottom sheet on a phone, popover beside
+ * the button column on wide screens; the parent positions it): Warnings with
+ * the active count, echo filter presets (reflectivity only; Custom adds the dBZ
+ * range sliders), opacity, 3D style (Stacked / Volume) and vertical scale
+ * (3D / volume only).
+ */
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import Slider from '@react-native-community/slider';
+
+import { Icon } from '../../../shared/ui/Icon';
+import type { Palette } from '../../../shared/theme/theme';
+import { MONO, typeStyle, useThemedStyles } from './radarChrome';
+import type { RadarControlsActions } from './RadarControls';
+import type { Style3d } from '../radarScreenUi.store';
+import type { PresetKey, ViewMode } from '../types';
+
+const PRESETS: { key: PresetKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'precip', label: 'Precip' },
+  { key: 'severe', label: 'Severe' },
+  { key: 'custom', label: 'Custom' },
+];
+
+const STYLES_3D: { key: Style3d; label: string }[] = [
+  { key: '3d', label: 'Stacked' },
+  { key: 'volume', label: 'Volume' },
+];
+
+export interface RadarLayersPanelProps {
+  viewMode: ViewMode;
+  style3d: Style3d;
+  /** The active product is reflectivity (echo filter applies). */
+  isReflectivity: boolean;
+  preset: PresetKey;
+  opacity: number;
+  verticalExaggeration: number;
+  dbzMin: number;
+  dbzMax: number;
+  warningsEnabled: boolean;
+  warningCount: number;
+  actions: Pick<
+    RadarControlsActions,
+    'setPreset' | 'setOpacity' | 'setVerticalExaggeration' | 'setDbzRange' | 'toggleWarnings'
+  >;
+  /** Pick a 3D style: remembered and switched to. */
+  onSelectStyle3d: (s: Style3d) => void;
+  onClose: () => void;
+  maxHeight?: number;
+}
+
+export function RadarLayersPanel(props: RadarLayersPanelProps) {
+  const { styles, colors: c } = useThemedStyles(makeStyles);
+  const { actions } = props;
+  const in3d = props.viewMode !== 'composite';
+  const sliderTint = { minimumTrackTintColor: c.accent, maximumTrackTintColor: c.border, thumbTintColor: c.accent };
+
+  const segment = <K extends string>(
+    items: { key: K; label: string }[],
+    selected: K | null,
+    onPress: (k: K) => void,
+    idPrefix: string,
+  ) => (
+    <View style={styles.segmentRow} testID={idPrefix}>
+      {items.map((it) => {
+        const on = it.key === selected;
+        return (
+          <TouchableOpacity
+            key={it.key}
+            style={[styles.segment, on && styles.segmentActive]}
+            onPress={() => onPress(it.key)}
+            accessibilityRole="button"
+            accessibilityLabel={it.label}
+            accessibilityState={{ selected: on }}
+            testID={`${idPrefix}-${it.key}`}
+          >
+            <Text style={[styles.segmentText, on && styles.segmentTextActive]}>{it.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  return (
+    <View testID="radar-layers-panel">
+      <View style={styles.header}>
+        <Text style={styles.title}>Layers</Text>
+        <TouchableOpacity
+          style={styles.close}
+          onPress={props.onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close layers"
+          testID="radar-layers-close"
+        >
+          <Icon name="close" size={20} role="text-1" />
+        </TouchableOpacity>
+      </View>
+      <ScrollView style={{ maxHeight: props.maxHeight }} contentContainerStyle={styles.body}>
+        <View style={styles.rowBetween}>
+          <View>
+            <Text style={styles.label}>Warnings</Text>
+            <Text style={styles.caption} testID="radar-warnings-count">
+              {props.warningsEnabled ? `${props.warningCount} active` : 'Off'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.toggle, props.warningsEnabled && styles.segmentActive]}
+            onPress={actions.toggleWarnings}
+            accessibilityRole="switch"
+            accessibilityLabel="Warnings"
+            accessibilityState={{ checked: props.warningsEnabled }}
+            testID="radar-warnings-toggle"
+          >
+            <Text style={[styles.segmentText, props.warningsEnabled && styles.segmentTextActive]}>
+              {props.warningsEnabled ? 'On' : 'Off'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.label}>Echo filter</Text>
+          {props.isReflectivity ? (
+            segment(PRESETS, props.preset, (k) => actions.setPreset(k), 'radar-preset')
+          ) : (
+            <Text style={styles.caption} testID="radar-presets-na">
+              Applies to Reflectivity
+            </Text>
+          )}
+          {props.isReflectivity && props.preset === 'custom' && (
+            <View testID="radar-dbz-range">
+              <Text style={styles.caption}>
+                {'dBZ range  '}
+                <Text style={MONO}>{`${props.dbzMin} – ${props.dbzMax}`}</Text>
+              </Text>
+              <View style={styles.sliderRow}>
+                <Text style={styles.sliderEnd}>min</Text>
+                <Slider
+                  style={styles.slider}
+                  minimumValue={-30}
+                  maximumValue={75}
+                  step={5}
+                  value={props.dbzMin}
+                  onValueChange={(v) => actions.setDbzRange(v, props.dbzMax)}
+                  minimumTrackTintColor={c.border}
+                  maximumTrackTintColor={c.accent}
+                  thumbTintColor={c.accent}
+                  accessibilityLabel="Minimum dBZ"
+                  accessibilityRole="adjustable"
+                  testID="radar-dbz-min"
+                />
+              </View>
+              <View style={styles.sliderRow}>
+                <Text style={styles.sliderEnd}>max</Text>
+                <Slider
+                  style={styles.slider}
+                  minimumValue={-30}
+                  maximumValue={75}
+                  step={5}
+                  value={props.dbzMax}
+                  onValueChange={(v) => actions.setDbzRange(props.dbzMin, v)}
+                  {...sliderTint}
+                  accessibilityLabel="Maximum dBZ"
+                  accessibilityRole="adjustable"
+                  testID="radar-dbz-max"
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.sliderRow}>
+          <Text style={styles.sliderLabel}>Opacity</Text>
+          <Slider
+            style={styles.slider}
+            minimumValue={0.2}
+            maximumValue={1}
+            value={props.opacity}
+            onValueChange={actions.setOpacity}
+            {...sliderTint}
+            accessibilityLabel="Radar opacity"
+            accessibilityRole="adjustable"
+            testID="radar-intensity"
+          />
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.label}>3D style</Text>
+          {segment(STYLES_3D, in3d ? props.style3d : null, props.onSelectStyle3d, 'radar-style3d')}
+        </View>
+
+        {in3d && (
+          <View style={styles.sliderRow} testID="radar-exaggeration">
+            <Text style={styles.sliderLabel}>
+              {'Vert. scale '}
+              <Text style={MONO}>{`${props.verticalExaggeration.toFixed(1)}x`}</Text>
+            </Text>
+            <Slider
+              style={styles.slider}
+              minimumValue={1}
+              maximumValue={10}
+              step={0.5}
+              value={props.verticalExaggeration}
+              onValueChange={actions.setVerticalExaggeration}
+              {...sliderTint}
+              accessibilityLabel="Vertical scale"
+              accessibilityRole="adjustable"
+              testID="radar-exaggeration-slider"
+            />
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function makeStyles(c: Palette) {
+  const chipBase = { backgroundColor: c['surface-2'], borderWidth: 1, borderColor: c.border } as const;
+  const styles = StyleSheet.create({
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    title: { color: c['text-1'], ...typeStyle('headline') },
+    close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+    body: { gap: 12, paddingBottom: 4 },
+    section: { gap: 6 },
+    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    label: { color: c['text-1'], ...typeStyle('label'), fontWeight: '600' },
+    caption: { color: c['text-2'], ...typeStyle('caption') },
+    toggle: { ...chipBase, minWidth: 64, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+    segmentRow: { ...chipBase, flexDirection: 'row', borderRadius: 8, padding: 3 },
+    segment: { flex: 1, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },
+    segmentActive: { backgroundColor: c.accent, borderColor: c.accent },
+    segmentText: { color: c['text-2'], ...typeStyle('label'), fontWeight: '600' },
+    segmentTextActive: { color: c['on-accent'] },
+    sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    sliderLabel: { color: c['text-1'], ...typeStyle('label'), minWidth: 72 },
+    sliderEnd: { color: c['text-2'], ...typeStyle('caption'), minWidth: 28 },
+    slider: { flex: 1, height: 44 },
+  });
+  return { styles, colors: c };
+}

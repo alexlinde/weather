@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { WarningPolygon } from '../../alerts/alerts.utils';
 import { useLocationsStore } from '../../locations/locations.store';
@@ -106,5 +106,28 @@ describe('RadarReadout precision', () => {
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.getByTestId('radar-readout-distance').props.children).toMatch(/^\d+ mi /);
     expect(screen.getByTestId('radar-readout-distance').props.children).not.toMatch(/\./);
+  });
+});
+
+describe('RadarReadout pin card actions', () => {
+  it('centers on and clears the pin', async () => {
+    useWarningsStore.setState({ enabled: false, warnings: [] });
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    const onCenter = jest.fn();
+    await render(<RadarReadout controller={controller} frameIndex={0} pinActions={{ onCenter }} />);
+    expect(screen.queryByTestId('radar-readout-close')).toBeNull();
+    expect(screen.queryByTestId('radar-readout-measure')).toBeNull();
+    await fireEvent.press(screen.getByTestId('radar-readout-center'));
+    expect(onCenter).toHaveBeenCalledWith({ lng: -96.5, lat: 35.5 });
+    await fireEvent.press(screen.getByTestId('radar-readout-clear'));
+    expect(defaultRadarReadoutStore.getState().pin).toBeNull();
+  });
+
+  it('offers Measure only when the hook is provided', async () => {
+    defaultRadarReadoutStore.getState().setPin({ lng: -96.5, lat: 35.5 });
+    await render(
+      <RadarReadout controller={controller} frameIndex={0} pinActions={{ onCenter: jest.fn(), onMeasure: jest.fn() }} />,
+    );
+    expect(screen.getByTestId('radar-readout-measure')).toBeTruthy();
   });
 });

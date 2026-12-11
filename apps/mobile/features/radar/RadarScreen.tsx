@@ -4,29 +4,54 @@
  * `radarRoute.utils.ts`). Without params the view continues from the shared
  * radar view state (the dashboard map), else the selected location.
  *
+ * Chrome (pro layout, map first):
+ *  - top bar: location, product · mode, frame time + age, close; product chips
+ *  - right column: recenter, Layers, 2D/3D, Legend, reset north/tilt (when off default)
+ *  - bottom: compact legend strip (hidden while a pin card shows) over the timeline
+ *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
+ * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
+ * Web keyboard: Space, ←/→, 1–6, L, Esc (`radarKeys.utils.ts`).
+ *
  * Close returns to the dashboard (history back when there is one, so the web
  * Back button and this button behave the same; a bookmarked `/radar` replaces
  * itself with `/`). On web the URL follows the camera (debounced), so the
  * address bar is always a bookmarkable link to the current view.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Platform, View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  View,
+  StyleSheet,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
-import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
 import { useWarningsStore } from '../alerts/warnings.store';
 import { useSelectedLocationWeather } from '../weather/useSelectedLocationWeather';
-import { RadarControls } from './components/RadarControls';
+import { RadarButtonColumn, BUTTON_SIZE } from './components/RadarButtonColumn';
+import { RadarLayersPanel } from './components/RadarLayersPanel';
+import { RadarLegendStrip } from './components/RadarLegendStrip';
+import { RadarTimeline } from './components/RadarTimeline';
+import { RadarTopBar } from './components/RadarTopBar';
 import { scrimPanel, useThemedStyles } from './components/radarChrome';
 import { RadarSurface } from './RadarSurface';
 import { DASHBOARD_RADAR_ZOOM } from './RadarMap';
+import { hapticTick } from './haptics';
 import { useRadarController } from './useRadarController';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
+import { productForUnits } from './radarLegendStrip.utils';
+import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
+import { radarKeyAction } from './radarKeys.utils';
+import { isDefaultOrientation } from './radarOrientation.utils';
+import { escapeTarget, toggled3dMode, useRadarScreenUiStore, type Style3d } from './radarScreenUi.store';
+import { stepFrameIndex } from './radarTimeline.utils';
 import {
   ALERT_POINT_ZOOM,
   parseRadarParams,
@@ -35,18 +60,39 @@ import {
   type RouteParams,
 } from './radarRoute.utils';
 import type { LngLat } from './mercator';
+import type { RadarController } from './RadarController';
 
-const CLOSE_SIZE = 44;
 const URL_SYNC_MS = 600;
 /** Give up waiting for the warnings list after this long and use the location. */
 const ALERT_WAIT_MS = 8000;
+/** From this window width the bars keep a max width and Layers is a popover. */
+export const WIDE_LAYOUT_PX = 768;
+const BAR_MAX_W = 560;
+const LAYERS_W = 340;
+const EDGE = 8;
+
+/** Camera bearing / pitch, re-rendered only when they change by ≥ 0.5°. */
+function useCameraOrientation(controller: RadarController) {
+  const [o, setO] = useState({ bearing: controller.camera.bearing, pitch: controller.camera.pitch });
+  useEffect(() => {
+    const update = () => {
+      const { bearing, pitch } = controller.camera;
+      setO((prev) =>
+        Math.abs(prev.bearing - bearing) < 0.5 && Math.abs(prev.pitch - pitch) < 0.5 ? prev : { bearing, pitch },
+      );
+    };
+    update();
+    return controller.onViewChange(update);
+  }, [controller]);
+  return o;
+}
 
 export function RadarScreen({ apiBase }: { apiBase?: string }) {
   const base = apiBase ?? API_BASE_URL;
   const router = useRouter();
   const params = useLocalSearchParams() as RouteParams;
   const focused = useIsFocused();
-  const { location, weather } = useSelectedLocationWeather();
+  const { location, weather, units } = useSelectedLocationWeather();
   const locLat = location.lat ?? weather.current?.lat ?? null;
   const locLon = location.lon ?? weather.current?.lon ?? null;
   const locationCenter: LngLat | null = locLat !== null && locLon !== null ? { lng: locLon, lat: locLat } : null;
@@ -66,14 +112,40 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
   });
 
   const radar = useRadarController({ apiBase: base, center: initial.center, zoom: initial.zoom, active: focused });
-  const [showLegend, setShowLegend] = useState(true);
+  const { controller, actions } = radar;
   const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
+  const wide = winW >= WIDE_LAYOUT_PX;
   const styles = useThemedStyles(makeStyles);
-  const [controlsHeight, setControlsHeight] = useState(0);
-  const closeTop = Math.max(insets.top + 8, 16);
-  const legendTop = closeTop + CLOSE_SIZE + 8;
-  const controlsBottom = Math.max(insets.bottom, 16) + 16;
-  const onControlsLayout = (e: LayoutChangeEvent) => setControlsHeight(e.nativeEvent.layout.height);
+
+  const layersOpen = useRadarScreenUiStore((s) => s.layersOpen);
+  const legendOpen = useRadarScreenUiStore((s) => s.legendOpen);
+  const style3d = useRadarScreenUiStore((s) => s.style3d);
+  const ui = useRadarScreenUiStore.getState;
+  useEffect(() => {
+    ui().closeLayers();
+  }, [ui]);
+  // Entering 3D / volume from anywhere (dashboard, keyboard) updates the remembered style.
+  useEffect(() => {
+    if (radar.viewMode !== 'composite') ui().setStyle3d(radar.viewMode);
+  }, [radar.viewMode, ui]);
+
+  const pin = useRadarViewStore((s) => s.pin);
+  const orientation = useCameraOrientation(controller);
+  const showReset = !isDefaultOrientation(orientation.bearing, orientation.pitch, radar.viewMode);
+
+  // Layout: measured chrome heights.
+  const [topBarH, setTopBarH] = useState(0);
+  const [bottomH, setBottomH] = useState(0);
+  const topBarTop = insets.top + EDGE;
+  const topBarBottom = topBarTop + topBarH;
+  const bottomGap = Math.max(insets.bottom, EDGE);
+  const barWidth = wide ? Math.min(BAR_MAX_W, winW - 2 * EDGE - BUTTON_SIZE - 16) : winW - 2 * EDGE;
+  const columnRight = EDGE;
+  const columnTop = topBarBottom + EDGE;
+  const sideRight = columnRight + BUTTON_SIZE + EDGE;
+  const onTopLayout = (e: LayoutChangeEvent) => setTopBarH(e.nativeEvent.layout.height);
+  const onBottomLayout = (e: LayoutChangeEvent) => setBottomH(e.nativeEvent.layout.height);
 
   // alert=<id>: fit to the warning's polygon once the warnings are known; a
   // point alert (no polygon) centers on the location.
@@ -90,27 +162,27 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
     return () => clearTimeout(t);
   }, [route.alertId, base]);
   useEffect(() => {
-    if (!route.alertId || alertDone.current || controlsHeight === 0) return;
+    if (!route.alertId || alertDone.current || topBarH === 0 || bottomH === 0) return;
     const inList = warnings.some((w) => w.id === route.alertId);
     if (!inList && warningsLoadedAt === 0 && !alertWaitOver) return;
     const target = resolveAlertTarget(route.alertId, warnings, locationCenter);
     if (!target) return;
     alertDone.current = true;
     if (target.kind === 'bounds') {
-      // Keep the polygon clear of the close button, legend and control panel.
-      radar.controller.fitBounds(target.bounds, {
+      // Keep the polygon clear of the top bar, button column and timeline.
+      controller.fitBounds(target.bounds, {
         padding: {
-          top: legendTop,
-          right: showLegend ? 132 : 24,
-          bottom: controlsBottom + controlsHeight + 16,
-          left: 24,
+          top: topBarBottom + 16,
+          right: sideRight + 8,
+          bottom: bottomGap + bottomH + 16,
+          left: 16,
         },
         maxZoom: 10,
       });
     }
-    else radar.controller.jumpTo({ center: target.center, zoom: ALERT_POINT_ZOOM });
+    else controller.jumpTo({ center: target.center, zoom: ALERT_POINT_ZOOM });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route.alertId, warnings, warningsLoadedAt, alertWaitOver, controlsHeight, radar.controller]);
+  }, [route.alertId, warnings, warningsLoadedAt, alertWaitOver, topBarH, bottomH, controller]);
 
   // Web: keep the URL in step with the view (bookmarkable, survives reload).
   const product = radar.product;
@@ -120,76 +192,188 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
     const sync = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        const c = radar.controller;
-        if (c.disposed) return;
+        if (controller.disposed) return;
         router.setParams(
           radarRouteParams({
-            center: c.camera.getCenter(),
-            zoom: c.camera.getZoom(),
+            center: controller.camera.getCenter(),
+            zoom: controller.camera.getZoom(),
             product,
             alertId: route.alertId,
           }),
         );
       }, URL_SYNC_MS);
     };
-    const off = radar.controller.onViewChange(sync);
+    const off = controller.onViewChange(sync);
     sync();
     return () => {
       off();
       if (timer) clearTimeout(timer);
     };
-  }, [radar.controller, router, product, route.alertId]);
+  }, [controller, router, product, route.alertId]);
 
   const close = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
+  const step = (delta: -1 | 1) => {
+    const f = radar.frame;
+    const next = stepFrameIndex(f.index, delta, f.total);
+    if (next === f.index && !radar.playing) return;
+    actions.seek(next);
+    hapticTick();
+  };
+  const toggle3d = () => actions.setMode(toggled3dMode(radar.viewMode, style3d));
+  const selectStyle3d = (s: Style3d) => {
+    ui().setStyle3d(s);
+    if (radar.viewMode !== s) actions.setMode(s);
+  };
+
+  // Web keyboard shortcuts (latest handlers through a ref).
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    const a = radarKeyAction({
+      key: e.key,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      targetTag: target?.tagName ?? null,
+      targetEditable: !!target?.isContentEditable,
+    });
+    if (!a) return;
+    e.preventDefault();
+    switch (a.type) {
+      case 'togglePlay':
+        actions.togglePlay();
+        break;
+      case 'step':
+        step(a.delta);
+        break;
+      case 'product': {
+        const p = radar.products?.[a.index];
+        if (p) actions.setProduct(p.id);
+        break;
+      }
+      case 'toggleLayers':
+        ui().toggleLayers();
+        break;
+      case 'escape':
+        if (escapeTarget(ui().layersOpen) === 'layers') ui().closeLayers();
+        else close();
+        break;
+    }
+  };
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !focused || typeof document === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => keyHandler.current(e);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [focused]);
+
+  const displayProduct = productForUnits(radar.activeProduct ?? null, units);
+  const productLabel = radar.activeProduct ? productChipLabel(radar.activeProduct) : 'Reflectivity';
+  const isReflectivity = radar.product === REFLECTIVITY;
+  const horizontal = wide ? { left: EDGE + 4, width: barWidth } : { left: EDGE, right: EDGE };
 
   return (
     <GestureHandlerRootView style={styles.root} testID="radar-screen">
       <RadarSurface
         radar={radar}
         style={StyleSheet.absoluteFill}
-        showLegend={showLegend}
-        legendTop={legendTop}
-        bottomInset={controlsBottom + controlsHeight}
+        showLegend={legendOpen}
+        legendTop={columnTop}
+        legendRight={sideRight}
+        topInset={topBarBottom}
+        bottomInset={bottomGap + bottomH}
+        pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }) }}
+        pinCardMaxWidth={Math.min(winW - 2 * EDGE, 380)}
       />
 
       <View
-        style={[styles.controls, { bottom: controlsBottom }]}
-        onLayout={onControlsLayout}
-        testID="radar-full-controls"
+        style={[styles.panel, styles.topBar, horizontal, { top: topBarTop }]}
+        onLayout={onTopLayout}
+        testID="radar-top-panel"
       >
-        <RadarControls
-          variant="full"
-          frame={radar.frame}
-          playing={radar.playing}
+        <RadarTopBar
+          locationName={location.name}
+          productLabel={productLabel}
           viewMode={radar.viewMode}
-          product={radar.product}
+          frame={radar.frame}
           products={radar.products}
-          preset={radar.preset}
-          opacity={radar.opacity}
-          verticalExaggeration={radar.verticalExaggeration}
-          warningsEnabled={radar.warningsEnabled}
-          warningCount={radar.warningCount}
-          dbzMin={radar.dbzMin}
-          dbzMax={radar.dbzMax}
-          actions={radar.actions}
-          onToggleLegend={() => setShowLegend((v) => !v)}
-          legendVisible={showLegend}
+          product={radar.product}
+          onSelectProduct={actions.setProduct}
+          onClose={close}
+          width={wide ? barWidth : winW - 2 * EDGE}
         />
       </View>
 
-      <TouchableOpacity
-        style={[styles.closeButton, { top: closeTop }]}
-        onPress={close}
-        hitSlop={4}
-        accessibilityRole="button"
-        accessibilityLabel="Close radar"
-        testID="radar-close-button"
+      <View style={[styles.column, { top: columnTop, right: columnRight }]}>
+        <RadarButtonColumn
+          viewMode={radar.viewMode}
+          layersOpen={layersOpen}
+          legendOpen={legendOpen}
+          onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
+          onToggleLayers={() => ui().toggleLayers()}
+          onToggle3d={toggle3d}
+          onToggleLegend={() => ui().toggleLegend()}
+          bearing={orientation.bearing}
+          showReset={showReset}
+          onResetOrientation={() => controller.resetOrientation()}
+        />
+      </View>
+
+      <View
+        style={[styles.panel, styles.bottomBar, horizontal, { bottom: bottomGap }]}
+        onLayout={onBottomLayout}
+        testID="radar-full-controls"
       >
-        <Icon name="close" size={22} role="text-1" />
-      </TouchableOpacity>
+        {!pin && <RadarLegendStrip product={displayProduct} />}
+        <RadarTimeline
+          frame={radar.frame}
+          timestamps={radar.timestamps}
+          playing={radar.playing}
+          onTogglePlay={actions.togglePlay}
+          onSeek={actions.seek}
+          onStep={step}
+        />
+      </View>
+
+      {layersOpen && (
+        <>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => ui().closeLayers()}
+            accessibilityLabel="Close layers"
+            testID="radar-layers-backdrop"
+          />
+          <View
+            style={[
+              styles.panel,
+              styles.layers,
+              wide
+                ? { top: columnTop, right: sideRight, width: LAYERS_W }
+                : { left: EDGE, right: EDGE, bottom: bottomGap },
+            ]}
+          >
+            <RadarLayersPanel
+              viewMode={radar.viewMode}
+              style3d={style3d}
+              isReflectivity={isReflectivity}
+              preset={radar.preset}
+              opacity={radar.opacity}
+              verticalExaggeration={radar.verticalExaggeration}
+              dbzMin={radar.dbzMin}
+              dbzMax={radar.dbzMax}
+              warningsEnabled={radar.warningsEnabled}
+              warningCount={radar.warningCount}
+              actions={actions}
+              onSelectStyle3d={selectStyle3d}
+              onClose={() => ui().closeLayers()}
+              maxHeight={Math.max(200, winH * (wide ? 0.7 : 0.55))}
+            />
+          </View>
+        </>
+      )}
     </GestureHandlerRootView>
   );
 }
@@ -197,24 +381,12 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
 function makeStyles(c: Palette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: c['surface-2'] },
-    // Controls float over the map on a scrim panel (legible over any basemap).
-    controls: {
-      ...scrimPanel(c),
-      position: 'absolute',
-      left: 12,
-      right: 12,
-      borderRadius: 12,
-      padding: 10,
-    },
-    closeButton: {
-      ...scrimPanel(c),
-      position: 'absolute',
-      right: 16,
-      width: CLOSE_SIZE,
-      height: CLOSE_SIZE,
-      borderRadius: CLOSE_SIZE / 2,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+    // Chrome floats over the map on scrim panels (legible over any basemap).
+    panel: { ...scrimPanel(c), position: 'absolute', borderRadius: 12 },
+    topBar: { paddingLeft: 12, paddingRight: 6, paddingTop: 2, paddingBottom: 8 },
+    bottomBar: { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 2, gap: 2 },
+    column: { position: 'absolute' },
+    // Raised sheet (opaque): it may cover the timeline on a phone.
+    layers: { backgroundColor: c['surface-2'], padding: 12, paddingTop: 2 },
   });
 }

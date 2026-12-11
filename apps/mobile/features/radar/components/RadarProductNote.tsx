@@ -11,6 +11,8 @@ interface RadarProductNoteProps {
   frameIndex: number;
   /** Active 2D product (null / reflectivity: never shows). */
   product?: RadarProduct | null;
+  /** Px from the top (below floating chrome). */
+  top?: number;
   testID?: string;
 }
 
@@ -24,6 +26,7 @@ export function RadarProductNote({
   controller,
   frameIndex,
   product,
+  top = 8,
   testID = 'radar-product-note',
 }: RadarProductNoteProps) {
   useRadarViewTick(controller, frameIndex);
@@ -31,7 +34,7 @@ export function RadarProductNote({
   if (!product || product.id === REFLECTIVITY) return null;
   if (controller.productCoverage() !== 'empty') return null;
   return (
-    <View style={styles.wrap} pointerEvents="none">
+    <View style={[styles.wrap, { top }]} pointerEvents="none">
       <Text style={styles.text} testID={testID}>
         {productEmptyText(product)}
       </Text>
