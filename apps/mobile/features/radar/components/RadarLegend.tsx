@@ -2,6 +2,8 @@ import { View, Text, StyleSheet } from 'react-native';
 
 import { getLegendBands } from '../colors';
 import { productLegendRows, REFLECTIVITY, type RadarProduct } from '../radarProducts.utils';
+import type { Palette } from '../../../shared/theme/theme';
+import { MONO, scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
 
 interface RadarLegendProps {
   /** Active product; null / reflectivity shows the NWS dBZ bands. */
@@ -16,6 +18,7 @@ interface RadarLegendProps {
  */
 export function RadarLegend({ product, testID }: RadarLegendProps) {
   const generic = product && product.id !== REFLECTIVITY;
+  const styles = useThemedStyles(makeStyles);
   const rows = generic ? productLegendRows(product) : getLegendBands();
   return (
     <View style={styles.container} testID={testID}>
@@ -34,35 +37,14 @@ export function RadarLegend({ product, testID }: RadarLegendProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: 'rgba(13,17,23,0.82)',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-  },
-  title: {
-    color: '#e6edf3',
-    fontSize: 10,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 1,
-  },
-  swatch: {
-    width: 14,
-    height: 10,
-    borderRadius: 2,
-    marginRight: 6,
-  },
-  label: {
-    color: '#c9d1d9',
-    fontSize: 10,
-    fontFamily: 'monospace',
-  },
-});
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    container: { ...scrimPanel(c), borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10 },
+    title: { color: c['text-1'], ...typeStyle('caption'), fontWeight: '600', marginBottom: 4 },
+    row: { flexDirection: 'row', alignItems: 'center' },
+    // Swatches are data colors (NWS / AWIPS ramps); a hairline keeps pale ones
+    // (white, light blue-white) visible on the light scrim.
+    swatch: { width: 14, height: 10, borderRadius: 2, marginRight: 6, borderWidth: 0.5, borderColor: c.border },
+    label: { color: c['text-1'], ...typeStyle('caption'), ...MONO },
+  });
+}

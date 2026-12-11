@@ -3,6 +3,8 @@ import { View, Text, StyleSheet } from 'react-native';
 import type { RadarController } from '../RadarController';
 import { productEmptyText, REFLECTIVITY, type RadarProduct } from '../radarProducts.utils';
 import { useRadarViewTick } from '../useRadarViewTick';
+import type { Palette } from '../../../shared/theme/theme';
+import { scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
 
 interface RadarProductNoteProps {
   controller: RadarController;
@@ -25,6 +27,7 @@ export function RadarProductNote({
   testID = 'radar-product-note',
 }: RadarProductNoteProps) {
   useRadarViewTick(controller, frameIndex);
+  const styles = useThemedStyles(makeStyles);
   if (!product || product.id === REFLECTIVITY) return null;
   if (controller.productCoverage() !== 'empty') return null;
   return (
@@ -36,15 +39,17 @@ export function RadarProductNote({
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' },
-  text: {
-    color: '#c9d1d9',
-    fontSize: 11,
-    backgroundColor: 'rgba(13,17,23,0.72)',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    overflow: 'hidden',
-  },
-});
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    wrap: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' },
+    text: {
+      ...scrimPanel(c),
+      color: c['text-1'],
+      ...typeStyle('caption'),
+      borderRadius: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      overflow: 'hidden',
+    },
+  });
+}

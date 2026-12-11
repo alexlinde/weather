@@ -19,6 +19,7 @@ export const WARNING_LINE_CSS_PX = 2.5;
 const TORNADO_LINE_CSS_PX = 3;
 const HALO_EXTRA_CSS_PX = 2;
 const FILL_ALPHA = 0.14;
+/** Default halo (dark scheme); RadarScene.setTheme overrides it per scheme. */
 const HALO_RGBA: [number, number, number, number] = [0, 0, 0, 0.55];
 
 /** Above radar meshes (renderOrder 1). */
@@ -282,6 +283,11 @@ export class WarningsLayer {
   setViewport(widthPx: number, heightPx: number, pixelRatio: number): void {
     (this._lineUniforms.u_resolution.value as THREE.Vector2).set(Math.max(1, widthPx), Math.max(1, heightPx));
     this._lineUniforms.u_pixelRatio.value = pixelRatio;
+  }
+
+  /** Halo color under the outlines (0..1 components, as written). */
+  setHaloColor(rgba: readonly [number, number, number, number]): void {
+    (this._haloUniforms.u_override.value as THREE.Vector4).set(rgba[0], rgba[1], rgba[2], rgba[3]);
   }
 
   /** Replace the drawn warnings. Returns true when the geometry changed. */

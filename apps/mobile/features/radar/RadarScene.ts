@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import type { WarningPolygon } from '../alerts/alerts.utils';
 import { BasemapLayer } from './BasemapLayer';
 import { createColorRampData } from './colors';
+import { radarGLTheme, type RadarGLTheme } from './radarTheme';
 import {
   ATLAS_HEIGHT,
   ATLAS_WIDTH,
@@ -763,6 +764,17 @@ export class RadarScene {
     if (maxDispDeg != null) this._maxDispDeg = maxDispDeg;
   }
 
+  /** Chrome-like GL colors for the active scheme. Safe before `init`. */
+  setTheme(theme: RadarGLTheme): void {
+    this._theme = theme;
+    this._renderer?.setClearColor(theme.clearColor, 1);
+    this._warnings?.setHaloColor(theme.warningHalo);
+    this._basemap?.setTint(theme.basemapTint);
+    this._requestRepaint();
+  }
+
+  private _theme: RadarGLTheme = radarGLTheme('dark');
+
   setBasemapTemplate(template: string): void {
     this._basemapTemplate = template;
     this._basemap?.setTemplate(template);
@@ -988,7 +1000,7 @@ export class RadarScene {
   init(renderer: THREE.WebGLRenderer): void {
     this._renderer = renderer;
     this._renderer.autoClear = false;
-    this._renderer.setClearColor(0x0d1117, 1);
+    this._renderer.setClearColor(this._theme.clearColor, 1);
     this._scene = new THREE.Scene();
 
     this._camera = new THREE.Camera();
@@ -1004,8 +1016,10 @@ export class RadarScene {
       template: this._basemapTemplate,
       isMobile: this._isMobile,
       requestRepaint: this._requestRepaint,
+      tint: this._theme.basemapTint,
     });
     this._warnings = new WarningsLayer(this._scene);
+    this._warnings.setHaloColor(this._theme.warningHalo);
     this._warnings.setWarnings(this._pendingWarnings);
   }
 

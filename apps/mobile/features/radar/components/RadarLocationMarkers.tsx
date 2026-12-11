@@ -4,6 +4,8 @@ import { useLocationsStore } from '../../locations/locations.store';
 import { computeLocationMarkers } from '../locationMarkers.utils';
 import type { RadarController } from '../RadarController';
 import { useRadarViewTick } from '../useRadarViewTick';
+import { withAlpha, type Palette } from '../../../shared/theme/theme';
+import { typeStyle, useThemedStyles } from './radarChrome';
 
 interface RadarLocationMarkersProps {
   controller: RadarController;
@@ -23,6 +25,7 @@ export function RadarLocationMarkers({
   const locations = useLocationsStore((s) => s.locations);
   const selectedId = useLocationsStore((s) => s.selectedId);
   useRadarViewTick(controller, frameIndex);
+  const styles = useThemedStyles(makeStyles);
 
   const markers = computeLocationMarkers(
     locations,
@@ -51,7 +54,7 @@ export function RadarLocationMarkers({
             />
             {m.showLabel && (
               <Text
-                style={[styles.label, { left: size + 4, top: size / 2 - 8 }, m.selected && styles.labelSelected]}
+                style={[styles.label, { left: size + 4, top: size / 2 - 9 }, m.selected && styles.labelSelected]}
                 numberOfLines={1}
                 testID={`${testID}-${m.id}-label`}
               >
@@ -68,21 +71,31 @@ export function RadarLocationMarkers({
 const SELECTED = 14;
 const OTHER = 8;
 
-const styles = StyleSheet.create({
-  anchor: { position: 'absolute' },
-  dot: { borderWidth: 2, borderColor: '#ffffff' },
-  dotSelected: { backgroundColor: '#1f6feb' },
-  dotOther: { backgroundColor: '#8b949e', borderWidth: 1.5 },
-  label: {
-    position: 'absolute',
-    width: 90,
-    lineHeight: 16,
-    color: '#c9d1d9',
-    fontSize: 10,
-    fontWeight: '600',
-    textShadowColor: 'rgba(0,0,0,0.85)',
-    textShadowRadius: 3,
-    textShadowOffset: { width: 0, height: 0 },
-  },
-  labelSelected: { color: '#ffffff', fontSize: 11 },
-});
+/**
+ * Selected location: accent dot. Others: text-2 dot. The ring is the page
+ * background color and labels carry a halo in it, so both read over radar
+ * colors and either basemap.
+ */
+function makeStyles(c: Palette) {
+  const halo = withAlpha(c.bg, 0.9);
+  return StyleSheet.create({
+    anchor: { position: 'absolute' },
+    dot: { borderWidth: 2, borderColor: c.bg },
+    dotSelected: { backgroundColor: c.accent },
+    dotOther: { backgroundColor: c['text-2'], borderWidth: 1.5 },
+    label: {
+      position: 'absolute',
+      width: 110,
+      // numberOfLines adds maxWidth: 100% on web (of the dot-sized anchor): override.
+      maxWidth: 110,
+      color: c['text-2'],
+      ...typeStyle('caption'),
+      lineHeight: 18,
+      fontWeight: '600',
+      textShadowColor: halo,
+      textShadowRadius: 3,
+      textShadowOffset: { width: 0, height: 0 },
+    },
+    labelSelected: { color: c['text-1'] },
+  });
+}

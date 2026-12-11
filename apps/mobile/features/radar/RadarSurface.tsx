@@ -17,6 +17,8 @@ import { createHoverResampler, type HoverResampler } from './hoverResample';
 import { createRadarReadoutStore, RadarReadoutProvider } from './radarReadout.store';
 import { useRadarGestures } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
+import type { Palette } from '../../shared/theme/theme';
+import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
 
 interface RadarSurfaceProps {
   radar: ReturnType<typeof useRadarController>;
@@ -36,6 +38,7 @@ export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomIn
   const loading = radar.frame.total === 0 && radar.status.state !== 'error';
   const error = radar.status.state === 'error';
   const { controller } = radar;
+  const styles = useThemedStyles(makeStyles);
 
   const hoverRef = useRef<HoverResampler | null>(null);
   useEffect(() => {
@@ -90,13 +93,13 @@ export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomIn
 
       {loading && (
         <View style={styles.overlay} testID="radar-loading" pointerEvents="none">
-          <Text style={styles.overlayText}>{radar.status.message || 'Loading radar\u2026'}</Text>
+          <Text style={styles.overlayPanel}>{radar.status.message || 'Loading radar\u2026'}</Text>
         </View>
       )}
 
       {error && (
         <View style={styles.overlay} testID="radar-error" pointerEvents="none">
-          <Text style={[styles.overlayText, styles.errorText]}>{radar.status.message}</Text>
+          <Text style={[styles.overlayPanel, styles.errorText]}>{radar.status.message}</Text>
         </View>
       )}
     </View>
@@ -104,33 +107,31 @@ export function RadarSurface({ radar, style, showLegend, legendTop = 8, bottomIn
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: '#0d1117',
-    overflow: 'hidden',
-  },
-  legend: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-  },
-  overlay: {
-    // StyleSheet.absoluteFillObject was removed in React Native 0.85.
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  overlayText: {
-    color: '#c9d1d9',
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  errorText: {
-    color: '#ff7b72',
-  },
-});
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    // Shows until the basemap tiles arrive; matches the GL clear color.
+    container: { backgroundColor: c['surface-2'], overflow: 'hidden' },
+    legend: { position: 'absolute', top: 8, right: 8 },
+    overlay: {
+      // StyleSheet.absoluteFillObject was removed in React Native 0.85.
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    overlayPanel: {
+      ...scrimPanel(c),
+      color: c['text-1'],
+      ...typeStyle('label'),
+      ...MONO,
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      overflow: 'hidden',
+    },
+    errorText: { color: c.danger },
+  });
+}

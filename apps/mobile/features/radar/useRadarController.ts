@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { selectVisibleWarnings, useWarningsStore, WARNINGS_REFRESH_MS } from '../alerts/warnings.store';
-import { basemapUrlTemplate } from './BasemapLayer';
+import { useSchemeStore } from '../../shared/theme/scheme.store';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
 import { selectActiveProduct, useRadarProductStore } from './radarProduct.store';
@@ -35,6 +35,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         apiBase: opts.apiBase,
         isMobile: IS_MOBILE,
         config: null,
+        scheme: useSchemeStore.getState().scheme,
         initial: { center: opts.center, zoom: opts.zoom },
       }),
   );
@@ -118,14 +119,19 @@ export function useRadarController(opts: UseRadarControllerOpts) {
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg: RadarConfig | null) => {
         if (cancelled || !cfg) return;
-        controller.scene.setBasemapTemplate(basemapUrlTemplate(cfg));
-        controller.requestRender();
+        controller.setConfig(cfg);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [controller, opts.apiBase]);
+
+  // Follow the app color scheme (basemap style + GL chrome colors).
+  const scheme = useSchemeStore((s) => s.scheme);
+  useEffect(() => {
+    controller.setScheme(scheme);
+  }, [controller, scheme]);
 
   // Dispose on unmount.
   useEffect(() => {

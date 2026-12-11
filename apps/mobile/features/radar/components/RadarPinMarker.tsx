@@ -3,6 +3,8 @@ import { View, StyleSheet } from 'react-native';
 import type { RadarController } from '../RadarController';
 import { useRadarReadoutStore } from '../radarReadout.store';
 import { useRadarViewTick } from '../useRadarViewTick';
+import type { Palette } from '../../../shared/theme/theme';
+import { useThemedStyles } from './radarChrome';
 
 interface RadarPinMarkerProps {
   controller: RadarController;
@@ -14,6 +16,7 @@ interface RadarPinMarkerProps {
 export function RadarPinMarker({ controller, frameIndex, testID = 'radar-pin' }: RadarPinMarkerProps) {
   const pin = useRadarReadoutStore((s) => s.pin);
   useRadarViewTick(controller, frameIndex);
+  const styles = useThemedStyles(makeStyles);
   if (!pin) return null;
   const pt = controller.lngLatToScreen(pin.lng, pin.lat);
   if (!pt) return null;
@@ -31,22 +34,20 @@ export function RadarPinMarker({ controller, frameIndex, testID = 'radar-pin' }:
 
 const RING = 20;
 
-const styles = StyleSheet.create({
-  marker: {
-    position: 'absolute',
-    width: RING,
-    height: RING,
-    borderRadius: RING / 2,
-    borderWidth: 2,
-    borderColor: '#f5c842',
-    backgroundColor: 'rgba(13,17,23,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#f5c842',
-  },
-});
+/** Accent ring on a scrim disc: reads over radar colors and either basemap. */
+function makeStyles(c: Palette) {
+  return StyleSheet.create({
+    marker: {
+      position: 'absolute',
+      width: RING,
+      height: RING,
+      borderRadius: RING / 2,
+      borderWidth: 2.5,
+      borderColor: c.accent,
+      backgroundColor: c.scrim,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: c.accent },
+  });
+}
