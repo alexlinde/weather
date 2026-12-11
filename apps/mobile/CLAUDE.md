@@ -5,12 +5,25 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 
 ## Screen structure
 
-Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667):
-1. `LocationHeader` — the location name is the switcher (opens `/locations`), settings gear, alert count pill
-2. `AlertRows` (`features/alerts/`) — ≤ 2 compact rows + "N more"; tap opens the alert detail (`/alert?id=`)
-3. `HeroModule` — temp, condition (today's daypart), H/L, feels-like (when ≥ 1° off) + wind, and the dense data line
-   (`denseDataItems`: dew, RH, pressure + tendency arrow from `pressureTrend.store.ts`, rain rate, UV, station id, distance, age; nulls hidden)
-4. `TodayBlock` — day/night phrases with precip %, sunrise/sunset, moonrise/moonset (+ phase; "no moonset today" when an event does not occur), and `NowcastCard` (one line when dry, chart when wet). No day length anywhere.
+Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667; budgets
+must include the iOS safe area: at 390×844, inset 47 + home indicator 34, the radar stays fully visible with 2 alert rows
+and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
+between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Mono only in data positions (units,
+AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
+1. `LocationHeader` — the location name is the switcher (opens `/locations`), alert count pill, settings gear. The pill
+   toggles the full alert list (`pointAlerts.store` `rowsExpanded`, reset on location change) when more than 2 alerts;
+   otherwise it is a plain badge.
+2. `AlertRows` (`features/alerts/`) — ≤ 2 rows of 36 pt (all when expanded): event, right-aligned until-time; tap opens
+   the alert detail (`/alert?id=`). No "N more" row.
+3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
+   icon + phrase (`todayCondition`, kept by owner decision), Wind (mono value, sans unit), Feels (when ≥ 1° off), and the
+   station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
+   columns 64/64/96/80/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain, UV; null → "—", UV dropped
+   when null.
+4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns 64/24/flex/32/44): Today (H) + Tonight (L) until
+   sunset, Tonight + Tomorrow after; phrases wrap inside their column. Sun/moon grid (24/104/96/flex): rise/set times with
+   thin arrows, "—" for a missing event, moon glyph from the phase (`moonIcon`), phase in sentence case. Then
+   `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
 Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), the Station section

@@ -78,7 +78,8 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
  * Current conditions on fixed axes. Temperature row (70 pt): the temperature
  * block (128 wide) and the observation column at x = 144 with the forecast
  * condition (icon + phrase), wind, feels-like and, bottom-aligned, the station
- * line. Missing rows leave their space, so nothing below moves. Then the data
+ * line. Missing rows leave their space, so nothing below moves. Then, 4 below
+ * (the temperature line's own bottom leading supplies the rest), the data
  * strip: Dew / RH / Baro / Rain / UV in fixed columns.
  */
 export function HeroModule({ current, units, condition, trend, now, topGap = 4, testID }: HeroModuleProps) {
@@ -141,7 +142,7 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
         </View>
       </View>
 
-      <View className="mt-2 flex-row" testID="hero-strip">
+      <View className="mt-1 flex-row" testID="hero-strip">
         {cells.map((c, i) => (
           <StripCellView key={c.key} cell={c} width={STRIP_WIDTHS[i]} />
         ))}
