@@ -430,7 +430,11 @@ def summarize(steps: list[Step], ptype: PrecipType | None, frame_dt: datetime | 
         label = f"Heavy {noun.lower()}" if heavy else noun
         if all(wet):
             return f"{label} continuing for {span}"
-        end = steps[wet.index(False)].minutes
+        end_i = wet.index(False)
+        end = steps[end_i].minutes
+        if any(wet[end_i:]):
+            back = steps[end_i + wet[end_i:].index(True)].minutes
+            return f"{label} stopping in ~{rel(end)} min, back in ~{rel(back)} min"
         clock = _clock(frame_dt, end, tz) if frame_dt else None
         if heavy:
             return f"{label} for the next {rel(end)} min" + (f", ending ~{clock}" if clock else "")
@@ -438,10 +442,13 @@ def summarize(steps: list[Step], ptype: PrecipType | None, frame_dt: datetime | 
 
     if any(wet):
         i = wet.index(True)
-        start, s = steps[i].minutes, steps[i]
-        heavy = any(st.intensity == "heavy" for st in steps[i:i + 3])
+        start = steps[i].minutes
+        # The onset step is only just over the threshold by construction, so
+        # confidence is judged over the first steps of the wet spell.
+        spell = steps[i:i + 3]
+        heavy = any(st.intensity == "heavy" for st in spell)
         label = f"Heavy {noun.lower()}" if heavy else noun
-        if s.probability >= LIKELY_PROB:
+        if max(st.probability for st in spell) >= LIKELY_PROB:
             verb = "starting in" if start <= 20 else "likely in"
         else:
             verb = "possible in"

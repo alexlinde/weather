@@ -230,9 +230,14 @@ def test_summary_wording():
     assert N.summarize(_steps([DRY] * 3 + [(28, 0.8)] * 10), "rain") == "Rain starting in ~15 min"
     assert N.summarize(_steps([DRY] * 6 + [(25, 0.7)] * 7, "snow"), "snow") == "Snow likely in ~30 min"
     assert N.summarize(_steps([DRY] * 6 + [(22, 0.3)] * 7), None) == "Precipitation possible in ~30 min"
+    # Confidence is judged over the start of the spell, not the marginal onset step.
+    assert N.summarize(_steps([DRY] * 2 + [(22, 0.3), (30, 0.7)] + [(30, 0.9)] * 9), "rain") == \
+        "Rain starting in ~10 min"
     assert N.summarize(_steps([DRY] * 2 + [(45, 0.9)] * 11), "rain") == "Heavy rain starting in ~10 min"
     assert N.summarize(_steps([(45, 1.0)] * 5 + [DRY] * 8), "rain") == "Heavy rain for the next 25 min"
     assert N.summarize(_steps([(25, 1.0)] * 3 + [DRY] * 10), "rain") == "Rain ending in ~15 min"
+    assert N.summarize(_steps([(25, 1.0)] * 2 + [DRY] * 2 + [(25, 0.8)] * 9), "rain") == \
+        "Rain stopping in ~10 min, back in ~20 min"
     assert N.summarize(_steps([(25, 1.0)] * 13), "mix") == "Rain and snow continuing for the next hour"
     assert N.summarize(_steps([(None, 0.25)] * 13), "rain") == "Slight chance of rain in the next hour"
     assert N.summarize(_steps([DRY] * 13), None) == "No precipitation expected in the next hour"
