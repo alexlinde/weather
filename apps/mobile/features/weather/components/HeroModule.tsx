@@ -123,12 +123,16 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
                 ) : null}
               </View>
             ) : null}
-            {obs.wind && (
-              <ObsRow label="Wind" testID="hero-wind">
-                <Text className="font-mono text-text-1">{obs.wind.value}</Text>
-                {obs.wind.unit ? ` ${obs.wind.unit}` : ''}
-              </ObsRow>
-            )}
+            <ObsRow label="Wind" testID="hero-wind">
+              {obs.wind ? (
+                <>
+                  <Text className="font-mono text-text-1">{obs.wind.value}</Text>
+                  {obs.wind.unit ? ` ${obs.wind.unit}` : ''}
+                </>
+              ) : (
+                <Text className="text-text-3" accessibilityLabel="not available">—</Text>
+              )}
+            </ObsRow>
             {obs.feels && (
               <ObsRow label="Feels" testID="hero-feels-like">
                 <Text className="font-mono text-text-1">{obs.feels}</Text>

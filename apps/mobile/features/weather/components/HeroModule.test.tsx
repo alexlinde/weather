@@ -69,9 +69,9 @@ describe('HeroModule', () => {
     expect(screen.getByTestId('hero-feels-like')).toHaveTextContent('Feels\u221218°');
   });
 
-  it('without a wind sensor keeps the station line and no wind row', async () => {
+  it('without a wind sensor shows Wind with a dash and keeps the station line', async () => {
     await render(<HeroModule current={{ ...mockCurrent, windSpeed: null, feelsLike: 68 }} units="e" />);
-    expect(screen.queryByTestId('hero-wind')).toBeNull();
+    expect(screen.getByTestId('hero-wind')).toHaveTextContent('Wind—');
     expect(screen.queryByTestId('hero-feels-like')).toBeNull();
     expect(screen.getByTestId('hero-station')).toBeTruthy();
   });
