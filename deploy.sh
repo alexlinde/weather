@@ -218,7 +218,7 @@ cmd_deploy() {
   }
 
   echo "==> Pruning old images and build cache (the VM disk is 20 GB)..."
-  gce_ssh "$S docker image prune -f >/dev/null; $S docker builder prune -f --filter until=72h >/dev/null; df -h / | tail -1"
+  gce_ssh "$S docker image prune -f >/dev/null; $S docker builder prune -f --keep-storage 2GB >/dev/null; df -h / | tail -1"
 
   echo "==> Waiting for health check..."
   sleep 5
