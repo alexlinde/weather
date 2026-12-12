@@ -9,6 +9,7 @@ import { HeroModule } from '../features/weather/components/HeroModule';
 import { TodayBlock } from '../features/weather/components/TodayBlock';
 import { ForecastList } from '../features/weather/components/ForecastList';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
+import { SunMoonSection } from '../features/weather/components/SunMoonSection';
 import { todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
 import { LocationHeader } from '../features/locations/components/LocationHeader';
@@ -179,6 +180,7 @@ export default function WeatherScreen() {
           />
         </View>
         {forecast.length > 0 && <ForecastList forecast={forecast} testID="forecast-list" />}
+        <SunMoonSection today={forecast[0]} now={now} testID="sun-moon" />
         {history.length > 0 && (
           <HistoryChart
             history={history}

@@ -469,3 +469,53 @@ export function moonTimes(
     icon: moonIcon(day.moonPhase),
   };
 }
+
+// ── Sun & moon dial ─────────────────────────────────────────────────────────
+
+/** Minutes after local midnight from an ISO time ("…T07:10:50-0800" → 430); null when absent. */
+export function isoLocalMinutes(iso: string | null | undefined): number | null {
+  const m = iso ? /[T ](\d{2}):(\d{2})/.exec(iso) : null;
+  return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
+}
+
+/** UTC offset in minutes from an ISO time ("-0800" / "-08:00" / "Z"); null when absent. */
+export function isoOffsetMinutes(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  if (/Z$/.test(iso)) return 0;
+  const m = /([+-])(\d{2}):?(\d{2})$/.exec(iso);
+  if (!m) return null;
+  return (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+}
+
+/**
+ * Dial angle (degrees clockwise from the top) for a time of day: noon at the
+ * top, midnight at the bottom, so sunrise sits on the left and sunset on the right.
+ */
+export function dialAngle(minutes: number): number {
+  return (((minutes / 1440) * 360 + 180) % 360 + 360) % 360;
+}
+
+export interface SunMoonDial {
+  sunrise: number | null;
+  sunset: number | null;
+  moonrise: number | null;
+  moonset: number | null;
+  /** The location's current time of day (from the forecast's UTC offset), or null without one. */
+  now: number | null;
+}
+
+/** Today's sun and moon events as minutes after local midnight, plus "now" at the location. */
+export function sunMoonDial(
+  day: Pick<ForecastDay, 'sunrise' | 'sunset' | 'moonrise' | 'moonset'> | null | undefined,
+  nowMs: number,
+): SunMoonDial {
+  const offset = isoOffsetMinutes(day?.sunrise) ?? isoOffsetMinutes(day?.sunset);
+  const now = offset === null ? null : ((((nowMs / 60000 + offset) % 1440) + 1440) % 1440);
+  return {
+    sunrise: isoLocalMinutes(day?.sunrise),
+    sunset: isoLocalMinutes(day?.sunset),
+    moonrise: isoLocalMinutes(day?.moonrise),
+    moonset: isoLocalMinutes(day?.moonset),
+    now,
+  };
+}
