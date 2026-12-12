@@ -31,9 +31,10 @@ const fd = (date: string, dow: string, hi: number | null, lo: number, precip: nu
 describe('ForecastList', () => {
   const days = [fd('d0', 'Friday', null, 20, 10), fd('d1', 'Saturday', 50, 30, 40), fd('d2', 'Sunday', 40, 10, 5)];
 
-  it('renders one row per day, Today first', async () => {
+  it('renders one row per day with 3-letter day names (the first row is today; spoken as "Today")', async () => {
     await render(<ForecastList forecast={days} />);
-    expect(screen.getByText('Today')).toBeTruthy();
+    expect(screen.queryByText('Today')).toBeNull();
+    expect(screen.getByTestId(`forecast-row-${days[0].validDate}`).props.accessibilityLabel).toMatch(/^Today, /);
     expect(screen.getByText('Sat')).toBeTruthy();
     expect(screen.getByTestId('forecast-row-d2')).toBeTruthy();
   });
