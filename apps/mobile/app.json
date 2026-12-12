@@ -49,6 +49,20 @@
     },
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e6cb2c52-1c06-4928-8db0-deeeab5bcbc0"
+      }
+    },
+    "owner": "usuallyalex",
+    "updates": {
+      "url": "https://u.expo.dev/e6cb2c52-1c06-4928-8db0-deeeab5bcbc0"
     }
   }
 }

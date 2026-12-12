@@ -22,7 +22,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
-      }
+      },
+      "channel": "development-device"
     },
     "preview": {
       "distribution": "internal",
