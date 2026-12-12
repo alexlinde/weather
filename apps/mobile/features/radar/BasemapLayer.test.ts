@@ -108,6 +108,28 @@ describe('BasemapLayer scheme swap', () => {
     for (const t of created) expect(t.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('does not refetch a failed tile every frame: retries after a backoff', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: 'fail/{z}/{x}/{y}', isMobile: false, requestRepaint: () => {} });
+    const cam = camera();
+    layer.update(cam);
+    const first = pending.length;
+    expect(first).toBeGreaterThan(0);
+    // Every load fails (e.g. a 502 while the backend restarts).
+    for (const p of pending.splice(0)) (p.resolve as unknown as (t: null) => void)(null);
+    await new Promise((r) => setTimeout(r, 0));
+    layer.update(cam);
+    layer.update(cam);
+    expect(pending.length).toBe(0); // within the backoff: nothing requested again
+    const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now + 2_500);
+    layer.update(cam);
+    expect(pending.length).toBe(first); // after 2 s each tile is retried once
+    spy.mockRestore();
+    await flushLoads();
+    expect(layer.textureCount).toBe(first);
+  });
+
   it('applies the tint to tile materials', () => {
     const scene = new THREE.Scene();
     const layer = new BasemapLayer(scene, { template: 't/{z}/{x}/{y}', isMobile: false, requestRepaint: () => {} });

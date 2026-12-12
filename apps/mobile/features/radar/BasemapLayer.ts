@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 
 import { loadRasterTexture } from './basemapTexture';
+import { tileRetryDelayMs } from './basemapTexture.utils';
 import type { RadarCamera } from './RadarCamera';
 import { MAX_VISIBLE_BASEMAP_TILES, visibleTiles } from './tileSelection';
 import type { ColorScheme } from '../../shared/theme/theme';
@@ -89,6 +90,8 @@ export class BasemapLayer {
   private _fallback = new Map<string, THREE.Mesh>();
   private _textures = new Map<string, { tex: THREE.Texture; lu: number }>();
   private _loading = new Set<string>();
+  /** Failed tiles: consecutive failures and when they may be retried (no refetch every frame). */
+  private _failed = new Map<string, { n: number; retryAt: number }>();
   private _visible: TileCoord[] = [];
   private _key = '';
   private _tint = 1;
@@ -276,6 +279,8 @@ export class BasemapLayer {
   private async _load(z: number, x: number, y: number): Promise<void> {
     const k = this._texKey(z, x, y);
     if (this._textures.has(k) || this._loading.has(k)) return;
+    const failed = this._failed.get(k);
+    if (failed && Date.now() < failed.retryAt) return;
     this._loading.add(k);
     const gen = this._generation;
     const tex = await loadRasterTexture(tileUrl(this._template, z, x, y));
@@ -285,7 +290,12 @@ export class BasemapLayer {
       return;
     }
     this._loading.delete(k);
-    if (!tex) return;
+    if (!tex) {
+      const n = (this._failed.get(k)?.n ?? 0) + 1;
+      this._failed.set(k, { n, retryAt: Date.now() + tileRetryDelayMs(n) });
+      return;
+    }
+    this._failed.delete(k);
     // The view moved on while it loaded (fast zoom / pan): don't cache it.
     if (!this._meshes.has(k)) {
       tex.dispose();
@@ -316,6 +326,7 @@ export class BasemapLayer {
     for (const [, e] of this._textures) e.tex.dispose();
     this._textures.clear();
     this._loading.clear();
+    this._failed.clear();
     this._generation++;
     this._key = '';
     this._visible = [];

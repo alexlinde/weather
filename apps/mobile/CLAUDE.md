@@ -122,6 +122,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
 - `features/hourly/` — `HourlySection` (fetch + states), `HourlyChart`, `hourly.store.ts` (10 min fresh), `hourly.api.ts`, `hourly.utils.ts` (model, scales, readout, source lines), `hourly.fixture.ts`
 - `features/push/` — `PushSettings` switch, `push.store.ts`, `usePushSync` (registration sync), `usePushNotifications` (tap routing, mounted in `app/_layout.tsx`), `pushDevice.native.ts` vs `pushDevice.ts` (web no-op)
+- `features/radar/basemapTexture.native.ts` — native tile loader: downloads into its own `basemap-v2/` cache and keeps a tile only for HTTP 200 + image/* (expo-asset had cached a 502 page from a deploy restart as a black tile forever); `BasemapLayer` retries failed tiles with a 2 s → 60 s backoff
 - `features/radar/BasemapLayer.ts` — `basemapUrlTemplate(config, scheme, proxyBase?)`: native passes the API base (`RadarController.nativeProxyBase`) so tiles come from `/api/basemap/...` (MapTiler key is origin-restricted; native sends no Origin); web uses MapTiler directly
 - App identity / distribution: `app.json` (name Wx, `com.somefamilies.weather`, scheme `wx`, `expo-updates`), `eas.json` channels; see `docs/IOS.md`. Icons in `assets/images/` are placeholders.
 - `shared/lib/` — `api-client.ts`, `constants.ts` (API base URL, default station), `persist-storage.ts`
