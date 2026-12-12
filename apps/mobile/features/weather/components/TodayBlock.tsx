@@ -16,8 +16,8 @@ interface TodayBlockProps {
 }
 
 /**
- * Forecast row columns (pt): label 64 (axis B at 80) / precip 32 (right-aligned) / H|L 56 (left, after an
- * 8 gap) / icon 24 / phrase (flex), so the numbers sit next to their label and the phrase gets the rest.
+ * Forecast row columns (pt): label 64 (axis B at 80) / icon 24 / precip 32 (right-aligned) / H|L 56 (left,
+ * after an 8 gap) / phrase (flex), so the numbers sit next to the label and icon and the phrase gets the rest.
  */
 function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
   const id = `today-row-${row.label.toLowerCase()}`;
@@ -26,6 +26,9 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
       <Text className="w-16 text-label font-semibold leading-5 text-text-2" numberOfLines={1}>
         {row.label}
       </Text>
+      <View className="h-5 w-6 justify-center">
+        {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
+      </View>
       <Text className="w-8 text-right font-mono text-label leading-5 text-precip" testID={`${id}-precip`}>
         {row.precip !== null ? `${row.precip}%` : ''}
       </Text>
@@ -37,9 +40,6 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
           </>
         ) : null}
       </Text>
-      <View className="h-5 w-6 justify-center">
-        {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
-      </View>
       <Text className="flex-1 text-body text-text-1" testID={`${id}-phrase`}>
         {row.phrase ?? '—'}
       </Text>
