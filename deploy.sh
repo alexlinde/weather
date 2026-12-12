@@ -212,7 +212,13 @@ cmd_deploy() {
   gce_ssh "$S git -C $APP_DIR pull"
 
   echo "==> Rebuilding and restarting containers..."
-  gce_ssh "cd $APP_DIR && $S docker compose -f docker-compose.prod.yml up -d --build"
+  gce_ssh "cd $APP_DIR && $S docker compose -f docker-compose.prod.yml up -d --build" || {
+    echo "ERROR: build failed; the previous container is still running. Check disk: ./deploy.sh ssh, then df -h /" >&2
+    exit 1
+  }
+
+  echo "==> Pruning old images and build cache (the VM disk is 20 GB)..."
+  gce_ssh "$S docker image prune -f >/dev/null; $S docker builder prune -f --filter until=72h >/dev/null; df -h / | tail -1"
 
   echo "==> Waiting for health check..."
   sleep 5

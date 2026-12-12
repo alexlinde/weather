@@ -108,7 +108,13 @@ This:
 1. Authenticates via the service account key
 2. SSHs into the VM and runs `git pull` in `/opt/weather/`
 3. Runs `docker compose -f docker-compose.prod.yml up -d --build` to rebuild the image and restart the app container
-4. Waits 5 seconds and checks `/health`
+4. Stops with an error if the build fails (the old container keeps running), then prunes dangling images and
+   Docker build cache older than 72 h and prints the disk usage
+5. Waits 5 seconds and checks `/health`
+
+Disk: the VM has a 20 GB disk. Docker build cache grows with every build (it reached 5.9 GB and filled the disk on
+2026-12-12, silently failing two builds while the old container kept serving). `docker builder prune -f` is always
+safe (cache only). A manual deploy must check the build's exit status, not just pipe it through `tail`.
 
 Docker layers cache the pip and pnpm installs (manifests are copied first), so a code-only change re-runs just the `COPY packages/ apps/` + `expo export` and `COPY backend/` steps; the web export is the slow part.
 
