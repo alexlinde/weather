@@ -29,7 +29,7 @@ const deg = (n: number | null) => (n !== null ? `${Math.round(n)}°` : '');
  * 5-day forecast as rows: day, condition icon, precip % (only when ≥ 20 %),
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
- * Columns (pt, gap 6): day 44 / icon 24 / precip 32 / rain 36 / snow 32 / low 38 / bar flex / high 38.
+ * Columns (pt, gap 6): day 52 / icon 22 / precip 32 / rain 36 / snow 32 / low 38 / bar flex (min 24) / high 38.
  */
 export function ForecastList({ forecast, units = 'e', testID }: ForecastListProps) {
   const scale = rangeScale(forecast);
@@ -38,21 +38,21 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
       <SectionHeader title="5-day forecast" />
       <View className="mx-4 rounded-lg bg-surface px-3">
         <View className="min-h-[24px] flex-row items-center gap-1.5 py-1" testID="forecast-amount-header">
-          <View className="w-11" />
-          <View className="w-6" />
+          <View className="w-[52px]" />
+          <View className="w-[22px]" />
           <View className="w-8" />
           <View className="w-9 flex-row items-center" accessibilityLabel={`Rain, ${RAIN_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="water" size={12} role="text-3" />
             </View>
-            <View className="w-0.5" />
+            <View className="w-1" />
             <Text className="text-caption leading-4 text-text-3" numberOfLines={1}>{RAIN_UNIT[units]}</Text>
           </View>
           <View className="w-8 flex-row items-center" accessibilityLabel={`Snow, ${SNOW_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="snowflake" size={12} role="text-3" />
             </View>
-            <View className="w-0.5" />
+            <View className="w-1" />
             <Text className="text-caption leading-4 text-text-3" numberOfLines={1}>{SNOW_UNIT[units]}</Text>
           </View>
         </View>
@@ -80,10 +80,10 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 .join(', ')}
               testID={`forecast-row-${day.validDate}`}
             >
-              <Text className="w-11 text-body font-medium text-text-1" numberOfLines={1}>
+              <Text className="w-[52px] text-body font-medium text-text-1" numberOfLines={1}>
                 {name}
               </Text>
-              <View className="w-6 items-center">{glyph && <Icon name={glyph} size={22} role="text-1" />}</View>
+              <View className="w-[22px] items-center">{glyph && <Icon name={glyph} size={22} role="text-1" />}</View>
               <Text style={TNUM} className="w-8 text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
                 {precip !== null ? `${precip}%` : ''}
               </Text>
@@ -94,7 +94,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 {snow ?? ''}
               </Text>
               <Text style={TNUM} className="w-[38px] text-right text-body text-text-2" numberOfLines={1}>{deg(day.tempLow)}</Text>
-              <View className="h-1.5 min-w-[28px] flex-1 rounded-full bg-border" testID={`forecast-bar-${day.validDate}`}>
+              <View className="h-1.5 min-w-[24px] flex-1 rounded-full bg-border" testID={`forecast-bar-${day.validDate}`}>
                 {bar && (
                   <View
                     className="absolute h-1.5 rounded-full bg-text-2"
