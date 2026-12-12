@@ -414,7 +414,32 @@ export function RadarHelpScreen() {
           <Bullet label="Compass">Resets north and tilt (only when turned).</Bullet>
         </Section>
 
+        <Section id="humidity" title="Dew point and humidity (home screen)">
+          <P>
+            Dew point (Dew) is the temperature the air would have to cool to before its moisture condenses into dew,
+            fog or frost. It is the best single measure of how much moisture is in the air, whatever the temperature.
+          </P>
+          <Bullet label="Below 50°F (10°C)">Dry and comfortable.</Bullet>
+          <Bullet label="55 to 65°F (13 to 18°C)">Noticeably humid, sticky in summer.</Bullet>
+          <Bullet label="Above 65°F (18°C)">Muggy and oppressive; fuel for thunderstorms.</Bullet>
+          <P>
+            When the temperature falls close to the dew point, usually overnight, expect dew, frost or fog.
+          </P>
+          <P>
+            Relative humidity (RH) is how close the air is to being saturated at the current temperature, as a percent.
+            It rises when the air cools even if the moisture stays the same, so it is usually high on cool mornings and
+            lower in the afternoon. 100% means fog or rain. For comfort, dew point is the better guide; very low RH
+            (below about 25%) dries things out quickly and raises fire danger.
+          </P>
+        </Section>
+
         <Section id="pressure" title="Pressure trend (home screen)">
+          <P>
+            Air pressure (Baro) is the weight of the air above you. Weather systems push it up and down: high pressure
+            means sinking air and usually fair weather; low pressure means rising air, clouds and storms. Readings are
+            adjusted to sea level so places can be compared: about 1013 hPa (29.92 inHg) is average, and most days fall
+            between about 990 and 1035 hPa (29.2 to 30.6 inHg).
+          </P>
           <P>
             Next to the Baro reading on the home screen, a small arrow shows how air pressure has changed over the last
             few hours: up is rising, down is falling, flat is steady (a change of less than about 0.5 hPa, or 0.015
