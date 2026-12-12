@@ -31,7 +31,7 @@ readout (a fixed 140 pt table that never moves while scrubbing: time line "Sat 4
 `HourlyChart` (react-native-svg: temperature + dew point (NWS dashed, observed solid; series colors are data
 colors in `SERIES_COLORS`), past tinted `surface-2`, now line, precip panel (PoP faint, NWS hourly share of the
 period amount in rain `precip` / snow color, observed as a narrow `text-1` bar), wind arrows every 6 h, wind
-speed / gust panel); tap / drag (native responder) or hover (web pointer events) selects an hour, default is
+speed / gust panel); tap / drag selects an hour (native: responder; web: pointer events only, x from the element rect: the responder and compatibility mouse events made the web selection jump on lift), default is
 now; legend (Rain and Snow only: the readout's column heads and row swatches key the lines); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
 "NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today"), precip % only when ≥ 20 %, then the day's rain and snow totals in their

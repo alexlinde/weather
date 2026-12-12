@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
+import { Platform, Text, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { HourlyForecast } from '@weather-cloud/shared';
 import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
@@ -79,21 +79,41 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   const info = readout(model, index, data);
 
   const onTouch = (e: GestureResponderEvent) => setSelected(indexAtX(e.nativeEvent.locationX, innerW, n));
-  const hoverProps =
+  // Web: pointer events only (mouse hover, touch and pen), x measured against the scrub element's own rect.
+  // The responder's locationX is relative to whichever element the browser reports, and mobile browsers send
+  // compatibility mouse events after a finger lifts: both made the selection jump on lift. Pointer events have
+  // neither problem.
+  type WebPointer = {
+    nativeEvent: { clientX?: number; pointerType?: string };
+    currentTarget?: { getBoundingClientRect?: () => { left: number } };
+  };
+  const selectAtPointer = (e: WebPointer) => {
+    const left = e.currentTarget?.getBoundingClientRect?.().left;
+    if (typeof e.nativeEvent.clientX !== 'number' || typeof left !== 'number') return;
+    setSelected(indexAtX(e.nativeEvent.clientX - left, innerW, n));
+  };
+  const webProps =
     Platform.OS === 'web'
       ? {
-          onPointerMove: (e: { nativeEvent: { offsetX?: number; pointerType?: string } }) => {
-            if (e.nativeEvent.pointerType === 'mouse' && typeof e.nativeEvent.offsetX === 'number') {
-              setSelected(indexAtX(e.nativeEvent.offsetX, innerW, n));
-            }
+          onPointerDown: (ev: PointerEvent) => {
+            const e = ev as unknown as WebPointer;
+            if (e.nativeEvent.pointerType !== 'mouse') selectAtPointer(e);
           },
-          // Only a mouse leaving resets to now: browsers also fire pointerleave when a finger lifts, and a tapped hour
-          // should stay selected (as on native).
-          onPointerLeave: (e: { nativeEvent: { pointerType?: string } }) => {
-            if (leaveResetsSelection(e.nativeEvent.pointerType)) setSelected(null);
+          // Touch / pen moves only arrive while the finger is down; a mouse moving is hover.
+          onPointerMove: (ev: PointerEvent) => selectAtPointer(ev as unknown as WebPointer),
+          // Only a mouse leaving resets to now: a finger lifting keeps the tapped hour (as on native).
+          onPointerLeave: (ev: PointerEvent) => {
+            if (leaveResetsSelection((ev as unknown as WebPointer).nativeEvent.pointerType)) setSelected(null);
           },
         }
-      : {};
+      : {
+          onStartShouldSetResponder: () => true,
+          onMoveShouldSetResponder: () => true,
+          // Let the page scroll take over a vertical swipe.
+          onResponderTerminationRequest: () => true,
+          onResponderGrant: onTouch,
+          onResponderMove: onTouch,
+        };
 
   return (
     <View testID={testID}>
@@ -102,12 +122,6 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
         <ChartSvg model={model} data={data} width={width} x={x} slotW={slotW} selected={index} />
         <View
           style={{ position: 'absolute', left: 0, top: 0, width, height: HOURLY_CHART_HEIGHT }}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          // Let the page scroll take over a vertical swipe.
-          onResponderTerminationRequest={() => true}
-          onResponderGrant={onTouch}
-          onResponderMove={onTouch}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel="NWS hourly chart"
@@ -118,7 +132,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
             setSelected(Math.max(0, Math.min(n - 1, index + step)));
           }}
           testID="hourly-scrub"
-          {...hoverProps}
+          {...webProps}
         />
       </View>
       <Legend colors={{ rain: colors.precip, snow: series.snow }} />
