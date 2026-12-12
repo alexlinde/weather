@@ -90,7 +90,7 @@ const PRODUCTS: {
     chip: 'Hail',
     title: 'Hail (MESH)',
     what: 'The biggest hail the radar thinks a storm has made, as the width of the stones. MESH stands for Maximum Estimated Size of Hail.',
-    scale: 'Inches (millimeters if your app is set to metric). Blue is small, then green, yellow and orange as the stones get bigger. A quarter is 1 inch, a golf ball is about 1.75.',
+    scale: 'Inches (millimeters if your app is set to metric). Blue is under an inch. Green is 1 to 2 inches (already severe), yellow and orange are 2 to 3 inches, and red, magenta and white are the very largest, 3 inches and up. A quarter is 1 inch, a golf ball is about 1.75.',
     use: 'Color on your area means the radar thinks hail may be falling there. Hail of 1 inch or more counts as severe. This is an estimate, so it can run big or small.',
   },
   {
@@ -122,7 +122,7 @@ const PRODUCTS: {
     chip: 'Rain',
     title: 'Rain (past hour)',
     what: 'How much rain the radar estimates has fallen in the last hour. It is the radar alone, with no rain gauges.',
-    scale: 'Inches (millimeters if metric). Gray is a trace, cyan and green are light, warmer colors are an inch or more, and yellow, orange and red are several inches.',
+    scale: 'Inches (millimeters if metric). Gray is under a quarter inch, cyan and green are a quarter inch to about an inch, purple and blue are 1 to 2 inches, and yellow, orange and red are 2½ inches or more.',
     use: 'Good for judging flooding risk: a lot of rain in an hour on the same spot is what causes flash floods. A real rain gauge beats the radar when you have one, and the estimate is weaker for snow and hail.',
   },
 ];
