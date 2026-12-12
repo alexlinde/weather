@@ -1,7 +1,8 @@
 # Plan: severe-storm overlays (SPC, storm reports, ProbSevere)
 
-Status: plan, nothing implemented. Written 2026-12-12 (a quiet December day: no active watches or MDs, 17
-ProbSevere cells, one convective LSR in 24 h), so the watch / MD samples below come from the archive (2024-05-06).
+Status: plan, nothing implemented. Written 2026-12-12 (a quiet December day: MD 2528 is the only active product, no
+active watches (latest SAW 2026-12-07), header-only SPC report CSVs, 17 ProbSevere cells), so the watch and MD samples
+below are real NOAA text, trimmed.
 
 Three features, one pattern: a backend proxy module per upstream (like `backend/alerts.py`), a session store per
 data set plus a persisted toggle (like `features/alerts/warnings.store.ts`), a GL layer in the radar scene (like
@@ -10,7 +11,8 @@ optional row in `AlertRows`.
 
 1. **SPC**: Day 1–3 convective outlooks (categorical + tornado / wind / hail probabilities), watch boxes,
    mesoscale discussions (polygon + text), and an "SPC Day 1: Slight" row for the selected location.
-2. **Local Storm Reports**: tornado / hail / wind / flood points with time and magnitude.
+2. **Storm reports**: tornado / hail / wind points with time and magnitude (SPC report CSVs). Flood and winter
+   reports via NWS LSR text are an optional later phase.
 3. **ProbSevere**: cell outlines colored by probability, motion track with 15/30/45/60 min ticks, per-cell
    ProbSevere / Hail / Wind / Tor, and "cell reaches you in ~18 min" for the selected location (and the pin). Opt-in
    push for an approaching cell.
@@ -19,38 +21,38 @@ optional row in `AlertRows`.
 
 ## 1. Data sources (all checked live 2026-12-12 with `User-Agent: weather-radar-app/1.0`)
 
+NOAA only: NWS API, SPC and NCEP. There is no third-party source and no runtime fallback other than the stale copy.
+
 | Data | URL | Status | Format | Cadence | Size |
 |---|---|---|---|---|---|
 | SPC outlooks | `https://www.spc.noaa.gov/products/outlook/day{1,2,3}otlk_{layer}.nolyr.geojson` | 200 | GeoJSON (`application/geo+json`) | D1 06/13/1630/20/01Z, D2 ~06/1730Z, D3 ~0730Z | 0.4–5 KB each today |
-| Watch boxes | `https://mesonet.agron.iastate.edu/json/spcwatch.py` (active; `?ts=YYYYMMDDHHMI` for history) | 200, empty now; 2024 sample OK | GeoJSON | as issued | 45 B empty |
-| Watch boxes (alt) | `https://mesonet.agron.iastate.edu/api/1/spc_watch_outline.geojson[?valid=ISO]` | 200 | GeoJSON (no hail/wind/PDS fields) | as issued | — |
-| MDs (polygons) | `https://mesonet.agron.iastate.edu/api/1/nws/spc_mcd.geojson[?valid=ISO&hours=N]` | 200, empty now; 2024 sample OK | GeoJSON | as issued | — |
-| MD text | `https://mesonet.agron.iastate.edu/api/1/nwstext/{product_id}` | 200 | plain text | immutable | ~2–4 KB |
-| MD metadata by point | `https://mesonet.agron.iastate.edu/json/spcmcd.py?lat=&lon=` | 200 | JSON (archive, no geometry) | — | not needed |
-| LSRs | `https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24` | 200 | GeoJSON (`application/vnd.geo+json`) | minutes after each LSR product | 570 B (24 h, quiet); 351 KB / 682 features for 72 h |
+| Watches | `https://api.weather.gov/products/types/SAW` (list, newest first), then `https://api.weather.gov/products/{id}` → `productText` | 200; 36 products, latest 2026-12-07 | NWS API JSON wrapping a text bulletin | per issuance / cancellation | ~1 KB each |
+| Watch context | same API, types `SEL` (public watch text), `WWP` (probabilities), `WOU` (county list), `SEV` | listed; only SEL / WWP used, best effort | text | as issued | — |
+| MDs | index `https://www.spc.noaa.gov/products/md/`, pages `https://www.spc.noaa.gov/products/md/mdNNNN.html` | 200 (MD 2528 live today) | HTML, text in `<pre>` | as issued | — |
+| Storm reports | `https://www.spc.noaa.gov/climo/reports/today.csv`, `yesterday.csv` (also `_filtered`) | 200, headers only today | CSV, three sections | rolling | — |
+| LSR text (optional, later) | `https://api.weather.gov/products/types/LSR`, then `/products/{id}` | 200; 1200 listed, latest today | fixed-column text | per WFO product | — |
 | ProbSevere v3 | `https://mrms.ncep.noaa.gov/ProbSevere/PROBSEVERE/MRMS_PROBSEVERE_YYYYMMDD_HHMMSS.json` | 200 | GeoJSON-ish JSON | ~2 min | 52 KB for 17 cells (~3 KB/cell) |
 | ProbSevere listing | `https://mrms.ncep.noaa.gov/ProbSevere/PROBSEVERE/` (Apache index; `?C=M;O=D` = newest first) | 200 | HTML | — | 137 KB, ~790 files (~26 h retention) |
 
 Checked and **not** usable:
 - `https://www.spc.noaa.gov/products/watch/ActiveWW.kml` → 404. `ActiveWW.kmz` / `products/md/ActiveMD.kmz` → 200,
   but they are KMZ (zip + KML) and their timestamps were days old ("No Active Watches as of Mon Dec 7"), i.e. only
-  rewritten on change. Fallback only, and untested with real content (nothing active today).
-- `https://mesonet.agron.iastate.edu/geojson/spcmcd.geojson` / `geojson/spcmcd.py` → HTML error page. Use the `api/1` URL.
-- `https://mesonet.agron.iastate.edu/json/spcmcd.py` without lat/lon → 382 KB archive list of every 2026 MD, no geometry.
+  rewritten on change. Not used (the SAW text products and MD pages replace them); no other fallback.
+- NWS API product types for MDs: there is no `SWOMCD` type in the `api.weather.gov/products/types` list, hence the
+  direct SPC pages in 1.3.
 - `https://cimss.ssec.wisc.edu/severe_conv/probsev/` → 404. CIMSS is the research version anyway; NCEP's operational
   copy above is the one to use.
 - ProbSevere on AWS (`noaa-mrms-pds` `CONUS/`): not there (only LightningProbability / WarmRainProbability prefixes).
-- `https://www.spc.noaa.gov/climo/reports/today.csv` (SPC preliminary reports): 200, header-only today. Hail / wind /
-  tornado only, local `HHMM` times. IEM LSRs are better (flood types, magnitudes, ISO times, remarks).
 - `mapservices.weather.noaa.gov/.../hazards/spc_mesoscale_discussion/MapServer` → 404 (the SPC outlook MapServer exists,
   but the GeoJSON files are simpler).
 - NWS watches: `api.weather.gov/alerts/active?event=Tornado Watch,Severe Thunderstorm Watch` → 200, empty today. Watches
   are zone/county based (geometry normally null, `affectedZones` only), so they cannot draw the box. The app already
   gets them per point through `/api/alerts/point` (AlertRows, push).
 
-Terms: SPC, NCEP and NWS data are US-government public domain. IEM (Iowa State) is free with "be reasonable" use and
-permissive CORS; one server-side poll per 60–120 s with a shared cache is fine. Generic User-Agent everywhere (as
-`alerts.USER_AGENT`), no personal info.
+Terms: SPC, NCEP and NWS data are US-government public domain. NOAA is the only runtime source: when a NOAA source
+fails, the backend serves its last good copy (stale fallback, the same pattern as `backend/alerts.py`) and nothing
+else. One server-side poll per 60–120 s with shared caches; generic User-Agent everywhere (as `alerts.USER_AGENT`),
+no personal info.
 
 ### 1.1 SPC outlooks
 
@@ -84,80 +86,133 @@ Quirks:
 - Mixed `Polygon` / `MultiPolygon`. `alerts.geometry_polygons` already handles both and drops the rest.
 - Headers: `Last-Modified`, `ETag`, `cache-control: max-age=120` (CloudFront). Use conditional GETs.
 
-### 1.2 Watches (IEM)
+### 1.2 Watches (NWS API text product SAW)
 
-Sample (`spcwatch.py?ts=202405062000`, trimmed):
-```json
-{"type":"Feature","properties":{"sel":"SEL9","type":"TOR","number":189,"max_hail_size":4.0,
-  "max_wind_gust_knots":65.0,"is_pds":true,"year":2024,
-  "spcurl":"https://www.spc.noaa.gov/products/watch/2024/ww0189.html",
-  "issue":"2024-05-06T19:00:00Z","expire":"2024-05-07T06:52:00Z"},
- "geometry":{"type":"MultiPolygon","coordinates":[[[[-96.11,38.39],[-96.23,33.97],[-99.9,33.97],[-99.99,38.39],[-96.11,38.39]]]]}}
+Flow: `GET https://api.weather.gov/products/types/SAW` lists products newest first (`@graph[]` with `id` and
+`issuanceTime`; 36 listed today, latest 2026-12-07), then `GET https://api.weather.gov/products/{id}` → `productText`.
+SAW is "Prelim Notice of Watch & Cancellation Msg (Aviation)": one product per watch issuance or cancellation. Products
+are immutable, so cache them by `id` (LRU 64) and fetch only unseen ids within the last 36 h.
+
+Sample (WW 724, `productText`):
 ```
-Fields: `type` (`TOR`/`SVR`), `number`, `is_pds`, `max_hail_size` (in), `max_wind_gust_knots`, `issue`, `expire`, `spcurl`.
-Quirks:
-- The geometry is SPC's 4-sided parallelogram, not the county union. The NWS county list is still in the point
-  alert (`/api/alerts/point`).
-- `spcwatch.py?ts=202605061800` returned empty. That could be a real gap or an IEM archive gap; confirm against a
-  2026 spring event in Phase 1.
-- Cancelled / early-expired watches: IEM's `expire` should update when the watch is cancelled. Also filter
-  `expire > now` ourselves.
+WWUS30 KWNS 070303
+SAW4
+SPC AWW 070303
+WW 724 TORNADO NC 070305Z - 071000Z
+AXIS..50 STATUTE MILES EAST AND WEST OF LINE..
+30NNW RDU/RALEIGH NC/ - 40SW SOP/SOUTHERN PINES NC/
+..AVIATION COORDS.. 45NM E/W /26NNW RDU - 36NNW FLO/
+HAIL SURFACE AND ALOFT..0.5 INCH. WIND GUSTS..60 KNOTS.
+MAX TOPS TO 500. MEAN STORM MOTION VECTOR 24035.
 
-### 1.3 Mesoscale discussions (IEM)
+LAT...LON 36257808 34817900 34818076 36257987
 
-Sample (`api/1/nws/spc_mcd.geojson?valid=2024-05-06T20:00:00Z`, trimmed):
-```json
-{"type":"Feature","properties":{"product_id":"202405061858-KWNS-ACUS11-SWOMCD","year":2024,"num":651,
-  "issue":"2024-05-06T18:58:00Z","expire":"2024-05-06T20:30:00Z","watch_confidence":null,
-  "concerning":"TORNADO WATCH 187"},
- "geometry":{"type":"Polygon","coordinates":[[[-99.51,40.51],[-99.27,41.1],"...",[-99.51,40.51]]]}}
+THIS IS AN APPROXIMATION TO THE WATCH AREA.  FOR A
+COMPLETE DEPICTION OF THE WATCH SEE WOUS64 KWNS
+FOR WOU4.
 ```
-The archive endpoint (`json/spcmcd.py`) also carries `most_prob_tornado` ("100-125 MPH"), `most_prob_hail`
-("1.00-1.75 IN") and `most_prob_gust` (SPC's 2025 intensity tags), and `watch_confidence` as a number (20, 60...). The
-`api/1` GeoJSON has `watch_confidence` but not the `most_prob_*` fields. Parse those from the text (`MOST PROBABLE
-PEAK ...` lines) if wanted.
+A cancellation has the form `WW 722 SEVERE THUNDERSTORM CANCELLED` (full text to be recorded in Phase 0).
 
-Text via `api/1/nwstext/202405061858-KWNS-ACUS11-SWOMCD` (starts):
-```
-Mesoscale Discussion 0651
-NWS Storm Prediction Center Norman OK
-0158 PM CDT Mon May 06 2024
-Areas affected...Central KS and south-central NE
-Concerning...Tornado Watch 187...
-Valid 061858Z - 062030Z
-SUMMARY...Overall severe threat, primarily in the form of large hail ...
-```
-Quirks:
-- With no params it returns MDs valid now (empty today).
-- `watch_confidence` is null for "concerning ... WATCH 187" MDs.
-- Text is an immutable product, so cache it forever (LRU).
-
-### 1.4 Local Storm Reports (IEM)
-
-Samples (`lsr.geojson?hours=72`, trimmed):
-```json
-{"properties":{"wfo":"GSP","type":"H","magf":1.25,"typetext":"HAIL","city":"3 NW Kings Mountain Sta","county":"Cherokee",
-  "st":"SC","source":"Public","unit":"Inch","valid":"2026-12-10T21:50:00Z","lat":35.16,"lon":-81.41,"qualifier":"E",
-  "magnitude":"1.25","remark":"&&","product_id":"202612110113-KGSP-NWUS52-LSRGSP"},"geometry":{"type":"Point","coordinates":[-81.41,35.16]}}
-{"properties":{"type":"D","magf":null,"typetext":"TSTM WND DMG","city":"Tega Cay","source":"Emergency Mngr",
-  "unit":null,"valid":"2026-12-10T22:44:00Z","magnitude":"","remark":"Trees down in the Tega Cay area. Time estimated from radar."}}
-{"properties":{"type":"T","magf":null,"typetext":"TORNADO","city":"2 NW Grover","source":"NWS Storm Survey",
-  "valid":"2026-12-10T21:38:00Z","remark":"... EF1, with maximum winds of 105 mph ..."}}
-```
-Type mix in 72 h: 528 `NON-TSTM WND GST`, 141 `SNOW`, 3 `TSTM WND DMG`, 1 each `HAIL`, `TORNADO`, `WATERSPOUT`,
-`MARINE TSTM WIND`, ...
+Parse:
+- Issuance day / time from the `WWUS30 KWNS DDHHMM` header; month and year from the API `issuanceTime`.
+- `WW (\d+) (TORNADO|SEVERE THUNDERSTORM) <states> DDHHMMZ - DDHHMMZ`: watch number, type (→ `TOR` / `SVR`), state
+  codes, and valid start / end. `DDHHMMZ` takes the issuance month; an end day below the start day rolls to the
+  next month.
+- `HAIL SURFACE AND ALOFT..0.5 INCH` → max hail (in); `WIND GUSTS..60 KNOTS` → max gust (kt); `MEAN STORM MOTION
+  VECTOR 24035` → 240° at 35 kt; `MAX TOPS TO 500` (hundreds of ft) is not used.
+- The `LAT...LON` box via the decoder in 1.2.1.
+- `WW (\d+) (TORNADO|SEVERE THUNDERSTORM) CANCELLED` marks the number cancelled.
+- Active watches = the latest issuance per watch number that is not cancelled and not past its end time.
 
 Quirks:
-- Filter on `typetext`, not the one-letter `type`, because codes are case-sensitive (`S` snow vs `s` sleet). Kinds:
-  - tornado = `TORNADO`, `FUNNEL CLOUD`, `WATERSPOUT`
-  - hail = `HAIL`, `MARINE HAIL`
-  - wind = `TSTM WND GST`, `TSTM WND DMG`, `MARINE TSTM WIND`
-  - flood = `FLASH FLOOD`, `FLOOD`
-  - Everything else is dropped. `NON-TSTM WND GST` dominates volume and is not convective.
-- `magf` is null for damage and tornado reports, and `remark` can be `"&&"` (treat as empty).
-- `qualifier`: M measured / E estimated / U.
-- `valid` is event time, not issue time. Late reports and storm surveys arrive hours later (the EF1 survey above).
-- Optional bbox params `west/east/north/south` and `states=`. Not needed: CONUS 24 h is small.
+- The box is SPC's 4-point approximation ("THIS IS AN APPROXIMATION TO THE WATCH AREA"), not the county union. The
+  complete depiction is the WOU product; the NWS county list is also in the point alert (`/api/alerts/point`).
+- SAW carries no PDS flag. "PARTICULARLY DANGEROUS SITUATION" appears in the SEL (public watch text) and WWP (watch
+  probabilities: tornado / hail / wind per watch) products. v1 reads them best-effort for `pds` and the readout
+  probabilities (Phase 1 spike: find the SEL / WWP product whose text names `WW 724`; WOU, the county list, and SEV
+  are not used). When none is found, `pds` is false.
+- The PIL suffix (`SAW4`) appears to be the watch number's last digit (724 → 4). Do not rely on it for matching.
+
+#### 1.2.1 `LAT...LON` decoding (shared by SAW and MD)
+
+- Take the whitespace-separated tokens after `LAT...LON`, across line breaks, while each token is exactly 8 digits;
+  stop at the first token that is not.
+- Each token is `LLLLOOOO`: latitude = `LLLL / 100`; longitude (west) = `OOOO / 100`, and when `OOOO / 100 < 50`
+  it is 100 + that (`0123` → 101.23 W). Emit `[−lon, lat]`.
+- Close the ring (append the first point when it differs from the last). Reject a ring with fewer than 3 distinct
+  points.
+- Examples: `36257808` → (36.25 N, 78.08 W); `34818076` → (34.81 N, 80.76 W); a constructed `32100123` → (32.10 N,
+  101.23 W).
+
+### 1.3 Mesoscale discussions (SPC pages)
+
+MDs are not in the NWS API product list (no SWOMCD type). Source is SPC directly: the index
+`https://www.spc.noaa.gov/products/md/` (HTML, links like `md2528.html`) and each
+`https://www.spc.noaa.gov/products/md/mdNNNN.html`, whose `<pre>` block holds the text. Live example today (MD 2528):
+```
+   Mesoscale Discussion 2528
+   NWS Storm Prediction Center Norman OK
+   1021 AM CST Sat Dec 12 2026
+
+   Areas affected...parts of upper Texas into  southwestern Louisiana
+   coastal areas
+
+   Concerning...Severe potential...Watch unlikely
+
+   Valid 121621Z - 121815Z
+
+   Probability of Watch Issuance...20 percent
+
+   SUMMARY...Strong thunderstorm development, ...
+```
+The text continues with DISCUSSION and ends with a `LAT...LON` polygon in the 8-digit encoding (1.2.1).
+
+Parse:
+- Number from `Mesoscale Discussion NNNN`, `Areas affected...` (may wrap), `Concerning...`, `Valid DDHHMMZ - DDHHMMZ`
+  (UTC; month and year from the date on the local issue line, e.g. "Sat Dec 12 2026"), `Probability of Watch
+  Issuance...N percent` (may be absent), `SUMMARY...` paragraph, and the polygon.
+- Unescape HTML entities inside `<pre>`.
+
+Quirks:
+- Cache the index ~2 min and fetch only new / unknown numbers (cap 10 per refresh). Drop MDs past their valid end.
+  Treat a fetched page as immutable (not verified; if MDs are re-issued under the same number, cache active pages
+  for 10 min instead).
+- `Concerning...` is either "Severe potential...Watch unlikely" / "...Watch likely", or "Tornado Watch 187" for an
+  MD about an existing watch, so `watchProbability` is often absent. The "watch likely" push rule (Section 4)
+  uses `watchProbability ≥ 60` or `concerning` matching "watch likely".
+- The index lists links only; a page that fails to parse is skipped and logged.
+- SPC's 2025 intensity tags may appear as `MOST PROBABLE PEAK ...` lines in the discussion; unverified, not parsed
+  in v1.
+
+### 1.4 Storm reports (SPC report CSVs)
+
+`https://www.spc.noaa.gov/climo/reports/today.csv` and `yesterday.csv` (also `_filtered` variants), 200. One file with
+three sections, each preceded by its own header line:
+```
+Time,F_Scale,Location,County,State,Lat,Lon,Comments     (tornado)
+Time,Speed,Location,County,State,Lat,Lon,Comments       (wind; Speed may be UNK)
+Time,Size,Location,County,State,Lat,Lon,Comments        (hail; Size in hundredths of an inch, 125 = 1.25 in)
+```
+Today both files are headers only. Use the `csv` module (comments can contain commas and quotes); the section kind
+comes from the header's second column (`F_Scale` / `Speed` / `Size`). Wind speed is taken as mph (unverified).
+
+Time: `HHMM`, no date, in the convective-day convention: the SPC day runs 12Z to 12Z, so `today.csv` covers the
+convective day that began at 12Z on its date `D` (the previous UTC date when now is before 12Z) and `yesterday.csv`
+the day before.
+- Convert `HHMM` on date `D` from the file's time basis to UTC (the owner's notes say CST / CDT, so use
+  `America/Chicago` with DST; keep the basis as one constant).
+- If the result is before `D` 12Z, add one day (so 0030 belongs to `D + 1`).
+- The basis is unverified because the files are empty today. Phase 4 must check the first non-empty file against
+  the matching NWS warning or LSR times.
+
+Covers tornado / wind / hail only. Flood, flash flood, snow, ice and non-thunderstorm wind reports exist only in NWS
+LSR text products (1.4.1).
+
+#### 1.4.1 Optional later: LSR text (`LSR` products)
+
+`GET https://api.weather.gov/products/types/LSR` (1200 listed, latest today), then `/products/{id}`: the standard
+fixed-column Local Storm Report format. Parsing it is the optional Phase 4b: it adds flood-type and winter reports,
+and is not a fallback for 1.4. No sample captured yet (record one in Phase 0 if 4b is scheduled).
 
 ### 1.5 ProbSevere v3 (NCEP operational)
 
@@ -227,8 +282,8 @@ class UpstreamCache:
 |---|---|---|---|
 | `GET /api/spc/outlooks` | 11 SPC files (D1 cat/torn/wind/hail, D2 cat/torn/wind/hail, D3 cat/prob/sigprob) fetched concurrently | 300 s, `If-Modified-Since` per file | all days in one response, gzip ~10–60 KB |
 | `GET /api/spc/point?lat=&lon=` | none (derived from the outlooks + active caches) | 60 s per point rounded to 3 dp | dashboard row and push |
-| `GET /api/spc/active` | IEM `spcwatch.py` + IEM `api/1/nws/spc_mcd.geojson` | 60 s | watches + MDs |
-| `GET /api/spc/md/{product_id}` | IEM `api/1/nwstext/{id}` | forever, LRU 64 | `product_id` validated `^\d{12}-KWNS-ACUS11-SWOMCD$` |
+| `GET /api/spc/active` | `api.weather.gov/products/types/SAW` + `/products/{id}`; SPC `products/md/` index + `mdNNNN.html`; optional SEL / WWP products for PDS and probabilities | SAW list 60 s, MD index 120 s; individual SAW products and MD pages cached by id (LRU 64) | watches + MDs, parsed (Sections 1.2, 1.3) |
+| `GET /api/spc/md/{id}` | the cached SPC `products/md/mdNNNN.html` text | forever, LRU 64 | `id` validated `^\d{4}-\d{4}$` (year-number); current year only |
 
 Models (Pydantic, mirror in zod):
 
@@ -266,17 +321,21 @@ class SpcPointDay(BaseModel):
     intensity: dict[str, str] = {}       # {"tornado": "CIG1"}
 
 class SpcWatch(BaseModel):
-    id: str               # "2024-189"
-    number: int; type: Literal["TOR", "SVR"]; pds: bool
-    issued: str; expires: str
+    id: str               # "2026-724" (year of issuance + number)
+    number: int; type: Literal["TOR", "SVR"]; pds: bool = False   # pds from SEL / WWP text when found, else False
+    states: list[str]
+    issued: str; expires: str                    # UTC ISO, from the SAW valid times
     maxHailIn: Optional[float] = None; maxGustKt: Optional[float] = None
-    url: Optional[str] = None
-    polygons: list[list[list[list[float]]]]
+    motionDeg: Optional[int] = None; motionKt: Optional[int] = None   # "MEAN STORM MOTION VECTOR 24035"
+    probabilities: Optional[dict[str, int]] = None   # tornado / hail / wind from WWP, optional (readout only)
+    url: str              # https://www.spc.noaa.gov/products/watch/2026/ww0724.html
+    polygons: list[list[list[list[float]]]]      # the SAW LAT...LON box
 
 class SpcMd(BaseModel):
-    id: str               # product_id
-    number: int; issued: str; expires: str
-    concerning: str; watchProbability: Optional[int] = None
+    id: str               # "2026-2528" (year + number)
+    number: int; issued: str; expires: str       # issued = Valid start
+    areas: str; concerning: str; summary: str
+    watchProbability: Optional[int] = None       # "Probability of Watch Issuance...20 percent"; absent on some MDs
     polygons: list[list[list[list[float]]]]
 
 class SpcActiveResponse(BaseModel):
@@ -298,24 +357,31 @@ Filtering and robustness:
 - `categoryLevel` maps by `LABEL` (TSTM 1, MRGL 2, SLGT 3, ENH 4, MDT 5, HIGH 6), never by `DN`.
 - Point-in-polygon in Python: add `point_in_polygons(lon, lat, polygons)` to `alerts.py` (even-odd, holes),
   matching `pointInRing` in `alerts.utils.ts`.
+- Watches: latest issuance per watch number; drop cancelled ones and `expires <= now`; ignore SAW products older than
+  36 h. A bulletin with no `WW` line or no `LAT...LON` is logged and skipped, never a failed response.
+- MDs: drop `expires <= now`; fetch at most 10 unseen pages per refresh; one failing page skips that MD only.
+- Stale fallback is per source (SAW list, each SAW product, MD index, each MD page, each outlook file, each report
+  CSV): a failing NOAA source serves its own last good copy with `stale: true`, and nothing else. There is no
+  secondary feed.
 
 ### 2.3 `backend/storm_reports.py`: `GET /api/storms/reports?hours=1..24` (default 3)
 
-- One upstream key: IEM `lsr.geojson?hours=24`, TTL 120 s. `hours` is filtered locally, so every value shares
-  the cache.
-- Keep only the convective `typetext` list above, and drop `valid` > now + 5 min (bad clocks).
+- Upstream keys: SPC `today.csv` and `yesterday.csv` (fetched concurrently), TTL 120 s each. `hours` is filtered
+  locally, so every value shares the cache. A failing file serves its last good copy (stale), nothing else.
+- Parse the three sections (Section 1.4), convert `HHMM` to UTC with the convective-day rule, and keep reports with
+  `time` in `[now − hours, now + 5 min]`.
+- Tornado, hail and wind only. Flood and other kinds come with the optional LSR text phase (4b), which extends `kind`.
 
 ```python
 class StormReport(BaseModel):
-    id: str               # f"{product_id}:{lon}:{lat}:{valid}:{typetext}" hashed to 12 hex (IEM "id" is a row index, not stable)
-    kind: Literal["tornado", "hail", "wind", "flood"]
-    type: str             # typetext verbatim
-    magnitude: Optional[float] = None; unit: Optional[str] = None   # 1.25 "Inch", 58 "MPH"
-    qualifier: Optional[Literal["M", "E", "U"]] = None
-    time: str             # valid (event time, UTC ISO)
+    id: str               # first 12 hex of sha1(f"{time}|{lat}|{lon}|{kind}|{magnitude}|{place}"); the CSV has no ids
+    kind: Literal["tornado", "hail", "wind"]
+    magnitude: Optional[float] = None; unit: Optional[str] = None   # 1.25 "in", 58 "mph"; None when UNK
+    rating: Optional[str] = None    # tornado F_Scale ("EF1"); None when UNK
+    time: str             # UTC ISO
     lat: float; lon: float
-    place: str            # "3 NW Kings Mountain Sta, SC"
-    source: Optional[str] = None; remark: Optional[str] = None; wfo: Optional[str] = None
+    place: str            # "3 NW Kings Mountain Sta, Cherokee Co, SC" (Location, County, State)
+    remark: Optional[str] = None    # Comments column
 
 class StormReportsResponse(BaseModel):
     reports: list[StormReport]; updated: str; stale: bool = False
@@ -362,15 +428,30 @@ class StormCellsResponse(BaseModel):
 - Memory: under 20 MB total (outlooks < 1 MB, LSR 24 h < 1 MB, ProbSevere parsed copy a few MB on a busy day, MD
   text LRU < 1 MB). CPU: one JSON parse per 2 min, plus point-in-polygon per request. Negligible against the
   radar pipeline on the `e2-standard-2`. No disk state.
-- Tests (`tests/test_spc.py`, `test_storm_reports.py`, `test_probsevere.py`), with mocked httpx like
-  `tests/test_alerts.py`. Fixtures are committed JSON in `tests/fixtures/storms/` (only `*.grib2` / `*.gz` are
-  git-ignored), recorded from the live URLs plus the 2024-05-06 watch / MD archive. Cover:
-  - Nested categorical lookup, the empty `GeometryCollection`, `CIG` labels, the stale `sig*` skip, and keeping
-    one layer's stale copy when its file fails.
-  - Watch expiry filter, MD-id validation, and MD text caching.
-  - LSR kind mapping (`S` vs `s`), `&&` remarks, the `hours` filter, and stable ids.
+- Tests (`tests/test_spc.py`, `test_spc_parsers.py`, `test_storm_reports.py`, `test_probsevere.py`), with mocked httpx
+  like `tests/test_alerts.py`. Fixtures are committed in `tests/fixtures/storms/` (only `*.grib2` / `*.gz` are
+  git-ignored): JSON, text and CSV recorded from the live NOAA URLs (the WW 724 SAW text, a cancellation SAW, the
+  MD 2528 page, outlook GeoJSON, a ProbSevere file) plus hand-built non-empty report CSVs (the live ones are
+  header-only). Optionally, a one-time manual capture of an archived outbreak (e.g. 2024-05-06) from the Iowa
+  Environmental Mesonet gives busy watch / MD / report fixtures; that is a fixture-capture step only and the app
+  never calls it. Cover:
+  - Parsers, `test_spc_parsers.py`, using the Section 1 samples as fixtures:
+    - `LAT...LON`: 8-digit decode (`36257808` → 36.25, −78.08), longitude ≥ 100°W (`…0123` → −101.23), points
+      wrapped over several lines, ring closing (open and already closed), stopping at the first non-8-digit token,
+      and rejecting fewer than 3 distinct points.
+    - SAW: all fields from WW 724, the cancellation line, an end time on the next day or the next month,
+      missing hail / gust lines, latest issuance per watch number wins, expiry filter.
+    - MD: the 2528 page (probability 20, "Watch unlikely"), a page without a probability line, HTML entities in
+      `<pre>`, polygon decode.
+    - Report CSV: three sections with their own headers, `UNK` speed / F_Scale, hail in hundredths, quoted commas in
+      comments, a header-only file, and time conversion across the 12Z convective-day boundary.
+  - Outlooks: nested categorical lookup, the empty `GeometryCollection`, `CIG` labels, the stale `sig*` skip, and
+    keeping one layer's stale copy when its file fails.
+  - Watches / MDs: stale copy served when one NOAA source fails (and nothing else), MD-id validation, MD text
+    caching, unseen-page fetch cap.
+  - Reports: kind mapping, the `hours` filter, stable ids.
   - ProbSevere: string parsing, unchanged-listing reuse, the 301 path, and the stale cutoff.
-  - ETA vectors shared with Jest (4.3).
+  - ETA vectors shared with Jest (3.7).
 
 ---
 
@@ -389,7 +470,7 @@ features/spc/
 features/storms/
   stormReports.store.ts    persisted {window: 0|1|3|24 h}; session reports; 120 s refresh
   stormCells.store.ts      persisted {threshold: 0 (off)|10|30|50}; session cells; 60 s refresh
-  stormReports.utils.ts    kind → color/shape, formatReport ("Hail 1.25 in (est.) · 3 NW Kings Mountain Sta · 4:50 PM")
+  stormReports.utils.ts    kind → color/shape, formatReport ("Hail 1.25 in · 3 NW Kings Mountain Sta · 4:50 PM")
   cellEta.utils.ts         cellEta(), projectPolygon(), probSevereColor(), formatEta()
 features/radar/
   PolygonLayer.ts          generalized from WarningsLayer (fill + halo + line, optional dash); WarningsLayer wraps it
@@ -434,7 +515,7 @@ dash?}` and per-layer `{orderFill, orderHalo, orderLine}`.
 
 `StormReportsLayer`: one `THREE.Points` with a ShaderMaterial.
 - `gl_PointSize` = 14 CSS px × pixelRatio, and the fragment shader draws a signed-distance shape per kind:
-  tornado ▼, hail ●, wind ■, flood ◆, with a 1.5 px halo using `theme.warningHalo`.
+  tornado ▼, hail ●, wind ■ (flood ◆ joins with the optional LSR text phase), with a 1.5 px halo using `theme.warningHalo`.
 - Age fade: alpha 1 → 0.45 across the window.
 - Test `gl_PointSize` on expo-gl iOS early (Phase 2). Fallback: instanced quads in the same shader style as the
   warning lines.
@@ -467,9 +548,9 @@ shows reports appearing as the storm passes.
   Thunderstorm Watch `#DB7093`. These match the watch rows the user already sees in AlertRows.
 - MDs: no official color. Use the theme role `text-1` (dashed), so they read on both basemaps without inventing a
   data color.
-- LSRs: SPC storm-report map convention: tornado `#FF0000`, wind `#0000FF`, hail `#00C000`. Flood uses NWS Flash
-  Flood Warning `#8B0000` (the app's map FFW green `#00FF00` would collide with hail). Shape carries the type; color
-  is secondary.
+- Storm reports: SPC storm-report map convention: tornado `#FF0000`, wind `#0000FF`, hail `#00C000`. Flood (optional
+  LSR text phase) uses NWS Flash Flood Warning `#8B0000` (the app's map FFW green `#00FF00` would collide with hail).
+  Shape carries the type; color is secondary.
 - ProbSevere: a probability ramp, a data color like the radar LUTs. Following the NOAA ProbSevere display
   convention: ≥10 `#00FF00`, ≥30 `#FFFF00`, ≥50 `#FFA500`, ≥70 `#FF0000`, ≥90 `#FF00FF`.
 - Chrome (labels, readout, panel rows) uses theme roles only (`components/radarChrome.ts`). Halos come from
@@ -501,8 +582,8 @@ Rows after the warning lines, in this order, each `caption` sized with a 3 px co
    - "Tor 14 · Wind 35 · Hail 8 · → E 22 mph"
    - "MESH 0.27 in · VIL 16"
    - And, if the cell's track crosses the selected location: "Reaches Truckee in ~18 min".
-2. **Report** when the pin is snapped to one: "Hail 1.25 in (est.) · 4:50 PM (2 h ago)", then the place and source,
-   then the remark (2 lines max).
+2. **Report** when the pin is snapped to one: "Hail 1.25 in · 4:50 PM (2 h ago)", then the place (location, county, state),
+   then the comment (2 lines max).
 3. **Watch**: "Tornado Watch 189 (PDS) · until 11:52 PM · hail 4 in, gust 65 kt".
 4. **MD**: "MD 651 · Concerning Tornado Watch 187" plus a "Read" link → `/spc-md?id=`.
 5. **Outlook** (only when the outlook layer is on): "SPC D1 Slight · Tor 5% · Wind 15%".
@@ -594,9 +675,9 @@ New, all evaluated in `poll_once` for the same rounded locations, after the NWS 
    - **Cooldown**: at most one cell push per location per 30 min unless escalated. This covers ID changes on merges.
    - **Suppression**: if an NWS Tornado or Severe Thunderstorm Warning covering that location was sent to the device in
      the last 30 min, skip unless `probTor` tier escalation. The warning is the authoritative alert.
-2. **MD with watch likely** (default on with push): an MD covering the location with `watchProbability ≥ 60` or
-   `concerning` containing "TORNADO WATCH LIKELY" / "SEVERE THUNDERSTORM WATCH LIKELY". Once per MD id; not a warning,
-   so not time-sensitive. Optional; ship after cells.
+2. **MD with watch likely** (default on with push): an MD covering the location with `watchProbability ≥ 60`
+   (parsed from "Probability of Watch Issuance...N percent") or `concerning` matching "watch likely" (case-insensitive;
+   "Watch unlikely" does not match). Once per MD id; not a warning, so not time-sensitive. Optional; ship after cells.
 3. **Not proposed**: outlook upgrades (too chatty); LSR push (reports describe the past).
 
 Rules stay pure functions in `push_rules.py` with unit tests. `push.py` gets a `_poll_storms(now)` step.
@@ -611,18 +692,20 @@ Effort: S ≤ ½ day, M 1–2 days, L 3+ days. Models per `~/.claude/CLAUDE.md`.
 
 | # | Phase | Effort | Depends | Model | Verification |
 |---|---|---|---|---|---|
-| 0 | `backend/upstream_cache.py` extraction (alerts.py behavior-preserving); `scripts/record_storm_fixtures.py` writes the live and archive samples into `tests/fixtures/storms/` | S | — | Sonnet | `python -m pytest tests/test_alerts.py tests/test_push.py` unchanged; fixtures committed |
-| 1 | `backend/spc.py` (outlooks, point, active, MD text) + models + zod `spc.schema.ts` + `pnpm gen:types` | M | 0 | Sonnet | `tests/test_spc.py`; live: `curl localhost:8000/api/spc/outlooks`, `/api/spc/point?lat=29.7&lon=-94.5` (in today's MRGL area), `/api/spc/active` |
+| 0 | `backend/upstream_cache.py` extraction (alerts.py behavior-preserving); `scripts/record_storm_fixtures.py` records the live NOAA samples (SAW list + products, MD index + page, outlook GeoJSON, report CSVs, a ProbSevere file) into `tests/fixtures/storms/` | S | — | Sonnet | `python -m pytest tests/test_alerts.py tests/test_push.py` unchanged; fixtures committed |
+| 1 | `backend/spc.py` (outlooks, point, active, MD text) + the text parsers (`LAT...LON` decoder, SAW watch parser, MD page parser) + models + zod `spc.schema.ts` + `pnpm gen:types`. Parsers get their own unit tests (Section 2.5); about a day more than a GeoJSON-only version | M–L (2–3 d) | 0 | Sonnet | `tests/test_spc.py`, `tests/test_spc_parsers.py`; live: `curl localhost:8000/api/spc/outlooks`, `/api/spc/point?lat=29.7&lon=-94.5` (in today's MRGL area), `/api/spc/active` (MD 2528 today; watches empty until the next SAW), `curl -s https://api.weather.gov/products/types/SAW` to cross-check the newest watch |
 | 2 | GL groundwork: `PolygonLayer` (from WarningsLayer, + dash + hatch), `StormReportsLayer` points (SDF), track-line support; WarningsLayer as a wrapper | M–L | — | **Opus** | `WarningsLayer.test.ts` + new geometry tests; pixel-identical warnings before/after (web, a day with warnings, or a fixture injected through the store); `gl_PointSize` on an iOS device build |
-| 3 | SPC client: stores, Outlook / Watches / MD layers, Layers-panel rows, readout lines, `SpcMdScreen` + `app/spc-md.tsx`, AlertRows row model + SPC row, route params | M | 1, 2 | Sonnet | store / utils / AlertRows tests; `pnpm test:mobile`; screenshots 390×844 light + dark: dashboard with SPC row (fixture), radar with D1 cat + an archived watch / MD fixture, readout |
-| 4 | LSRs: `backend/storm_reports.py` + zod + store + layer + snap-to-report readout + timeline filtering | M | 2 | Sonnet | `tests/test_storm_reports.py`; Jest for kind mapping / formatting / snap; live check against `lsr.geojson?hours=72`; screenshots light / dark |
+| 3 | SPC client: stores, Outlook / Watches / MD layers, Layers-panel rows, readout lines, `SpcMdScreen` + `app/spc-md.tsx`, AlertRows row model + SPC row, route params | M | 1, 2 | Sonnet | store / utils / AlertRows tests; `pnpm test:mobile`; screenshots 390×844 light + dark: dashboard with SPC row (fixture), radar with D1 cat + a recorded watch / MD fixture, readout |
+| 4 | Storm reports: `backend/storm_reports.py` (SPC report CSVs) + zod + store + layer + snap-to-report readout + timeline filtering; confirm the CSV time basis against the first non-empty file | S–M | 2 | Sonnet | `tests/test_storm_reports.py`; Jest for kind mapping / formatting / snap; live: `curl 'localhost:8000/api/storms/reports?hours=24'` against `today.csv` on an active day; screenshots light / dark |
+| 4b | Optional, later: LSR text parsing (`api.weather.gov/products/types/LSR` fixed-column parser) adding flood / flash flood / snow / ice / non-thunderstorm wind kinds, their marker shapes and filters. Not a fallback for Phase 4 | M | 4 | Sonnet | parser tests on recorded LSR products; live: compare counts against the SPC CSV for the tornado / hail / wind subset |
 | 5 | ProbSevere: `backend/probsevere.py` + `cell_eta` + zod; client store, `StormCellsLayer`, ETA util (parity fixture), readout cell lines, AlertRows ETA row, `cell=` route param; confirm motion units (CIMSS docs + a 2 h track comparison) | L | 2, 3 | **Opus** (ETA + layer); Fable reviews ETA and parity | pytest + Jest on the shared ETA cases; live: overlay `/api/storms/cells` on the radar and check outlines sit on echoes at the live frame; screenshots light / dark with a synthetic cell aimed at the home location |
 | 6 | Push: `stormCells` opt-in, `_poll_storms`, `CellState` rules, cooldown / suppression, MD-watch-likely; Locations screen switch | M | 5 | **Opus**; Fable reviews rules | `tests/test_push.py` extensions (dedup, escalation, cooldown, suppression, outage isolation); device dev build test with `POST /api/push/test` plus a fixture-driven dry run |
 | 7 | Docs: `docs/MRMS.md` "SPC, reports and storm cells" section, root and app `CLAUDE.md` lines, `docs/GR2Analyst.md` status; deploy and check RSS (`sudo docker stats --no-stream`) | S | all | Sonnet | doc review; VM RSS delta < 50 MB |
 
-Phases 1 and 2 can run in parallel. Ship order for value: 1+3 (SPC), then 4 (LSR), then 5, then 6. Because it is
-December, verify Phases 3–5 with recorded fixtures (2024-05-06 archive via IEM `valid=`/`ts=`, and ProbSevere files
-captured on a Gulf-coast thunderstorm day). Re-verify live on the first active spring day.
+Phases 1 and 2 can run in parallel. Ship order for value: 1+3 (SPC), then 4 (reports), then 5, then 6; 4b is
+optional and later. Because it is December, verify Phases 3–5 with recorded fixtures (the SAW / MD samples in
+Section 1, hand-built report CSVs, and ProbSevere files captured on a Gulf-coast thunderstorm day). Re-verify live
+on the first active spring day; the first non-empty report CSV also settles the time basis (Section 1.4).
 
 ---
 
@@ -630,8 +713,14 @@ captured on a Gulf-coast thunderstorm day). Re-verify live on the first active s
 
 - **Seasonality**: no live watches or MDs to test against until spring. Fixtures cover parsing, not upstream format
   drift.
-- **IEM dependency** (a university service) for watches, MDs and LSRs. Stale fallback covers outages. SPC
-  `ActiveWW.kmz` / `ActiveMD.kmz` are a possible fallback, but their non-empty structure is unverified.
+- **Text-bulletin parsing**: watches (SAW), MDs (HTML `<pre>`) and reports (CSV) are fixed-format text, not GeoJSON.
+  Format drift or an unusual bulletin (long state lists, odd MD layouts, cancellations with extra text) breaks a
+  parse. Mitigation: tolerant regexes, skip-and-log per product (a bad product never fails the response), a counter
+  of unparsed products in the log, and parser unit tests on real samples (Section 2.5).
+- **NOAA is the only source**: no secondary feed. An api.weather.gov or spc.noaa.gov outage means the last good
+  copy with `stale: true` (expired watches / MDs are still filtered out). That is the accepted trade-off.
+- **Report CSV time basis** is documented but unverified (the live files are header-only). The first non-empty file
+  settles it (Phase 4).
 - **ProbSevere motion units / default motion**: verified empirically only. A wrong unit makes ETA off by ~2×. That
   is why Phase 5 starts by confirming it, and why young cells never push.
 - **SPC format churn**: the 2026 CIG change already orphaned `sig*` files. Parse by `LABEL` prefix, skip unknown
@@ -648,4 +737,3 @@ captured on a Gulf-coast thunderstorm day). Re-verify live on the first active s
    or ProbWind ≥ 60), opt-in, suppressed for 30 min after an NWS warning push. Acceptable?
 4. Watch geometry: SPC's 4-sided box (proposed, one request) vs the official county union (needs county shapes,
    ~25 MB source, out of scope)?
-5. IEM as primary for watches, MDs and LSRs. Acceptable, given it is the only parsed GeoJSON source?
