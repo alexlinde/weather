@@ -310,7 +310,7 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
           onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
-          onHelp={() => router.push('/radar-help')}
+          onHelp={() => router.push('/help?section=map')}
           bearing={orientation.bearing}
           showReset={showReset}
           onResetOrientation={() => controller.resetOrientation()}

@@ -1,6 +1,9 @@
 /**
- * Radar help (`/radar-help`, opened by the "i" button under the 2D/3D toggle):
- * a plain-language guide for family members. Explains the radar, every
+ * Help (`/help`; `/radar-help` redirects to `/help?section=map`). Opened by the
+ * "i" button on the radar screen (`?section=map`) and by "Help" in the settings
+ * (top of the page). A plain-language guide for family members in three groups:
+ * the radar map, home screen readings, staying safe. A contents block at the
+ * top scrolls to each group or subsection. Explains the radar, every
  * product chip (with the real color legends from the product registry),
  * warnings, the pin card, 2D / 3D, the timeline and the gestures.
  *
@@ -8,20 +11,20 @@
  * reflectivity, the registry's ramp via `RadarLegendStrip` for the other
  * products, `ALERT_COLORS` for warnings.
  */
-import { useEffect, type ReactNode } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { createContext, type ComponentRef, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { API_BASE_URL } from '../../../shared/lib/constants';
 import { Icon } from '../../../shared/ui/Icon';
 import { ALERT_COLORS } from '../../alerts/alerts.utils';
 import { useWeatherStore } from '../../weather/weather.store';
-import { NWS_DBZ_COLORS } from '../colors';
-import { productForUnits } from '../radarLegendStrip.utils';
-import { useRadarProductStore } from '../radarProduct.store';
-import type { RadarProduct } from '../radarProducts.utils';
-import { RadarLegendStrip } from './RadarLegendStrip';
+import { NWS_DBZ_COLORS } from '../../radar/colors';
+import { productForUnits } from '../../radar/radarLegendStrip.utils';
+import { useRadarProductStore } from '../../radar/radarProduct.store';
+import type { RadarProduct } from '../../radar/radarProducts.utils';
+import { RadarLegendStrip } from '../../radar/components/RadarLegendStrip';
 
 const rgb = (i: number) => {
   const b = NWS_DBZ_COLORS[i];
@@ -127,9 +130,80 @@ const PRODUCTS: {
   },
 ];
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+const HelpLayout = createContext<(id: string, y: number) => void>(() => {});
+
+/** Top-level group heading. A direct child of the scroll content, so its `y` is a scroll offset. */
+function GroupHeader({ id, title, blurb }: { id: GroupId; title: string; blurb: string }) {
+  const onLayout = useContext(HelpLayout);
   return (
-    <View className="mt-7" testID={`radar-help-section-${id}`}>
+    <View
+      className="mt-10 border-b border-border pb-2"
+      onLayout={(e: LayoutChangeEvent) => onLayout(id, e.nativeEvent.layout.y)}
+      testID={`help-group-${id}`}
+    >
+      <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
+        {title}
+      </Text>
+      <Text className="mt-1 text-label text-text-2">{blurb}</Text>
+    </View>
+  );
+}
+
+function BackToTop({ onPress }: { onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      className="mt-5 min-h-[44px] justify-center self-start"
+      accessibilityRole="button"
+      accessibilityLabel="Back to top"
+      testID="help-back-to-top"
+    >
+      <Text className="text-label font-semibold text-accent">Back to top</Text>
+    </TouchableOpacity>
+  );
+}
+
+type GroupId = 'map' | 'home' | 'safety';
+
+const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; label: string }[] }[] = [
+  {
+    id: 'map',
+    title: 'The radar map',
+    blurb: 'The colors, layers, buttons and gestures on the radar screen.',
+    subs: [
+      { id: 'basics', label: 'What you see' },
+      { id: 'reflectivity', label: 'Reflectivity' },
+      { id: 'products', label: 'Other layers' },
+      { id: 'warnings', label: 'Warnings' },
+      { id: 'locations', label: 'Locations' },
+      { id: 'pin', label: 'Pin card' },
+      { id: '3d', label: '2D / 3D' },
+      { id: 'timeline', label: 'Timeline' },
+      { id: 'gestures', label: 'Gestures' },
+    ],
+  },
+  {
+    id: 'home',
+    title: 'Home screen readings',
+    blurb: 'What the numbers and arrows on the home screen tell you.',
+    subs: [
+      { id: 'humidity', label: 'Dew point and humidity' },
+      { id: 'pressure', label: 'Pressure trend' },
+    ],
+  },
+  { id: 'safety', title: 'Staying safe', blurb: 'What this app is, and is not.', subs: [] },
+];
+
+const SCROLL_MARGIN = 8;
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const onLayout = useContext(HelpLayout);
+  return (
+    <View
+      className="mt-7"
+      onLayout={(e: LayoutChangeEvent) => onLayout(id, e.nativeEvent.layout.y)}
+      testID={`radar-help-section-${id}`}
+    >
       <Text className="text-headline font-semibold text-text-1" accessibilityRole="header">
         {title}
       </Text>
@@ -188,8 +262,38 @@ function ProductCard({ p, product }: { p: (typeof PRODUCTS)[number]; product: Ra
   );
 }
 
-export function RadarHelpScreen() {
+export function HelpScreen() {
   const router = useRouter();
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offsets = useRef<Record<string, number>>({});
+  const pending = useRef<string | undefined>(section);
+
+  const scrollTo = useCallback((id: string) => {
+    const y = offsets.current[id];
+    if (y === undefined) return false;
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - SCROLL_MARGIN), animated: true });
+    return true;
+  }, []);
+
+  // Every group and section reports its offset (a direct child of the scroll
+  // content, so `y` is the scroll offset). A pending `section` param scrolls as
+  // soon as its target has been laid out.
+  const onItemLayout = useCallback(
+    (id: string, y: number) => {
+      offsets.current[id] = y;
+      if (pending.current === id && scrollTo(id)) pending.current = undefined;
+    },
+    [scrollTo],
+  );
+
+  // The param changed while mounted (same screen, new link).
+  useEffect(() => {
+    pending.current = section;
+    if (section && scrollTo(section)) pending.current = undefined;
+  }, [section, scrollTo]);
+
+  const toTop = () => scrollRef.current?.scrollTo({ y: 0, animated: true });
   const registry = useRadarProductStore((s) => s.registry);
   const units = useWeatherStore((s) => s.units);
 
@@ -205,7 +309,7 @@ export function RadarHelpScreen() {
 
   const close = () => {
     if (router.canGoBack()) router.back();
-    else router.replace('/radar');
+    else router.replace('/');
   };
 
   return (
@@ -225,10 +329,46 @@ export function RadarHelpScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView contentContainerClassName="px-4 pb-12" testID="radar-help-scroll">
+      <HelpLayout.Provider value={onItemLayout}>
+      <ScrollView ref={scrollRef} contentContainerClassName="px-4 pb-12" testID="radar-help-scroll">
         <Text className="text-body text-text-2">
-          A quick guide to the radar map: what the colors mean and how to use each button.
+          How to read the radar map and the readings on the home screen.
         </Text>
+
+        <View className="mt-4 gap-3 rounded-lg bg-surface p-3" testID="help-contents">
+          <Text className="text-label font-semibold text-text-2">Contents</Text>
+          {GROUPS.map((g) => (
+            <View key={g.id} className="gap-2">
+              <TouchableOpacity
+                onPress={() => scrollTo(g.id)}
+                className="min-h-[44px] justify-center"
+                accessibilityRole="button"
+                accessibilityLabel={`Jump to ${g.title}`}
+                testID={`help-toc-${g.id}`}
+              >
+                <Text className="text-body font-semibold text-accent">{g.title}</Text>
+              </TouchableOpacity>
+              {g.subs.length ? (
+                <View className="flex-row flex-wrap gap-2">
+                  {g.subs.map((c) => (
+                    <TouchableOpacity
+                      key={c.id}
+                      onPress={() => scrollTo(c.id)}
+                      className="min-h-[36px] justify-center rounded-md border border-border px-2"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Jump to ${c.label}`}
+                      testID={`help-toc-${c.id}`}
+                    >
+                      <Text className="text-label text-text-1">{c.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ))}
+        </View>
+
+        <GroupHeader id="map" title={GROUPS[0].title} blurb={GROUPS[0].blurb} />
 
         <Section id="basics" title="What you are looking at">
           <P>
@@ -414,6 +554,10 @@ export function RadarHelpScreen() {
           <Bullet label="Compass">Resets north and tilt (only when turned).</Bullet>
         </Section>
 
+        <BackToTop onPress={toTop} />
+
+        <GroupHeader id="home" title={GROUPS[1].title} blurb={GROUPS[1].blurb} />
+
         <Section id="humidity" title="Dew point and humidity (home screen)">
           <P>
             Dew point (Dew) is the temperature the air would have to cool to before its moisture condenses into dew,
@@ -456,7 +600,11 @@ export function RadarHelpScreen() {
           </P>
         </Section>
 
-        <Section id="safety" title="Staying safe">
+        <BackToTop onPress={toTop} />
+
+        <GroupHeader id="safety" title={GROUPS[2].title} blurb={GROUPS[2].blurb} />
+
+        <View className="mt-4" testID="radar-help-section-safety">
           <Card testID="radar-help-safety">
             <View className="flex-row items-center gap-2">
               <Icon name="shield-alert-outline" size={20} role="text-1" />
@@ -475,8 +623,11 @@ export function RadarHelpScreen() {
             </P>
             <P>When in doubt, go inside and check official sources such as weather.gov.</P>
           </Card>
-        </Section>
+        </View>
+
+        <BackToTop onPress={toTop} />
       </ScrollView>
+      </HelpLayout.Provider>
     </SafeAreaView>
   );
 }
