@@ -6,16 +6,16 @@ URL scheme `wx`. Config: `apps/mobile/app.json`, `apps/mobile/eas.json`. The ico
 Replace `icon.png` (1024x1024, no alpha) when there is real art.
 `ITSAppUsesNonExemptEncryption: false` is set (HTTPS only), so TestFlight builds skip the export-compliance prompt.
 
-All `eas` commands run from `apps/mobile`. You need an Apple Developer Program membership.
+Install the CLI once with `npm install -g eas-cli` (npm prints deprecation warnings for eas-cli's own dependencies during the install; they are harmless). All `eas` commands run from `apps/mobile`. You need an Apple Developer Program membership.
 
 ## One-time setup
 
 ```bash
 cd apps/mobile
-npx eas-cli login
-npx eas-cli init                 # creates the EAS project; writes extra.eas.projectId into app.json
-npx eas-cli update:configure     # adds updates.url (needs the projectId) and checks runtimeVersion
-npx eas-cli device:create        # only for internal-distribution builds on specific phones (registers UDIDs)
+eas login
+eas init                 # creates the EAS project; writes extra.eas.projectId into app.json
+eas update:configure     # adds updates.url (needs the projectId) and checks runtimeVersion
+eas device:create        # only for internal-distribution builds on specific phones (registers UDIDs)
 ```
 
 Commit the `app.json` changes `eas init` / `update:configure` make.
@@ -23,7 +23,7 @@ Commit the `app.json` changes `eas init` / `update:configure` make.
 ## Your own phone (dev build)
 
 ```bash
-npx eas-cli build --profile development-device --platform ios   # accept push credential setup
+eas build --profile development-device --platform ios   # accept push credential setup
 ```
 
 Install from the build page link (needs the device registered via `device:create`), then `pnpm dev:mobile`
@@ -33,8 +33,8 @@ and open the dev client. `development-device` points at `https://wx.somefamilies
 ## TestFlight for the family
 
 ```bash
-npx eas-cli build --profile production --platform ios
-npx eas-cli submit --profile production --platform ios --latest
+eas build --profile production --platform ios
+eas submit --profile production --platform ios --latest
 ```
 
 `production` auto-increments the build number (`appVersionSource: remote`). The first submit asks for App Store
@@ -55,7 +55,7 @@ Builds have `channel`s in `eas.json` (development / preview / production) and `r
 same runtime version.
 
 ```bash
-npx eas-cli update --channel production --message "what changed"
+eas update --channel production --message "what changed"
 ```
 
 A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the
