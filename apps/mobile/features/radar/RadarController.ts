@@ -39,8 +39,10 @@ interface CamAnim {
  * GL thread runs it and the GLView presents it on its next CADisplayLink tick,
  * about one display frame after a React commit made at the same time would
  * appear. Web presents canvas and DOM together (0, and notified immediately).
+ * Set to 0 after the owner's device check (2026-12-12): with 1 the markers visibly trailed the tiles
+ * while panning. The snapshot / once-per-tick publishing still keeps them on the drawn frame.
  */
-export const NATIVE_OVERLAY_LAG_FRAMES = 1;
+export const NATIVE_OVERLAY_LAG_FRAMES = 0;
 
 interface CameraSnapshot {
   center: LngLat;

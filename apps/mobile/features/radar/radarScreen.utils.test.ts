@@ -220,16 +220,16 @@ describe('rotation lock', () => {
 
   it('a deliberate twist with little scale change rotates, following the fingers without a jump', () => {
     const steps = Array.from({ length: 30 }, (_, i) => ({ scale: 1 + 0.002 * i, rotDeg: 2 * (i + 1), span: 180 }));
-    // Engages past 20 degrees, then follows the remaining 40 degrees.
-    expect(run(steps)).toBeCloseTo(60 - 22, 5);
-    expect(run(steps.map((st) => ({ ...st, rotDeg: -st.rotDeg })))).toBeCloseTo(-(60 - 22), 5);
+    // Engages past 30 degrees (at 32), then follows the remaining 28 degrees.
+    expect(run(steps)).toBeCloseTo(60 - 32, 5);
+    expect(run(steps.map((st) => ({ ...st, rotDeg: -st.rotDeg })))).toBeCloseTo(-(60 - 32), 5);
   });
 
   it('a twist first keeps rotating when the user then zooms', () => {
     const lock = new RotationLock();
-    run([{ scale: 1, rotDeg: 10, span: 200 }, { scale: 1.02, rotDeg: 25, span: 200 }], lock);
+    run([{ scale: 1, rotDeg: 10, span: 200 }, { scale: 1.02, rotDeg: 31, span: 200 }], lock);
     expect(lock.engaged).toBe(true);
-    expect(run([{ scale: 2, rotDeg: 35 }, { scale: 3, rotDeg: 40 }], lock)).toBeCloseTo(15, 5);
+    expect(run([{ scale: 2, rotDeg: 41 }, { scale: 3, rotDeg: 46 }], lock)).toBeCloseTo(15, 5);
   });
 
   it('fingers close together need a larger angle (finger travel, not just angle)', () => {
@@ -241,7 +241,7 @@ describe('rotation lock', () => {
     // Wide apart, the 20 degree floor applies.
     const wide = new RotationLock();
     wide.noteSpan(400);
-    expect(wide.threshold()).toBeCloseTo(deg(20), 5);
+    expect(wide.threshold()).toBeCloseTo(deg(30), 5);
   });
 
   it('reset starts a fresh gesture', () => {
@@ -249,7 +249,7 @@ describe('rotation lock', () => {
     run(pinch(2.5, 0), lock);
     lock.reset();
     expect(lock.zoomLatched).toBe(false);
-    expect(run([{ scale: 1, rotDeg: 21, span: 200 }, { scale: 1, rotDeg: 31, span: 200 }], lock)).toBeCloseTo(10, 5);
+    expect(run([{ scale: 1, rotDeg: 31, span: 200 }, { scale: 1, rotDeg: 41, span: 200 }], lock)).toBeCloseTo(10, 5);
   });
 });
 
@@ -307,5 +307,25 @@ describe('radar screen UI state', () => {
     expect(toggled3dMode('volume', 'volume')).toBe('composite');
     useRadarScreenUiStore.getState().setStyle3d('volume');
     expect(useRadarScreenUiStore.getState().style3d).toBe('volume');
+  });
+});
+
+describe('rotation lock: finger-lift re-base jumps', () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  it('drops a single implausible step (iOS re-basing when a finger lifts) but keeps following real steps', () => {
+    const lock = new RotationLock();
+    lock.noteSpan(200);
+    lock.update(deg(31)); // engages
+    expect(lock.update(deg(36))).toBeCloseTo(deg(5));
+    expect(lock.update(deg(-14))).toBe(0); // 50° in one update: artifact
+    expect(lock.update(deg(-12))).toBeCloseTo(deg(2)); // continues from the new base, no snap
+  });
+
+  it('rebase continues from the new value without a step', () => {
+    const lock = new RotationLock();
+    lock.noteSpan(200);
+    lock.update(deg(31));
+    lock.rebase(deg(-40));
+    expect(lock.update(deg(-38))).toBeCloseTo(deg(2));
   });
 });

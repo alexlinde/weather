@@ -61,6 +61,14 @@ import { TouchSequence } from './touchSequence';
 const RIGHT_DRAG_BEARING_PER_PX = 0.4;
 
 export const PIN_LONG_PRESS_MS = 350;
+/**
+ * Two-finger updates are applied only while two fingers are down. When one lifts, iOS recomputes the
+ * pinch scale / rotation from the remaining finger, so the last updates jump (the map "snapped" after a
+ * pinch); a finger coming back re-bases instead of jumping. A single update larger than these is a
+ * re-base artifact, never a real gesture step, and is dropped (rotation: `MAX_ROTATION_STEP_RAD` in
+ * radarOrientation.utils.ts).
+ */
+export const MAX_ZOOM_STEP_LOG2 = 1;
 
 export type RadarGestureMode = 'map' | 'page';
 
@@ -91,6 +99,11 @@ export function useRadarGestures(
     lastY: 0,
     lastScale: 1,
     rotationLock: new RotationLock(),
+    /** Fewer than two fingers since the two-finger gesture began: ignore pinch / rotate updates. */
+    twoSuspended: false,
+    /** A finger came back: the next pinch / rotate update only re-bases. */
+    pinchRebase: false,
+    rotateRebase: false,
     seq: new TouchSequence(),
     lastTiltY: 0,
     twoScale: 1,
@@ -137,12 +150,21 @@ export function useRadarGestures(
     };
     s.release = release;
     const onTouchesUp = (e: { numberOfTouches: number; changedTouches: unknown[] }) => {
+      if (e.numberOfTouches - e.changedTouches.length < 2) s.twoSuspended = true;
       if (e.numberOfTouches <= e.changedTouches.length) release();
     };
     // Every gesture sees the same touches: any of them can record the sequence.
     const onTouchesDown = (e: GestureTouchEvent) => {
       // First pointer(s) of a new sequence: forget the previous gesture.
-      if (e.numberOfTouches <= e.changedTouches.length) s.rotationLock.reset();
+      if (e.numberOfTouches <= e.changedTouches.length) {
+        s.rotationLock.reset();
+        s.twoSuspended = false;
+      } else if (s.twoSuspended && e.numberOfTouches >= 2) {
+        // A second finger came back mid-gesture: resume, re-basing scale and rotation.
+        s.twoSuspended = false;
+        s.pinchRebase = true;
+        s.rotateRebase = true;
+      }
       s.seq.down(e.numberOfTouches, e.changedTouches.length);
     };
     const pointers = panPointers(mode);
@@ -190,6 +212,9 @@ export function useRadarGestures(
         s.twoRotation = 0;
         s.twoMode = null;
         s.rotationLock.reset();
+        s.twoSuspended = false;
+        s.pinchRebase = false;
+        s.rotateRebase = false;
       })
       .onStart(() => {
         pinchTracking = true;
@@ -202,6 +227,12 @@ export function useRadarGestures(
       })
       .onUpdate((e) => {
         if (!controller || e.scale <= 0) return;
+        if (!twoFingerStepAllowed(s.twoSuspended, e.numberOfPointers)) return;
+        if (s.pinchRebase || Math.abs(Math.log2(e.scale / s.lastScale)) > MAX_ZOOM_STEP_LOG2) {
+          s.pinchRebase = false;
+          s.lastScale = e.scale;
+          return;
+        }
         s.twoScale = e.scale;
         s.rotationLock.noteScale(e.scale);
         if (orient && s.twoMode === 'tilt') {
@@ -268,6 +299,12 @@ export function useRadarGestures(
       .onStart(() => s.seq.markMulti())
       .onUpdate((e) => {
         if (!controller) return;
+        if (!twoFingerStepAllowed(s.twoSuspended, e.numberOfPointers)) return;
+        if (s.rotateRebase) {
+          s.rotateRebase = false;
+          s.rotationLock.rebase(e.rotation);
+          return;
+        }
         s.twoRotation = e.rotation;
         if (s.twoMode === 'tilt') return;
         // Rotation lock: no turning until the twist passes the threshold; then follow from there (no jump).
@@ -351,4 +388,9 @@ export function useRadarGestures(
       Gesture.Exclusive(twoFingerTap, doubleTap, tap),
     );
   }, [controller, readout, mode]);
+}
+
+/** Pinch / rotate steps apply only with two fingers down and no lift since the gesture began. */
+export function twoFingerStepAllowed(suspended: boolean, numberOfPointers: number | undefined): boolean {
+  return !suspended && (numberOfPointers === undefined || numberOfPointers >= 2);
 }

@@ -59,12 +59,12 @@ export function classifyTwoFinger(
 }
 
 const DEG = Math.PI / 180;
-/** Twist from the gesture start before the map turns, while the pinch has not zoomed (~20°). */
-export const ROTATE_THRESHOLD_RAD = 20 * DEG;
+/** Twist from the gesture start before the map turns, while the pinch has not zoomed (30°; 20° rotated during natural pinches on device). */
+export const ROTATE_THRESHOLD_RAD = 30 * DEG;
 /** Twist needed once the pinch has clearly zoomed (latched for the rest of the gesture): ~45°. */
 export const ROTATE_THRESHOLD_ZOOMED_RAD = 45 * DEG;
-/** Zoom (|log2 scale|, max so far) after which the gesture counts as a zoom: ~15 %. */
-export const ZOOM_LATCH_LOG2 = 0.2;
+/** Zoom (|log2 scale|, max so far) after which the gesture counts as a zoom: ~10 %. */
+export const ZOOM_LATCH_LOG2 = 0.14;
 /**
  * Finger travel (px along the circle the two fingers span) a twist must make
  * before it can rotate (MapLibre's rule): with fingers close together a few px
@@ -86,6 +86,9 @@ export const ROTATE_ARC_PX = 25;
  * Inputs may arrive in any order (RNGH delivers pinch and rotation updates
  * separately): scale and span are remembered, rotation decides.
  */
+/** Largest believable rotation change between two updates (larger = re-base artifact). */
+export const MAX_ROTATION_STEP_RAD = 30 * DEG;
+
 export class RotationLock {
   private _engaged = false;
   private _zoomed = false;
@@ -142,7 +145,13 @@ export class RotationLock {
     }
     const d = rotationRad - this._last;
     this._last = rotationRad;
-    return d;
+    // A jump this large in one update is iOS re-basing the rotation (a finger lifted or came back), not a twist.
+    return Math.abs(d) > MAX_ROTATION_STEP_RAD ? 0 : d;
+  }
+
+  /** A finger came back mid-gesture: continue from this rotation value without a step, and without re-locking. */
+  rebase(rotationRad: number): void {
+    this._last = rotationRad;
   }
 }
 

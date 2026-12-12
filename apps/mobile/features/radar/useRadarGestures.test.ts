@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { TouchSequence } from './touchSequence';
-import { panPointers, scrollLockApplies, touchSpan } from './useRadarGestures';
+import { panPointers, scrollLockApplies, touchSpan, twoFingerStepAllowed } from './useRadarGestures';
 
 describe('dashboard map gesture modes', () => {
   it('locks the page scroll only for the native dashboard map', () => {
@@ -71,5 +71,14 @@ describe('touchSpan', () => {
   it('measures the first two touches', () => {
     expect(touchSpan([{ x: 0, y: 0 }])).toBe(0);
     expect(touchSpan([{ x: 0, y: 0 }, { x: 30, y: 40 }])).toBe(50);
+  });
+});
+
+describe('twoFingerStepAllowed', () => {
+  it('applies pinch / rotate steps only with two fingers down and no lift since the gesture began', () => {
+    expect(twoFingerStepAllowed(false, 2)).toBe(true);
+    expect(twoFingerStepAllowed(false, undefined)).toBe(true);
+    expect(twoFingerStepAllowed(false, 1)).toBe(false);
+    expect(twoFingerStepAllowed(true, 2)).toBe(false);
   });
 });
