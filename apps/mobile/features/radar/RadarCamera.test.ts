@@ -9,6 +9,14 @@ function cam(pitch: number, bearing = 0) {
   return c;
 }
 
+describe('RadarCamera bearing', () => {
+  it('bearing 90 puts east at the top of the screen', () => {
+    const p = cam(0, 90).project(-97, 39)!;
+    expect(p.x).toBeCloseTo(200, 1);
+    expect(p.y).toBeLessThan(150);
+  });
+});
+
 describe('RadarCamera.project', () => {
   it('maps the center to the viewport center', () => {
     const p = cam(0).project(-98, 39)!;

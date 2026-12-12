@@ -263,7 +263,7 @@ export function useRadarGestures(
         s.lastY = e.y;
         const cam = controller.camera;
         controller.setOrientation({
-          bearing: bearingAfterRotation(cam.bearing, ((dx * RIGHT_DRAG_BEARING_PER_PX) * Math.PI) / 180),
+          bearing: bearingAfterRotation(cam.bearing, ((-dx * RIGHT_DRAG_BEARING_PER_PX) * Math.PI) / 180),
           pitch: pitchAfterDrag(cam.pitch, dy, controller.engine.viewMode),
         });
       })

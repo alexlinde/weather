@@ -124,7 +124,9 @@ export class RadarCamera {
     m.multiply(new THREE.Matrix4().makeScale(1, -1, 1));
     m.multiply(new THREE.Matrix4().makeTranslation(0, 0, -cameraToCenterDistance));
     m.multiply(new THREE.Matrix4().makeRotationX(pitchRad));
-    m.multiply(new THREE.Matrix4().makeRotationZ(bearingRad));
+    // Bearing = compass direction at the top of the screen (MapLibre convention):
+    // bearing 90 puts east up, so the world turns counter-clockwise.
+    m.multiply(new THREE.Matrix4().makeRotationZ(-bearingRad));
     m.multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, 0));
     m.multiply(new THREE.Matrix4().makeScale(worldSize, worldSize, worldSize));
 
