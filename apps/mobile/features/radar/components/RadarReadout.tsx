@@ -210,7 +210,9 @@ function makeStyles(c: Palette) {
     close: { paddingHorizontal: 2 },
     warning: { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: c.border },
     swatch: { width: 10, height: 10, borderRadius: 2 },
-    warningEvent: { flex: 1, color: c['text-1'], ...typeStyle('caption'), fontWeight: '600' },
+    // flexShrink, not flex: 1: in this auto-width (maxWidth) card, flex: 1 text was measured on one line, then
+    // wrapped by the max width without the card growing, so the actions row was clipped on iOS.
+    warningEvent: { flexShrink: 1, color: c['text-1'], ...typeStyle('caption'), fontWeight: '600' },
     warningRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     actions: {
       flexDirection: 'row',
