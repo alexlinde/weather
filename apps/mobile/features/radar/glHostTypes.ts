@@ -15,6 +15,8 @@ export interface GLHostProps {
   wheelMode?: 'zoom' | 'page';
   /** Web-only, `page` mode: a plain wheel passed through to the page (show a hint). */
   onWheelPassThrough?: () => void;
+  /** Web-only: right-button drag step (px since the previous move); rotate / tilt on the radar screen. */
+  onRightDrag?: (dx: number, dy: number) => void;
   /** Web-only: mouse hover over the canvas (canvas-relative px); null when it leaves. */
   onHover?: (x: number, y: number) => void;
   onHoverEnd?: () => void;

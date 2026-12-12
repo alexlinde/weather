@@ -263,6 +263,53 @@ export class RadarCamera {
     this._dirty = true;
   }
 
+  /**
+   * One gesture step as a single camera update: zoom by `dZoom`, turn the
+   * bearing by `dBearingDeg`, tilt by `dPitchDeg`, then (when `from`/`to` are
+   * given) move the center so the ground point that was under `from` is under
+   * `to`. Zoom and rotation therefore happen about `to` (the touch centroid),
+   * and a pure pan is `from` → `to` with no zoom / rotation. Non-finite input
+   * is ignored; the center move is clamped to two screens of ground per step
+   * (near the horizon a tiny finger move is a huge ground move).
+   */
+  applyGesture(step: {
+    from?: { x: number; y: number };
+    to?: { x: number; y: number };
+    dZoom: number;
+    dBearingDeg: number;
+    dPitchDeg: number;
+  }): void {
+    const { from, to } = step;
+    const dZoom = Number.isFinite(step.dZoom) ? step.dZoom : 0;
+    const dBearing = Number.isFinite(step.dBearingDeg) ? step.dBearingDeg : 0;
+    const dPitch = Number.isFinite(step.dPitchDeg) ? step.dPitchDeg : 0;
+    const pan =
+      !!from && !!to && Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(to.x) && Number.isFinite(to.y);
+    const before = pan ? this.unprojectToMercator(from!.x, from!.y) : null;
+    if (dZoom !== 0) this.zoom = this._clampZoom(this.zoom + dZoom);
+    if (dBearing !== 0) this.bearing = ((((this.bearing + dBearing) % 360) + 360) % 360);
+    if (dPitch !== 0) this.pitch = Math.max(0, Math.min(MAX_PITCH, this.pitch + dPitch));
+    this._dirty = true;
+    if (!before) return;
+    this._recompute();
+    const after = this.unprojectToMercator(to!.x, to!.y);
+    if (!after) return;
+    let dx = before.x - after.x;
+    let dy = before.y - after.y;
+    const maxStep = (2 * Math.hypot(this.width, this.height)) / this.worldSize;
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len)) return;
+    if (len > maxStep) {
+      dx *= maxStep / len;
+      dy *= maxStep / len;
+    }
+    const c = lngLatToMercator(this.center.lng, this.center.lat);
+    const next = mercatorToLngLat(c.x + dx, c.y + dy);
+    if (!Number.isFinite(next.lng) || !Number.isFinite(next.lat)) return;
+    this.center = { lng: next.lng, lat: clampLat(next.lat) };
+    this._dirty = true;
+  }
+
   rotateBy(dBearingDeg: number, dPitchDeg: number): void {
     this.bearing = ((this.bearing + dBearingDeg) % 360 + 360) % 360;
     this.pitch = Math.max(0, Math.min(MAX_PITCH, this.pitch + dPitchDeg));
