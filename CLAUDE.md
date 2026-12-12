@@ -14,7 +14,7 @@ weather/
     nowcast.py             # rain-in-N-minutes radar extrapolation (/api/radar/nowcast)
     push.py, push_rules.py # push alerts: device registry, poller, Expo sender; filter/escalation rules
     grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
-    weather/               # Weather Company proxy (routes, service, cache, schemas)
+    weather/               # Weather Company proxy (routes, service, cache, schemas); nws.py (NWS hourly), forecast_log.py
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
     app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), radar.tsx, alert.tsx, +html.tsx
     features/weather/      # dashboard + per-location weather store
@@ -22,6 +22,7 @@ weather/
     features/radar/        # GL radar map (three.js + expo-gl), WarningsLayer
     features/alerts/       # NWS alert banner + warning/point-alert stores
     features/nowcast/      # NowcastCard (rain in N minutes)
+    features/hourly/       # HourlySection / HourlyChart (NWS hourly + observed overlay)
     features/push/         # push alerts switch, registration sync, tap routing
     shared/lib/            # api-client, constants, persist-storage
   packages/shared/         # shared TS contract (Zod schemas + generated OpenAPI types)
@@ -132,6 +133,24 @@ too coarse to extrapolate with), built once per frame under a pipeline decode sl
 `features/nowcast/` `NowcastCard` below the hero. Snow thresholds are not yet verified against
 observations. Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
 
+## NWS hourly + forecast log
+
+`GET /api/weather/hourly?lat=&lon=&units=e|m[&stationId=]` (`backend/weather/nws.py`): api.weather.gov
+`/points` (cached 3 days, misses 1 day) → `/gridpoints/{office}/{x},{y}` (10 min cache, shared in-flight
+fetch, stale fallback, never replaced by an older `updateTime`), expanded to one entry per hour from 24 h
+ago to the grid's end (~7 days). State fields take the value of the period containing the hour; QPF and
+snowfall are spread evenly over their period (the issued periods are returned too: `precipPeriods`,
+`snowPeriods`). `covered: false` outside NWS coverage. `observed`: the station's past 24 h from the
+Weather Company `/v2/pws/observations/hourly/7day` (fetched in imperial, converted), one record per
+clock hour, hour precip from the since-midnight total. Daily rows stay Weather Company; the forecast is
+never blended with observations (owner decision): the chart overlays them.
+Logging (`backend/weather/forecast_log.py`): every distinct issuance to
+`DATA_DIR/forecastlog/{office}_{x}_{y}/{updateTime}.json.gz`, station hours to
+`DATA_DIR/obslog/{stationId}/{YYYY-MM}.json.gz`; a poller (env `FORECAST_LOG`, default on, `0` off;
+`FORECAST_LOG_INTERVAL_S` 1800; `FORECAST_LOG_RETENTION_DAYS` 400) refreshes cells / stations requested in
+the last 7 days. `GET /api/weather/forecastlog/stats` shows what is logged. Tests set `FORECAST_LOG=0`
+(`tests/conftest.py`). Layout, disk use, evaluation: `docs/FORECAST.md`.
+
 ## Push alerts
 
 `backend/push.py`: `POST/DELETE /api/push/register`, `POST /api/push/test`; a 60 s poller
@@ -171,6 +190,6 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 
 ## Environment
 
-- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `TILT_CACHE_SIZE`, `TILE_CACHE_SIZE`, `GCP_SA_KEY` (deploy only). Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement).
+- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `TILT_CACHE_SIZE`, `TILE_CACHE_SIZE`, `GCP_SA_KEY` (deploy only). Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement). Forecast log: `FORECAST_LOG`, `FORECAST_LOG_INTERVAL_S`, `FORECAST_LOG_RETENTION_DAYS`.
 - Mobile (`apps/mobile/.env`): `EXPO_PUBLIC_API_URL` (backend base URL; web defaults to same origin, native to `http://localhost:8000`), `EXPO_PUBLIC_DEFAULT_STATION`.
 - Production: `.env` lives at `/opt/weather/.env` on GCE VM `weather-radar` (project `weather-radar-prod`, zone `us-east4-c`), behind Caddy (domain in `Caddyfile`). Never commit or paste secrets.
