@@ -35,7 +35,7 @@ speed / gust panel); tap / drag (native responder) or hover (web pointer events)
 now; legend (NWS dashed + series colors; no "Observed" entry, the solid line is obvious); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
 "NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today"), precip % only when ≥ 20 %, then the day's rain and snow totals in their
-own columns with the units in a header row (rain in / mm, snow depth in / cm), high–low bars on a shared scale), `SunMoonSection`
+own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
 a hand at the location's time from the forecast's UTC offset; times listed on the right (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon

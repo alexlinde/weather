@@ -30,31 +30,36 @@ const deg = (n: number | null) => (n !== null ? `${Math.round(n)}°` : '');
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
  * Columns (pt, gap 6): day 38 / icon 22 / precip 40 / rain 36 / snow 32 / low 38 / bar flex (min 16) / high 38.
- * Number columns (precip %, rain, snow, low) are right-aligned, and so are the rain / snow headers.
+ * Number columns (precip %, rain, snow, low) are right-aligned; the rain / snow column marks are icon-only,
+ * right-aligned over the digits, with the units in the section header ("rain in · snow in").
  */
 export function ForecastList({ forecast, units = 'e', testID }: ForecastListProps) {
   const scale = rangeScale(forecast);
   return (
     <View className="mb-4" testID={testID}>
-      <SectionHeader title="5-day forecast" />
+      <SectionHeader
+        title="5-day forecast"
+        right={
+          <Text className="text-caption text-text-3" testID="forecast-amount-units">
+            {`rain ${RAIN_UNIT[units]} · snow ${SNOW_UNIT[units]}`}
+          </Text>
+        }
+      />
       <View className="mx-4 rounded-lg bg-surface px-3">
         <View className="min-h-[24px] flex-row items-center gap-1.5 py-1" testID="forecast-amount-header">
           <View className="w-[38px]" />
           <View className="w-[22px]" />
           <View className="w-10" />
+          {/* Icon-only column marks, right-aligned over the last digit; the units are in the section header. */}
           <View className="w-9 flex-row items-center justify-end" accessibilityLabel={`Rain, ${RAIN_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
-              <Icon name="water" size={12} role="text-3" />
+              <Icon name="water" size={12} role="text-3" testID="forecast-header-rain" />
             </View>
-            <View className="w-1" />
-            <Text className="text-caption leading-4 text-text-3" numberOfLines={1}>{RAIN_UNIT[units]}</Text>
           </View>
           <View className="w-8 flex-row items-center justify-end" accessibilityLabel={`Snow, ${SNOW_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
-              <Icon name="snowflake" size={12} role="text-3" />
+              <Icon name="snowflake" size={12} role="text-3" testID="forecast-header-snow" />
             </View>
-            <View className="w-1" />
-            <Text className="text-caption leading-4 text-text-3" numberOfLines={1}>{SNOW_UNIT[units]}</Text>
           </View>
         </View>
         {forecast.map((day, i) => {
