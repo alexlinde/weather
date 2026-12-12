@@ -12,6 +12,8 @@ Endpoints:
     GET /api/radar/timestamps                                — available timestamps (+ revs)
     GET /api/radar/refresh                           — force re-seed
     POST/DELETE /api/push/register, POST /api/push/test — NWS alert push (backend/push.py)
+    GET /api/weather/hourly?lat=&lon=&units=[&stationId=] — NWS hourly + station observed (backend/weather/nws.py)
+    GET /api/weather/forecastlog/stats               — forecast / observation log (backend/weather/forecast_log.py)
     GET /api/config                                  — frontend map config
     GET /health                                      — cache status
 """
@@ -119,9 +121,22 @@ async def lifespan(app: FastAPI):
         push_task = asyncio.create_task(push.run_poller(_refresh_stop))
         logger.info("Push alert poller started (every %ds)", push.POLL_INTERVAL_S)
 
+    from .weather import forecast_log
+
+    log_task: asyncio.Task | None = None
+    if forecast_log.enabled():
+        log_task = asyncio.create_task(forecast_log.run_poller(_refresh_stop))
+        logger.info("Forecast log poller started (every %ds)", forecast_log.interval_s())
+
     yield
 
     _refresh_stop.set()
+    if log_task is not None:
+        log_task.cancel()
+        try:
+            await log_task
+        except asyncio.CancelledError:
+            pass
     if push_task is not None:
         push_task.cancel()
         try:

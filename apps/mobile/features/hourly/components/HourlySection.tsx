@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react';
+import { Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { SectionHeader } from '../../../shared/ui/SectionHeader';
+import type { Units } from '../../weather/weather.utils';
+import { EMPTY_LOCATION_HOURLY, HOURLY_POLL_MS, useHourlyStore } from '../hourly.store';
+import { HourlyChart } from './HourlyChart';
+
+interface HourlySectionProps {
+  locationId: string;
+  /** Null coordinates (home before its first observation): hidden. */
+  lat: number | null;
+  lon: number | null;
+  units: Units;
+  /** The dashboard's observing station (overlay); null for none. */
+  stationId: string | null;
+  nowMs: number;
+  testID?: string;
+}
+
+/**
+ * "NWS hourly" dashboard section: fetches the NWS hourly forecast with the
+ * station's observed hours and shows the chart, or one line when outside NWS
+ * coverage, loading, or unavailable.
+ */
+export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, testID }: HourlySectionProps) {
+  const entry = useHourlyStore((s) => s.byLocation[locationId]) ?? EMPTY_LOCATION_HOURLY;
+  const fetchHourly = useHourlyStore((s) => s.fetchHourly);
+  const { width: windowWidth } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    if (lat === null || lon === null) return;
+    const run = () => void fetchHourly(locationId, { lat, lon, units, stationId });
+    run();
+    const timer = setInterval(run, HOURLY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [locationId, lat, lon, units, stationId, fetchHourly]);
+
+  if (lat === null || lon === null) return null;
+  const { data, covered, loading, error } = entry;
+
+  let body;
+  if (covered === false && !loading) {
+    body = (
+      <Text className="px-4 text-label text-text-2" testID="hourly-outside">
+        NWS hourly covers US locations only
+      </Text>
+    );
+  } else if (data) {
+    body = (
+      <View
+        className="mx-4 overflow-hidden rounded-lg bg-surface pb-2"
+        onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
+      >
+        <HourlyChart data={data} nowMs={nowMs} width={width > 0 ? width : windowWidth - 32} testID="hourly-chart" />
+      </View>
+    );
+  } else if (loading || (!error && covered === null)) {
+    body = (
+      <Text className="px-4 text-label text-text-2" testID="hourly-loading">
+        Loading NWS hourly…
+      </Text>
+    );
+  } else {
+    body = (
+      <Text className="px-4 text-label text-text-2" testID="hourly-error">
+        NWS hourly unavailable
+      </Text>
+    );
+  }
+
+  return (
+    <View className="mb-4" testID={testID}>
+      <SectionHeader title="NWS hourly" />
+      {body}
+    </View>
+  );
+}

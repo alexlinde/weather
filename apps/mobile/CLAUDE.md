@@ -26,7 +26,15 @@ AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
    `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
-Below the fold: `ForecastList` (5-day rows: precip % only when ≥ 20 %, then the day's rain and snow totals in their
+Below the fold: `HourlySection` (`features/hourly/`, right under the map: "NWS hourly", 12 h past + 48 h ahead;
+readout (time, Temp / Dew "obs 18° · NWS 21° (−3°)", Precip chance + the NWS period amount + observed, Wind) over
+`HourlyChart` (react-native-svg: temperature + dew point (NWS dashed, observed solid; series colors are data
+colors in `SERIES_COLORS`), past tinted `surface-2`, now line, precip panel (PoP faint, NWS hourly share of the
+period amount in rain `precip` / snow color, observed as a narrow `text-1` bar), wind arrows every 6 h, wind
+speed / gust panel); tap / drag (native responder) or hover (web pointer events) selects an hour, default is
+now; legend; source lines "NWS {office} · updated {time}" and "Observed: {station}". Outside the US: one line
+"NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
+refetches it), then `ForecastList` (5-day rows: precip % only when ≥ 20 %, then the day's rain and snow totals in their
 own columns with the units in a header row (rain in / mm, snow depth in / cm), high–low bars on a shared scale), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
@@ -88,6 +96,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
 - `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarLayersPanel`, warning lines in `RadarReadout`
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
+- `features/hourly/` — `HourlySection` (fetch + states), `HourlyChart`, `hourly.store.ts` (10 min fresh), `hourly.api.ts`, `hourly.utils.ts` (model, scales, readout, source lines), `hourly.fixture.ts`
 - `features/push/` — `PushSettings` switch, `push.store.ts`, `usePushSync` (registration sync), `usePushNotifications` (tap routing, mounted in `app/_layout.tsx`), `pushDevice.native.ts` vs `pushDevice.ts` (web no-op)
 - `shared/lib/` — `api-client.ts`, `constants.ts` (API base URL, default station), `persist-storage.ts`
 - Types/schemas come from `@weather-cloud/shared` (`packages/shared`); never hand-write API types.

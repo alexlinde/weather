@@ -266,6 +266,116 @@
         }
       }
     },
+    "/api/weather/hourly": {
+      "get": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Hourly",
+        "description": "NWS hourly forecast (gridded data) for a point, plus the station's\nobserved hours when ``stationId`` is given. ``covered: false`` outside NWS\ncoverage. 502 when api.weather.gov fails and nothing is cached.",
+        "operationId": "hourly_api_weather_hourly_get",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "e",
+                "m"
+              ],
+              "type": "string",
+              "default": "e",
+              "title": "Units"
+            }
+          },
+          {
+            "name": "stationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stationid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HourlyForecastResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/weather/forecastlog/stats": {
+      "get": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Forecastlog Stats",
+        "description": "What the forecast / observation log holds (for checking that logging works).",
+        "operationId": "forecastlog_stats_api_weather_forecastlog_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastLogStats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/radar/nowcast": {
       "get": {
         "tags": [
@@ -979,6 +1089,22 @@
           }
         }
       }
+    },
+    "/": {
+      "get": {
+        "summary": " No Web",
+        "operationId": "_no_web__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1008,6 +1134,36 @@
           "updated"
         ],
         "title": "ActiveWarningsResponse"
+      },
+      "AmountPeriod": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "hours": {
+            "type": "number",
+            "title": "Hours"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "hours"
+        ],
+        "title": "AmountPeriod",
+        "description": "An NWS amount period as issued (QPF is usually 6 h)."
       },
       "CurrentObservation": {
         "properties": {
@@ -1560,6 +1716,130 @@
         ],
         "title": "ForecastDay"
       },
+      "ForecastLogGrid": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "issuances": {
+            "type": "integer",
+            "title": "Issuances"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "latestUpdateTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latestupdatetime"
+          },
+          "lastRequested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrequested"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "issuances",
+          "bytes"
+        ],
+        "title": "ForecastLogGrid"
+      },
+      "ForecastLogStation": {
+        "properties": {
+          "stationId": {
+            "type": "string",
+            "title": "Stationid"
+          },
+          "hours": {
+            "type": "integer",
+            "title": "Hours"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "lastRequested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastrequested"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stationId",
+          "hours",
+          "bytes"
+        ],
+        "title": "ForecastLogStation"
+      },
+      "ForecastLogStats": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "grids": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastLogGrid"
+            },
+            "type": "array",
+            "title": "Grids"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastLogStation"
+            },
+            "type": "array",
+            "title": "Stations"
+          },
+          "totalBytes": {
+            "type": "integer",
+            "title": "Totalbytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "grids",
+          "stations",
+          "totalBytes"
+        ],
+        "title": "ForecastLogStats"
+      },
       "ForecastResponse": {
         "properties": {
           "data": {
@@ -1727,6 +2007,275 @@
           "data"
         ],
         "title": "HistoryResponse"
+      },
+      "HourlyForecast": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "NWS",
+            "title": "Source",
+            "default": "NWS"
+          },
+          "office": {
+            "type": "string",
+            "title": "Office"
+          },
+          "gridX": {
+            "type": "integer",
+            "title": "Gridx"
+          },
+          "gridY": {
+            "type": "integer",
+            "title": "Gridy"
+          },
+          "updateTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatetime"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "title": "Fetchedat"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "e",
+              "m"
+            ],
+            "title": "Units"
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourlyPoint"
+            },
+            "type": "array",
+            "title": "Hours"
+          },
+          "precipPeriods": {
+            "items": {
+              "$ref": "#/components/schemas/AmountPeriod"
+            },
+            "type": "array",
+            "title": "Precipperiods"
+          },
+          "snowPeriods": {
+            "items": {
+              "$ref": "#/components/schemas/AmountPeriod"
+            },
+            "type": "array",
+            "title": "Snowperiods"
+          },
+          "stationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationid"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ObservedHour"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "observedStale": {
+            "type": "boolean",
+            "title": "Observedstale",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "office",
+          "gridX",
+          "gridY",
+          "fetchedAt",
+          "units",
+          "hours"
+        ],
+        "title": "HourlyForecast"
+      },
+      "HourlyForecastResponse": {
+        "properties": {
+          "covered": {
+            "type": "boolean",
+            "title": "Covered"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HourlyForecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "covered"
+        ],
+        "title": "HourlyForecastResponse"
+      },
+      "HourlyPoint": {
+        "properties": {
+          "time": {
+            "type": "string",
+            "title": "Time"
+          },
+          "temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp"
+          },
+          "dewPoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dewpoint"
+          },
+          "skyCover": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skycover"
+          },
+          "windSpeed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windspeed"
+          },
+          "windGust": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windgust"
+          },
+          "windDir": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winddir"
+          },
+          "pop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pop"
+          },
+          "precip": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precip"
+          },
+          "snow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snow"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time"
+        ],
+        "title": "HourlyPoint",
+        "description": "One forecast hour (NWS gridded data), in the request units."
       },
       "LocationResult": {
         "properties": {
@@ -1915,6 +2464,113 @@
           "intensity"
         ],
         "title": "NowcastStep"
+      },
+      "ObservedHour": {
+        "properties": {
+          "time": {
+            "type": "string",
+            "title": "Time"
+          },
+          "obsTime": {
+            "type": "string",
+            "title": "Obstime"
+          },
+          "temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp"
+          },
+          "tempHigh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temphigh"
+          },
+          "tempLow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Templow"
+          },
+          "dewPoint": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dewpoint"
+          },
+          "windSpeed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windspeed"
+          },
+          "windGust": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Windgust"
+          },
+          "windDir": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winddir"
+          },
+          "precip": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precip"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time",
+          "obsTime"
+        ],
+        "title": "ObservedHour",
+        "description": "The station's aggregate for one clock hour, in the request units."
       },
       "PointAlert": {
         "properties": {

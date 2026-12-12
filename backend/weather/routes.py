@@ -1,17 +1,22 @@
-"""FastAPI routes for the weather proxy: /api/weather/{current,forecast,history}."""
+"""FastAPI routes for the weather proxy: /api/weather/{current,forecast,history,hourly}."""
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from . import cache, service
+from . import cache, forecast_log, nws, service
 from .schemas import (
     CurrentObservationResponse,
+    ForecastLogStats,
     ForecastResponse,
     HistoryResponse,
+    HourlyForecast,
+    HourlyForecastResponse,
     LocationSearchResponse,
     Units,
 )
@@ -120,3 +125,71 @@ async def history(
     except service.WeatherAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return HistoryResponse(data=data)
+
+
+@router.get("/hourly", response_model=HourlyForecastResponse)
+async def hourly(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    units: Units = "e",
+    stationId: Optional[str] = Query(None, min_length=1, max_length=20),
+) -> HourlyForecastResponse:
+    """NWS hourly forecast (gridded data) for a point, plus the station's
+    observed hours when ``stationId`` is given. ``covered: false`` outside NWS
+    coverage. 502 when api.weather.gov fails and nothing is cached."""
+    if stationId is not None and not nws.valid_station(stationId):
+        raise HTTPException(status_code=422, detail="Invalid stationId.")
+    try:
+        gp = await nws.resolve_point(lat, lon)
+    except nws.OutsideCoverage:
+        return HourlyForecastResponse(covered=False)
+    except nws.UpstreamError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    try:
+        grid, fetched_at, stale = await nws.get_grid(gp)
+    except nws.UpstreamError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    await forecast_log.touch(gp, stationId)
+
+    tz = nws.resolve_tz(gp.time_zone)
+    since = (time.time() // 3600) * 3600 - nws.PAST_HOURS * 3600
+
+    observed = None
+    observed_stale = False
+    key = os.getenv("WU_API_KEY", "")
+    if stationId is not None and key:
+        try:
+            records, _, observed_stale = await nws.get_observations(stationId, key)
+            observed = nws.observed_hours(records, units, tz, since)
+        except nws.UpstreamError:
+            observed = None  # the chart shows the forecast alone
+
+    return HourlyForecastResponse(
+        covered=True,
+        data=HourlyForecast(
+            office=gp.office,
+            gridX=gp.x,
+            gridY=gp.y,
+            updateTime=grid.get("updateTime"),
+            fetchedAt=nws.iso_utc(fetched_at),
+            stale=stale,
+            timeZone=gp.time_zone,
+            units=units,
+            hours=nws.expand_hourly(grid, units, tz, since),
+            precipPeriods=nws.amount_periods(
+                grid.get("quantitativePrecipitation"), nws.rain_mm_to, units, tz, since
+            ),
+            snowPeriods=nws.amount_periods(
+                grid.get("snowfallAmount"), nws.snow_mm_to, units, tz, since
+            ),
+            stationId=stationId,
+            observed=observed,
+            observedStale=observed_stale,
+        ),
+    )
+
+
+@router.get("/forecastlog/stats", response_model=ForecastLogStats)
+async def forecastlog_stats() -> ForecastLogStats:
+    """What the forecast / observation log holds (for checking that logging works)."""
+    return await asyncio.to_thread(forecast_log.stats)
