@@ -11,6 +11,7 @@ import { basemapUrlTemplate } from './BasemapLayer';
 import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
+import { FrameLag } from './frameLag';
 import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
@@ -32,6 +33,42 @@ interface CamAnim {
   dur: number;
 }
 
+/**
+ * Native (expo-gl): frames a view's overlays trail the camera so they show
+ * with the GL frame they belong to. `endFrameEXP()` only queues the frame: the
+ * GL thread runs it and the GLView presents it on its next CADisplayLink tick,
+ * about one display frame after a React commit made at the same time would
+ * appear. Web presents canvas and DOM together (0, and notified immediately).
+ */
+export const NATIVE_OVERLAY_LAG_FRAMES = 1;
+
+interface CameraSnapshot {
+  center: LngLat;
+  zoom: number;
+  bearing: number;
+  pitch: number;
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+function snapshot(c: RadarCamera): CameraSnapshot {
+  return {
+    center: { ...c.center },
+    zoom: c.zoom,
+    bearing: c.bearing,
+    pitch: c.pitch,
+    width: c.width,
+    height: c.height,
+    pixelRatio: c.pixelRatio,
+  };
+}
+
+function applySnapshot(c: RadarCamera, s: CameraSnapshot): void {
+  c.setViewport(s.width, s.height, s.pixelRatio);
+  c.jumpTo({ center: s.center, zoom: s.zoom, bearing: s.bearing, pitch: s.pitch });
+}
+
 export interface GLHostContext {
   renderer: THREE.WebGLRenderer;
   width: number;
@@ -42,6 +79,15 @@ export interface GLHostContext {
 
 export class RadarController {
   readonly camera = new RadarCamera();
+  /**
+   * The camera of the frame on screen, for overlays (location markers, pin).
+   * Web: the live camera. Native: a snapshot taken when the frame was
+   * rendered, published `NATIVE_OVERLAY_LAG_FRAMES` ticks later.
+   */
+  private readonly _overlayCamera = new RadarCamera();
+  /** null: notify view listeners synchronously (web). Else overlays trail by its lag (native). */
+  private readonly _overlayLag: FrameLag<CameraSnapshot> | null;
+  private _viewportDirty = false;
   readonly engine: RadarEngine;
   readonly scene: RadarScene;
 
@@ -66,6 +112,7 @@ export class RadarController {
     scheme?: ColorScheme;
     initial?: { center?: LngLat; zoom?: number };
   }) {
+    this._overlayLag = Platform.OS === 'web' ? null : new FrameLag<CameraSnapshot>(NATIVE_OVERLAY_LAG_FRAMES);
     this._apiBase = opts.apiBase;
     this._config = opts.config;
     this._scheme = opts.scheme ?? 'dark';
@@ -89,6 +136,7 @@ export class RadarController {
         zoom: opts.initial.zoom,
       });
     }
+    applySnapshot(this._overlayCamera, snapshot(this.camera));
   }
 
   // ── GL lifecycle ─────────────────────────────────────────────────────
@@ -137,9 +185,29 @@ export class RadarController {
         this.scene.render();
         this._ctx.endFrame();
       }
+      this._afterFrame();
       this._rafId = requestAnimationFrame(tick);
     };
     this._rafId = requestAnimationFrame(tick);
+  }
+
+  /**
+   * Native: once per render-loop tick, after the frame is submitted, hand the
+   * camera it was drawn with to the overlays (after the lag) and notify view
+   * listeners, instead of on every gesture event. Overlays then move with the
+   * GL frame instead of ahead of it, and React re-renders at most once per
+   * frame however many touch events arrive.
+   */
+  private _afterFrame(): void {
+    if (!this._overlayLag) return;
+    if (this._viewportDirty) {
+      this._viewportDirty = false;
+      this.engine.onViewportChange();
+    }
+    const ready = this._overlayLag.tick(() => snapshot(this.camera));
+    if (!ready) return;
+    applySnapshot(this._overlayCamera, ready);
+    this._fireView();
   }
 
   /**
@@ -220,6 +288,7 @@ export class RadarController {
     this._suspended = true;
     if (this._rafId != null) cancelAnimationFrame(this._rafId);
     this._rafId = null;
+    this._flushView();
     if (this.engine.playing) this.engine.pause();
     this.engine.stopAutoRefresh();
   }
@@ -320,8 +389,26 @@ export class RadarController {
 
   private _afterCameraChange(): void {
     this._needsRender = true;
-    this.engine.onViewportChange();
+    if (this._loopDeferred()) this._viewportDirty = true;
+    else this.engine.onViewportChange();
     this._notifyView();
+  }
+
+  /** Whether view notifications wait for the render loop (native, loop running). */
+  private _loopDeferred(): boolean {
+    return this._overlayLag != null && this._rafId != null;
+  }
+
+  /** Publish pending changes now (the loop is stopping or not running). */
+  private _flushView(): void {
+    const pending = this._overlayLag?.pending ?? false;
+    if (this._viewportDirty) {
+      this._viewportDirty = false;
+      this.engine.onViewportChange();
+    }
+    this._overlayLag?.clear();
+    applySnapshot(this._overlayCamera, snapshot(this.camera));
+    if (pending) this._fireView();
   }
 
   // ── Readout helpers ───────────────────────────────────────────────────
@@ -333,6 +420,15 @@ export class RadarController {
   }
 
   private _notifyView(): void {
+    if (this._loopDeferred()) {
+      this._overlayLag!.mark();
+      return;
+    }
+    applySnapshot(this._overlayCamera, snapshot(this.camera));
+    this._fireView();
+  }
+
+  private _fireView(): void {
     for (const l of this._viewListeners) l();
   }
 
@@ -341,9 +437,12 @@ export class RadarController {
     return this.camera.unproject(x, y);
   }
 
-  /** lng/lat to screen px, or null when off-screen. */
+  /**
+   * lng/lat to screen px on the frame being shown (overlays), or null when
+   * off-screen. On native this trails the live camera by the overlay lag.
+   */
   lngLatToScreen(lng: number, lat: number): { x: number; y: number } | null {
-    return this.camera.project(lng, lat);
+    return this._overlayLag == null ? this.camera.project(lng, lat) : this._overlayCamera.project(lng, lat);
   }
 
   /** Raw byte of the active 2D product under a lng/lat for the frame being shown. */

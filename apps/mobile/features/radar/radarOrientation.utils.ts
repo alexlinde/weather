@@ -58,21 +58,92 @@ export function classifyTwoFinger(
   return Math.abs(ty) > 1.5 * Math.abs(tx) ? 'tilt' : 'zoomRotate';
 }
 
-/** Twist (radians) a pinch must pass before it rotates the map: ~20° from rest, ~35° once a zoom is under way. */
-export const ROTATE_THRESHOLD_RAD = (20 * Math.PI) / 180;
-export const ROTATE_THRESHOLD_ZOOMING_RAD = (35 * Math.PI) / 180;
-/** Pinch scale change (|log2|) that counts as "already zooming" (~10 %). */
-const ZOOMING_LOG2 = 0.15;
+const DEG = Math.PI / 180;
+/** Twist from the gesture start before the map turns, while the pinch has not zoomed (~20°). */
+export const ROTATE_THRESHOLD_RAD = 20 * DEG;
+/** Twist needed once the pinch has clearly zoomed (latched for the rest of the gesture): ~45°. */
+export const ROTATE_THRESHOLD_ZOOMED_RAD = 45 * DEG;
+/** Zoom (|log2 scale|, max so far) after which the gesture counts as a zoom: ~15 %. */
+export const ZOOM_LATCH_LOG2 = 0.2;
+/**
+ * Finger travel (px along the circle the two fingers span) a twist must make
+ * before it can rotate (MapLibre's rule): with fingers close together a few px
+ * of drift is a large angle, so the angular threshold grows as the span shrinks.
+ */
+export const ROTATE_ARC_PX = 25;
 
 /**
- * Rotation lock for two-finger gestures (as Apple / Google Maps and MapLibre do):
- * the map starts turning only once the twist passes the threshold, and a higher
- * one applies when the pinch is already zooming, so a zoom does not drift the
- * bearing. Once engaged it stays engaged until the fingers lift.
+ * Rotation lock for a two-finger gesture (one instance per gesture; `reset`
+ * when the fingers go down). Mirrors Apple Maps / MapLibre:
+ *  - the map turns only once the twist since the gesture began passes
+ *    `ROTATE_THRESHOLD_RAD` and the finger-span arc threshold;
+ *  - once the pinch has zoomed past `ZOOM_LATCH_LOG2` without rotating, the
+ *    gesture is a zoom: rotation then needs `ROTATE_THRESHOLD_ZOOMED_RAD`,
+ *    even if the fingers come back to the starting span (the latch uses the
+ *    largest zoom so far, so a pinch in-and-out cannot lower it);
+ *  - once engaged it stays engaged until the fingers lift and follows the
+ *    fingers from the engage point (no jump).
+ * Inputs may arrive in any order (RNGH delivers pinch and rotation updates
+ * separately): scale and span are remembered, rotation decides.
  */
-export function rotationEngaged(rotationRad: number, scale: number): boolean {
-  const zooming = Math.abs(Math.log2(scale > 0 ? scale : 1)) > ZOOMING_LOG2;
-  return Math.abs(rotationRad) > (zooming ? ROTATE_THRESHOLD_ZOOMING_RAD : ROTATE_THRESHOLD_RAD);
+export class RotationLock {
+  private _engaged = false;
+  private _zoomed = false;
+  private _maxZoomLog2 = 0;
+  private _minSpan = Infinity;
+  private _last = 0;
+
+  reset(): void {
+    this._engaged = false;
+    this._zoomed = false;
+    this._maxZoomLog2 = 0;
+    this._minSpan = Infinity;
+    this._last = 0;
+  }
+
+  get engaged(): boolean {
+    return this._engaged;
+  }
+
+  /** True once the gesture has been classified as a zoom (higher rotation threshold). */
+  get zoomLatched(): boolean {
+    return this._zoomed;
+  }
+
+  /** Pinch scale since the gesture began (1 = none). */
+  noteScale(scale: number): void {
+    if (!(scale > 0)) return;
+    this._maxZoomLog2 = Math.max(this._maxZoomLog2, Math.abs(Math.log2(scale)));
+    if (!this._engaged && this._maxZoomLog2 >= ZOOM_LATCH_LOG2) this._zoomed = true;
+  }
+
+  /** Distance between the two fingers (px), when known. */
+  noteSpan(px: number): void {
+    if (px > 0) this._minSpan = Math.min(this._minSpan, px);
+  }
+
+  /** Current angular threshold (radians). */
+  threshold(): number {
+    const base = this._zoomed ? ROTATE_THRESHOLD_ZOOMED_RAD : ROTATE_THRESHOLD_RAD;
+    const arc = Number.isFinite(this._minSpan) ? (2 * ROTATE_ARC_PX) / this._minSpan : 0;
+    return Math.max(base, arc);
+  }
+
+  /**
+   * Feed the rotation since the gesture began (radians); returns the step to
+   * apply to the bearing (0 while locked).
+   */
+  update(rotationRad: number): number {
+    if (!this._engaged) {
+      if (Math.abs(rotationRad) <= this.threshold()) return 0;
+      this._engaged = true;
+      this._last = rotationRad;
+      return 0;
+    }
+    const d = rotationRad - this._last;
+    this._last = rotationRad;
+    return d;
+  }
 }
 
 /** True when bearing is north (±0.5°) and pitch is the mode's default (±1°). */

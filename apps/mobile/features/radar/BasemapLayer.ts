@@ -11,6 +11,13 @@ import type { RadarConfig, TileCoord } from './types';
 
 const MIN_BASE_ZOOM = 2;
 const MAX_BASE_ZOOM = 16;
+/** Zoom levels up searched for a loaded ancestor to stand in for a missing tile. */
+const MAX_FALLBACK_UP = 4;
+
+/** Draw order of a stand-in tile: under the wanted zoom (0) and the radar (>= 1); nearer levels on top. */
+function fallbackOrder(dz: number): number {
+  return dz > 0 ? -1 - dz : -1;
+}
 
 /**
  * Raster basemap per color scheme. Dark: MapTiler streets-v2-dark / Carto
@@ -72,6 +79,12 @@ export class BasemapLayer {
   private _requestRepaint: () => void;
 
   private _meshes = new Map<string, THREE.Mesh>();
+  /**
+   * Stand-ins for wanted tiles whose texture has not arrived: loaded tiles of
+   * other zoom levels (ancestors when zooming in, children when zooming out),
+   * drawn beneath the wanted level so a zoom never shows the bare clear color.
+   */
+  private _fallback = new Map<string, THREE.Mesh>();
   private _textures = new Map<string, { tex: THREE.Texture; lu: number }>();
   private _loading = new Set<string>();
   private _visible: TileCoord[] = [];
@@ -114,7 +127,7 @@ export class BasemapLayer {
   setTint(tint: number): void {
     if (tint === this._tint) return;
     this._tint = tint;
-    for (const mesh of this._meshes.values()) {
+    for (const mesh of [...this._meshes.values(), ...this._fallback.values()]) {
       (mesh.material as THREE.MeshBasicMaterial).color.setScalar(tint);
     }
     this._requestRepaint();
@@ -154,6 +167,12 @@ export class BasemapLayer {
       this._rebuildMeshes();
     }
     this._assignTextures();
+    this._updateFallback();
+  }
+
+  /** Keys of the stand-in tiles currently drawn (tests). */
+  get fallbackKeys(): string[] {
+    return [...this._fallback.keys()];
   }
 
   private _texKey(z: number, x: number, y: number): string {
@@ -165,32 +184,88 @@ export class BasemapLayer {
     const wanted = new Set(this._visible.map((t) => this._texKey(t.z, t.x, t.y)));
     for (const [k, mesh] of this._meshes) {
       if (!wanted.has(k)) {
-        this._scene.remove(mesh);
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
+        this._removeMesh(mesh);
         this._meshes.delete(k);
       }
     }
     for (const { z, x, y } of this._visible) {
       const k = this._texKey(z, x, y);
       if (this._meshes.has(k)) continue;
-      const geo = buildGroundQuad(z, x, y);
-      const mat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-        opacity: 1,
-      });
-      mat.color.setScalar(this._tint);
-      mat.map = null;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.matrixAutoUpdate = false;
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 0; // beneath radar meshes (renderOrder >= 1)
+      const mesh = this._makeMesh(z, x, y, 0, null); // beneath radar meshes (renderOrder >= 1)
       mesh.visible = false;
-      this._scene.add(mesh);
       this._meshes.set(k, mesh);
       this._load(z, x, y);
+    }
+  }
+
+  private _makeMesh(z: number, x: number, y: number, renderOrder: number, tex: THREE.Texture | null): THREE.Mesh {
+    const mat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      opacity: 1,
+    });
+    mat.color.setScalar(this._tint);
+    mat.map = tex;
+    const mesh = new THREE.Mesh(buildGroundQuad(z, x, y), mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = renderOrder;
+    this._scene.add(mesh);
+    return mesh;
+  }
+
+  private _removeMesh(mesh: THREE.Mesh): void {
+    this._scene.remove(mesh);
+    mesh.geometry.dispose();
+    (mesh.material as THREE.Material).dispose();
+  }
+
+  /**
+   * Which loaded tiles stand in for the wanted tiles still loading: the nearest
+   * loaded ancestor (up to MAX_FALLBACK_UP levels) plus any loaded children
+   * one level down. Wanted tiles draw over them as they arrive.
+   */
+  private _wantedFallback(): Map<string, { z: number; x: number; y: number; order: number }> {
+    const out = new Map<string, { z: number; x: number; y: number; order: number }>();
+    for (const { z, x, y } of this._visible) {
+      if (this._textures.has(this._texKey(z, x, y))) continue;
+      for (let dz = 1; dz <= MAX_FALLBACK_UP && z - dz >= MIN_BASE_ZOOM; dz++) {
+        const az = z - dz;
+        const ax = x >> dz;
+        const ay = y >> dz;
+        const k = this._texKey(az, ax, ay);
+        if (this._textures.has(k)) {
+          out.set(k, { z: az, x: ax, y: ay, order: fallbackOrder(dz) });
+          break;
+        }
+      }
+      if (z + 1 > MAX_BASE_ZOOM) continue;
+      for (let i = 0; i < 4; i++) {
+        const cx = x * 2 + (i & 1);
+        const cy = y * 2 + (i >> 1);
+        const k = this._texKey(z + 1, cx, cy);
+        if (this._textures.has(k)) out.set(k, { z: z + 1, x: cx, y: cy, order: fallbackOrder(0) });
+      }
+    }
+    return out;
+  }
+
+  private _updateFallback(): void {
+    const wanted = this._wantedFallback();
+    for (const [k, mesh] of this._fallback) {
+      if (!wanted.has(k)) {
+        this._removeMesh(mesh);
+        this._fallback.delete(k);
+      }
+    }
+    const now = Date.now();
+    for (const [k, t] of wanted) {
+      const entry = this._textures.get(k);
+      if (!entry) continue;
+      entry.lu = now;
+      if (this._fallback.has(k)) continue;
+      this._fallback.set(k, this._makeMesh(t.z, t.x, t.y, t.order, entry.tex));
     }
   }
 
@@ -235,6 +310,7 @@ export class BasemapLayer {
     if (this._textures.size <= this._maxTextures) return;
     const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
     const visibleKeys = new Set(this._visible.map((t) => this._texKey(t.z, t.x, t.y)));
+    for (const k of this._fallback.keys()) visibleKeys.add(k);
     for (const [k, e] of arr) {
       if (this._textures.size <= this._maxTextures) break;
       if (visibleKeys.has(k)) continue;
@@ -244,12 +320,9 @@ export class BasemapLayer {
   }
 
   private _clearAll(): void {
-    for (const [, mesh] of this._meshes) {
-      this._scene.remove(mesh);
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
-    }
+    for (const mesh of [...this._meshes.values(), ...this._fallback.values()]) this._removeMesh(mesh);
     this._meshes.clear();
+    this._fallback.clear();
     for (const [, e] of this._textures) e.tex.dispose();
     this._textures.clear();
     this._loading.clear();

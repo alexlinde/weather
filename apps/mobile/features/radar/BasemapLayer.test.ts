@@ -3,7 +3,8 @@ import * as THREE from 'three';
 
 import { BasemapLayer, basemapUrlTemplate } from './BasemapLayer';
 import { RadarCamera } from './RadarCamera';
-import { LIGHT_BASEMAP_TINT, radarGLTheme } from './radarTheme';
+import { LIGHT_BASEMAP_TINT, radarGLTheme, tintHex } from './radarTheme';
+import { palette } from '../../shared/theme/theme';
 
 interface FakeTex {
   url: string;
@@ -118,7 +119,89 @@ describe('BasemapLayer scheme swap', () => {
   });
 });
 
+describe('BasemapLayer zoom fallback (no clear-color flash)', () => {
+  const visibleMeshes = (scene: THREE.Scene) =>
+    scene.children.filter((m) => m.visible && ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).map);
+
+  it('keeps drawing the loaded parent level while the zoomed-in tiles load', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: 't/{z}/{x}/{y}', isMobile: false, requestRepaint: () => {} });
+    const cam = camera();
+    layer.update(cam);
+    await flushLoads();
+    expect(layer.fallbackKeys).toEqual([]);
+
+    cam.jumpTo({ zoom: 8 });
+    layer.update(cam);
+    // z8 tiles requested but not loaded: z7 tiles stand in, under the wanted level.
+    expect(pending.length).toBeGreaterThan(0);
+    expect(layer.fallbackKeys.length).toBeGreaterThan(0);
+    expect(layer.fallbackKeys.every((k) => k.startsWith('7/'))).toBe(true);
+    const stand = visibleMeshes(scene);
+    expect(stand.length).toBe(layer.fallbackKeys.length);
+    expect(stand.every((m) => m.renderOrder < 0)).toBe(true);
+
+    await flushLoads();
+    layer.update(cam);
+    expect(layer.fallbackKeys).toEqual([]);
+    expect(visibleMeshes(scene).every((m) => m.renderOrder === 0)).toBe(true);
+  });
+
+  it('uses an ancestor several levels up on a fast zoom-in', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: 't/{z}/{x}/{y}', isMobile: false, requestRepaint: () => {} });
+    const cam = camera();
+    layer.update(cam);
+    await flushLoads();
+    cam.jumpTo({ zoom: 10 });
+    layer.update(cam);
+    expect(layer.fallbackKeys.length).toBeGreaterThan(0);
+    expect(layer.fallbackKeys.every((k) => k.startsWith('7/'))).toBe(true);
+  });
+
+  it('uses the loaded child level while zooming out', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: 't/{z}/{x}/{y}', isMobile: false, requestRepaint: () => {} });
+    const cam = camera();
+    cam.jumpTo({ zoom: 8 });
+    layer.update(cam);
+    await flushLoads();
+    cam.jumpTo({ zoom: 7 });
+    layer.update(cam);
+    expect(layer.fallbackKeys.length).toBeGreaterThan(0);
+    expect(layer.fallbackKeys.every((k) => k.startsWith('8/'))).toBe(true);
+  });
+
+  it('never evicts a texture that is standing in', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: 't/{z}/{x}/{y}', isMobile: true, requestRepaint: () => {} });
+    const cam = camera();
+    layer.update(cam);
+    await flushLoads();
+    const parents = created.slice();
+    for (const z of [8, 9]) {
+      cam.jumpTo({ zoom: z });
+      layer.update(cam);
+    }
+    await flushLoads();
+    for (const t of parents) {
+      if (layer.fallbackKeys.some((k) => t.url.endsWith(k))) expect(t.dispose).not.toHaveBeenCalled();
+    }
+    layer.dispose();
+    expect(scene.children.length).toBe(0);
+  });
+});
+
 describe('radarGLTheme', () => {
+  it('clears to surface-2 under the basemap tint (no bright flash in light mode)', () => {
+    expect(radarGLTheme('dark').clearColor).toBe(palette.dark['surface-2']);
+    const light = radarGLTheme('light').clearColor;
+    expect(light).toBe(tintHex(palette.light['surface-2'], LIGHT_BASEMAP_TINT));
+    const lum = (h: string) => parseInt(h.slice(1, 3), 16);
+    expect(lum(light)).toBeLessThan(lum(palette.light['surface-2']) - 20);
+    expect(tintHex('#808080', 1)).toBe('#808080');
+  });
+
   it('derives GL chrome colors from the scheme', () => {
     const dark = radarGLTheme('dark');
     const light = radarGLTheme('light');

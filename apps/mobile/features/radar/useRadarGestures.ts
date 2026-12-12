@@ -29,12 +29,22 @@
  *    `onInteraction(true/false)` brackets every active map gesture so the
  *    parent can lock its scroll view meanwhile.
  *
+ * Two-finger gestures never drop the pin (`TouchSequence`): the tap and the
+ * long-press drag act only when no second pointer touched during the sequence.
+ * On iOS both could otherwise fire at the end of / during a twist or pinch:
+ * the tap and long-press recognizers track the centroid of all touches, which
+ * a twist keeps still, and RNGH's `activateAfterLongPress` forces the pan
+ * ACTIVE after the delay whatever `maxPointers` says.
+ *
+ * Rotation lock: `RotationLock` (radarOrientation.utils.ts) decides when a
+ * twist turns the map; a pinch that zooms latches it to a high threshold.
+ *
  * Handlers run on the JS thread (`runOnJS(true)`) so they can call straight into
  * the controller's camera math.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { Platform } from 'react-native';
-import { Gesture, MouseButton } from 'react-native-gesture-handler';
+import { Gesture, MouseButton, type GestureTouchEvent } from 'react-native-gesture-handler';
 
 import type { RadarController } from './RadarController';
 import type { RadarReadoutStore } from './radarReadout.store';
@@ -43,8 +53,9 @@ import {
   bearingAfterRotation,
   classifyTwoFinger,
   pitchAfterDrag,
-  rotationEngaged,
+  RotationLock,
 } from './radarOrientation.utils';
+import { TouchSequence } from './touchSequence';
 
 /** Web right-drag: degrees of bearing per px of horizontal movement. */
 const RIGHT_DRAG_BEARING_PER_PX = 0.4;
@@ -56,6 +67,12 @@ export type RadarGestureMode = 'map' | 'page';
 /** Pointers needed to pan: two on a native page (one finger scrolls the page). */
 export function panPointers(mode: RadarGestureMode, os: string = Platform.OS): number {
   return mode === 'page' && os !== 'web' ? 2 : 1;
+}
+
+/** Distance between the first two touches (px), or 0 with fewer than two. */
+export function touchSpan(touches: readonly { x: number; y: number }[]): number {
+  if (touches.length < 2) return 0;
+  return Math.hypot(touches[1].x - touches[0].x, touches[1].y - touches[0].y);
 }
 
 /** Whether map gestures lock the page scroll (native page mode only). */
@@ -73,8 +90,8 @@ export function useRadarGestures(
     lastX: 0,
     lastY: 0,
     lastScale: 1,
-    lastRotation: 0,
-    rotating: false,
+    rotationLock: new RotationLock(),
+    seq: new TouchSequence(),
     lastTiltY: 0,
     twoScale: 1,
     twoRotation: 0,
@@ -122,6 +139,12 @@ export function useRadarGestures(
     const onTouchesUp = (e: { numberOfTouches: number; changedTouches: unknown[] }) => {
       if (e.numberOfTouches <= e.changedTouches.length) release();
     };
+    // Every gesture sees the same touches: any of them can record the sequence.
+    const onTouchesDown = (e: GestureTouchEvent) => {
+      // First pointer(s) of a new sequence: forget the previous gesture.
+      if (e.numberOfTouches <= e.changedTouches.length) s.rotationLock.reset();
+      s.seq.down(e.numberOfTouches, e.changedTouches.length);
+    };
     const pointers = panPointers(mode);
 
     const placePin = (x: number, y: number, drop = false) => {
@@ -156,6 +179,7 @@ export function useRadarGestures(
         if (panTracking) end();
         panTracking = false;
       })
+      .onTouchesDown(onTouchesDown)
       .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
@@ -165,9 +189,11 @@ export function useRadarGestures(
         s.twoScale = 1;
         s.twoRotation = 0;
         s.twoMode = null;
+        s.rotationLock.reset();
       })
       .onStart(() => {
         pinchTracking = true;
+        s.seq.markMulti();
         begin();
       })
       .onFinalize(() => {
@@ -177,14 +203,17 @@ export function useRadarGestures(
       .onUpdate((e) => {
         if (!controller || e.scale <= 0) return;
         s.twoScale = e.scale;
+        s.rotationLock.noteScale(e.scale);
         if (orient && s.twoMode === 'tilt') {
           s.lastScale = e.scale;
           return;
         }
         const dZoom = Math.log2(e.scale / s.lastScale);
+        if (dZoom !== 0) s.seq.markMoved();
         controller.zoomAround(e.focalX, e.focalY, dZoom);
         s.lastScale = e.scale;
       })
+      .onTouchesDown(onTouchesDown)
       .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
@@ -192,52 +221,66 @@ export function useRadarGestures(
       .maxDuration(300)
       .maxDistance(10)
       .onEnd((e, success) => {
-        if (success) placePin(e.x, e.y, true);
+        if (success && s.seq.singleTapAllowed(e.numberOfPointers)) placePin(e.x, e.y, true);
       })
+      .onTouchesDown(onTouchesDown)
       .runOnJS(true);
 
     // Pan that only activates after a long press (fails if the finger moves first).
+    // One finger only: a second pointer fails it, and a forced activation
+    // during a two-finger gesture (see the header) is ignored.
+    let dragAllowed = false;
     const pinDrag = Gesture.Pan()
       .maxPointers(1)
       .activateAfterLongPress(PIN_LONG_PRESS_MS)
+      .onTouchesDown((e, manager) => {
+        onTouchesDown(e);
+        if (e.numberOfTouches > 1) {
+          dragAllowed = false;
+          manager.fail();
+        }
+      })
       .onStart((e) => {
+        dragAllowed = s.seq.singleTapAllowed(e.numberOfPointers);
+        if (!dragAllowed) return;
         dragTracking = true;
         begin();
         placePin(e.x, e.y, true);
       })
-      .onUpdate((e) => placePin(e.x, e.y))
+      .onUpdate((e) => {
+        if (dragAllowed && s.seq.singleTapAllowed(e.numberOfPointers)) placePin(e.x, e.y);
+      })
       .onFinalize(() => {
         if (dragTracking) end();
         dragTracking = false;
+        dragAllowed = false;
       })
       .onTouchesUp(onTouchesUp)
       .runOnJS(true);
 
     if (!orient) return Gesture.Race(pinDrag, Gesture.Simultaneous(pan, pinch), tap);
 
+    const noteSpan = (e: GestureTouchEvent) => {
+      const span = touchSpan(e.allTouches);
+      if (span > 0) s.rotationLock.noteSpan(span);
+    };
     const rotation = Gesture.Rotation()
-      .onBegin(() => {
-        s.lastRotation = 0;
-        s.rotating = false;
-      })
+      .onStart(() => s.seq.markMulti())
       .onUpdate((e) => {
         if (!controller) return;
         s.twoRotation = e.rotation;
         if (s.twoMode === 'tilt') return;
         // Rotation lock: no turning until the twist passes the threshold; then follow from there (no jump).
-        if (!s.rotating) {
-          if (!rotationEngaged(e.rotation, s.twoScale)) return;
-          s.rotating = true;
-          s.lastRotation = e.rotation;
-          return;
-        }
-        const d = e.rotation - s.lastRotation;
-        s.lastRotation = e.rotation;
+        const d = s.rotationLock.update(e.rotation);
+        if (d === 0) return;
+        s.seq.markMoved();
         controller.setOrientation({ bearing: bearingAfterRotation(controller.camera.bearing, d) });
       })
-      .onFinalize(() => {
-        s.rotating = false;
+      .onTouchesDown((e) => {
+        onTouchesDown(e);
+        noteSpan(e);
       })
+      .onTouchesMove(noteSpan)
       .runOnJS(true);
 
     const tilt = Gesture.Pan()
@@ -252,6 +295,8 @@ export function useRadarGestures(
         const dy = e.translationY - s.lastTiltY;
         s.lastTiltY = e.translationY;
         if (s.twoMode !== 'tilt') return;
+        s.seq.markMulti();
+        if (dy !== 0) s.seq.markMoved();
         const mode3 = controller.engine.viewMode;
         controller.setOrientation({ pitch: pitchAfterDrag(controller.camera.pitch, dy, mode3) });
       })
@@ -286,7 +331,7 @@ export function useRadarGestures(
       .numberOfTaps(2)
       .maxDistance(20)
       .onEnd((e, success) => {
-        if (success) controller?.zoomAround(e.x, e.y, 1);
+        if (success && s.seq.singleTapAllowed(e.numberOfPointers)) controller?.zoomAround(e.x, e.y, 1);
       })
       .runOnJS(true);
 
@@ -295,8 +340,9 @@ export function useRadarGestures(
       .maxDuration(250)
       .maxDistance(10)
       .onEnd((e, success) => {
-        if (success) controller?.zoomAround(e.x, e.y, -1);
+        if (success && s.seq.twoFingerTapAllowed()) controller?.zoomAround(e.x, e.y, -1);
       })
+      .onTouchesDown(onTouchesDown)
       .runOnJS(true);
 
     return Gesture.Race(

@@ -9,7 +9,8 @@ import { radarKeyAction } from './radarKeys.utils';
 import {
   bearingAfterRotation,
   classifyTwoFinger,
-  rotationEngaged,
+  RotationLock,
+  ROTATE_THRESHOLD_ZOOMED_RAD,
   defaultPitch,
   isDefaultOrientation,
   MAX_PITCH,
@@ -152,16 +153,103 @@ describe('keyboard shortcuts', () => {
 
 describe('rotation lock', () => {
   const deg = (d: number) => (d * Math.PI) / 180;
-  it('ignores small twists and engages past 20 degrees from rest', () => {
-    expect(rotationEngaged(deg(10), 1)).toBe(false);
-    expect(rotationEngaged(deg(-19), 1.05)).toBe(false);
-    expect(rotationEngaged(deg(21), 1)).toBe(true);
-    expect(rotationEngaged(deg(-21), 1)).toBe(true);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+  /**
+   * Feed a two-finger gesture as RNGH delivers it: per step a pinch update
+   * (scale), a touch move (finger span) and a rotation update (radians since
+   * the start). Returns the total bearing change applied (degrees).
+   */
+  function run(steps: { scale: number; rotDeg: number; span?: number }[], lock = new RotationLock()): number {
+    let applied = 0;
+    for (const st of steps) {
+      lock.noteScale(st.scale);
+      if (st.span) lock.noteSpan(st.span);
+      applied += lock.update(deg(st.rotDeg));
+    }
+    return (applied * 180) / Math.PI;
+  }
+
+  /** A pinch from scale 1 to `to` over `n` steps whose fingers drift `drift` degrees (with jitter). */
+  function pinch(to: number, drift: number, n = 40, span0 = 120): { scale: number; rotDeg: number; span: number }[] {
+    return Array.from({ length: n }, (_, i) => {
+      const t = (i + 1) / n;
+      const jitter = i % 2 === 0 ? 2 : -2;
+      return { scale: lerp(1, to, t), rotDeg: drift * t + jitter, span: span0 * lerp(1, to, t) };
+    });
+  }
+
+  it('a pinch-out to 2.5x whose fingers drift 10-25 degrees never rotates', () => {
+    for (const drift of [10, 15, 20, 25, -25]) {
+      expect(run(pinch(2.5, drift))).toBe(0);
+    }
   });
-  it('needs a bigger twist (35 degrees) once the pinch is zooming', () => {
-    expect(rotationEngaged(deg(25), 1.5)).toBe(false);
-    expect(rotationEngaged(deg(25), 0.6)).toBe(false);
-    expect(rotationEngaged(deg(36), 1.5)).toBe(true);
+
+  it('a pinch-in to 0.4x with drift does not rotate either', () => {
+    expect(run(pinch(0.4, 25, 40, 300))).toBe(0);
+  });
+
+  it('drift that front-loads the twist before the zoom registers does not rotate', () => {
+    // RNGH can deliver the twist before the pinch has reported much scale.
+    const steps = [
+      { scale: 1.0, rotDeg: 8, span: 90 },
+      { scale: 1.05, rotDeg: 15, span: 95 },
+      { scale: 1.12, rotDeg: 19, span: 100 },
+      { scale: 1.3, rotDeg: 24, span: 117 },
+      { scale: 1.8, rotDeg: 30, span: 160 },
+      { scale: 2.5, rotDeg: 38, span: 225 },
+    ];
+    expect(run(steps)).toBe(0);
+  });
+
+  it('once the pinch has zoomed, only a large twist (> 45 degrees) rotates', () => {
+    const lock = new RotationLock();
+    run(pinch(2, 10), lock);
+    expect(lock.zoomLatched).toBe(true);
+    expect(run([{ scale: 2, rotDeg: 44 }], lock)).toBe(0);
+    expect(lock.engaged).toBe(false);
+    expect(run([{ scale: 2, rotDeg: 50 }, { scale: 2, rotDeg: 70 }], lock)).toBeCloseTo(20, 5);
+  });
+
+  it('the zoom latch holds even if the fingers come back to the start span', () => {
+    const lock = new RotationLock();
+    run([...pinch(1.6, 5), ...pinch(1, 5)].map((st, i) => (i >= 40 ? { ...st, scale: 1.6 - (st.scale - 1) } : st)), lock);
+    expect(lock.zoomLatched).toBe(true);
+    expect(run([{ scale: 1, rotDeg: 30 }], lock)).toBe(0);
+  });
+
+  it('a deliberate twist with little scale change rotates, following the fingers without a jump', () => {
+    const steps = Array.from({ length: 30 }, (_, i) => ({ scale: 1 + 0.002 * i, rotDeg: 2 * (i + 1), span: 180 }));
+    // Engages past 20 degrees, then follows the remaining 40 degrees.
+    expect(run(steps)).toBeCloseTo(60 - 22, 5);
+    expect(run(steps.map((st) => ({ ...st, rotDeg: -st.rotDeg })))).toBeCloseTo(-(60 - 22), 5);
+  });
+
+  it('a twist first keeps rotating when the user then zooms', () => {
+    const lock = new RotationLock();
+    run([{ scale: 1, rotDeg: 10, span: 200 }, { scale: 1.02, rotDeg: 25, span: 200 }], lock);
+    expect(lock.engaged).toBe(true);
+    expect(run([{ scale: 2, rotDeg: 35 }, { scale: 3, rotDeg: 40 }], lock)).toBeCloseTo(15, 5);
+  });
+
+  it('fingers close together need a larger angle (finger travel, not just angle)', () => {
+    // 40 px apart: 25 px of arc is ~72 degrees.
+    expect(run([{ scale: 1.02, rotDeg: 30, span: 40 }])).toBe(0);
+    const lock = new RotationLock();
+    lock.noteSpan(40);
+    expect(lock.threshold()).toBeGreaterThan(ROTATE_THRESHOLD_ZOOMED_RAD);
+    // Wide apart, the 20 degree floor applies.
+    const wide = new RotationLock();
+    wide.noteSpan(400);
+    expect(wide.threshold()).toBeCloseTo(deg(20), 5);
+  });
+
+  it('reset starts a fresh gesture', () => {
+    const lock = new RotationLock();
+    run(pinch(2.5, 0), lock);
+    lock.reset();
+    expect(lock.zoomLatched).toBe(false);
+    expect(run([{ scale: 1, rotDeg: 21, span: 200 }, { scale: 1, rotDeg: 31, span: 200 }], lock)).toBeCloseTo(10, 5);
   });
 });
 
