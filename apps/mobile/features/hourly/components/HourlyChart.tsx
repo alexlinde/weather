@@ -164,7 +164,6 @@ function Legend({ colors }: { colors: { temp: string; dew: string; rain: string;
   );
   return (
     <View className="mt-1 flex-row flex-wrap px-3" testID="hourly-legend">
-      {item('obs', 'Observed', <Line x1={1} x2={15} y1={5} y2={5} stroke={colors.line} strokeWidth={2} />)}
       {item('nws', 'NWS', <Line x1={1} x2={15} y1={5} y2={5} stroke={colors.line} strokeWidth={1.5} strokeDasharray={NWS_DASH} />)}
       {item('temp', 'Temp', <Rect x={3} y={2} width={10} height={6} rx={2} fill={colors.temp} />)}
       {item('dew', 'Dew pt', <Rect x={3} y={2} width={10} height={6} rx={2} fill={colors.dew} />)}

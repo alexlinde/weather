@@ -32,7 +32,7 @@ readout (time, Temp / Dew "obs 18° · NWS 21° (−3°)", Precip chance + the N
 colors in `SERIES_COLORS`), past tinted `surface-2`, now line, precip panel (PoP faint, NWS hourly share of the
 period amount in rain `precip` / snow color, observed as a narrow `text-1` bar), wind arrows every 6 h, wind
 speed / gust panel); tap / drag (native responder) or hover (web pointer events) selects an hour, default is
-now; legend; source lines "NWS {office} · updated {time}" and "Observed: {station}". Outside the US: one line
+now; legend (NWS dashed + series colors; no "Observed" entry, the solid line is obvious); source lines "NWS {office} · updated {time}" and "Observed: {station}". Outside the US: one line
 "NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: precip % only when ≥ 20 %, then the day's rain and snow totals in their
 own columns with the units in a header row (rain in / mm, snow depth in / cm), high–low bars on a shared scale), `SunMoonSection`

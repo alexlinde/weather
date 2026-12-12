@@ -38,7 +38,7 @@ describe('HourlySection', () => {
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Now · 12 PM');
     expect(screen.getByTestId('hourly-source')).toHaveTextContent('NWS REV · updated 3:30 AM');
     expect(screen.getByTestId('hourly-observed-source')).toHaveTextContent('Observed: KCATRUCK306');
-    expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/Observed.*NWS.*Temp.*Dew pt.*Rain.*Snow/);
+    expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/^NWS.*Temp.*Dew pt.*Rain.*Snow/);
   });
 
   it('says when the location is outside NWS coverage', async () => {
