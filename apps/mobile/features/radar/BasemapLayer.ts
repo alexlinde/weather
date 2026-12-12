@@ -6,6 +6,7 @@ import * as THREE from 'three';
 
 import { loadRasterTexture } from './basemapTexture';
 import type { RadarCamera } from './RadarCamera';
+import { MAX_VISIBLE_BASEMAP_TILES, visibleTiles } from './tileSelection';
 import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, TileCoord } from './types';
 
@@ -76,6 +77,7 @@ export class BasemapLayer {
   // Bumped on every clear; in-flight loads from an older generation are discarded.
   private _generation = 0;
   private _maxTextures: number;
+  private _maxVisible: number;
   private _requestRepaint: () => void;
 
   private _meshes = new Map<string, THREE.Mesh>();
@@ -98,7 +100,9 @@ export class BasemapLayer {
     this._scene = scene;
     this._template = opts.template;
     this._tint = opts.tint ?? 1;
-    this._maxTextures = opts.isMobile ? 60 : 120;
+    // 512 px RGBA tiles: 1 MB of GPU memory each.
+    this._maxTextures = opts.isMobile ? 48 : 120;
+    this._maxVisible = opts.isMobile ? MAX_VISIBLE_BASEMAP_TILES.mobile : MAX_VISIBLE_BASEMAP_TILES.desktop;
     this._requestRepaint = opts.requestRepaint;
   }
 
@@ -134,28 +138,9 @@ export class BasemapLayer {
   }
 
   private _computeTiles(cam: RadarCamera): TileCoord[] {
-    const bounds = cam.getBounds();
-    const zoom = Math.round(cam.getZoom());
-    const z = Math.max(MIN_BASE_ZOOM, Math.min(MAX_BASE_ZOOM, zoom));
-    const n = 2 ** z;
-    const xMin = Math.max(0, Math.floor(((bounds.west + 180) / 360) * n));
-    const xMax = Math.min(n - 1, Math.floor(((bounds.east + 180) / 360) * n));
-    const latToY = (lat: number) => {
-      const rad = (lat * Math.PI) / 180;
-      return Math.floor(
-        ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-      );
-    };
-    const yMin = Math.max(0, latToY(bounds.north));
-    const yMax = Math.min(n - 1, latToY(bounds.south));
-    const tiles: TileCoord[] = [];
-    // Cap tile count to avoid runaway loads at extreme aspect ratios.
-    for (let x = xMin; x <= xMax && tiles.length < 64; x++) {
-      for (let y = yMin; y <= yMax && tiles.length < 64; y++) {
-        tiles.push({ z, x, y });
-      }
-    }
-    return tiles;
+    // Tiles touching the visible ground, nearest first, capped: under a 3D pitch the
+    // bounding box reached the old 64-tile cap (and that cap dropped tiles in x order).
+    return visibleTiles(cam, MIN_BASE_ZOOM, MAX_BASE_ZOOM, this._maxVisible);
   }
 
   update(cam: RadarCamera): void {
@@ -301,6 +286,11 @@ export class BasemapLayer {
     }
     this._loading.delete(k);
     if (!tex) return;
+    // The view moved on while it loaded (fast zoom / pan): don't cache it.
+    if (!this._meshes.has(k)) {
+      tex.dispose();
+      return;
+    }
     this._textures.set(k, { tex, lu: Date.now() });
     this._evict();
     this._requestRepaint();

@@ -1,0 +1,170 @@
+import { describe, expect, it, jest } from '@jest/globals';
+
+import { RadarCamera } from './RadarCamera';
+import { RequestLimiter } from './requestLimiter';
+import { MAX_VISIBLE_BASEMAP_TILES, MAX_VISIBLE_RADAR_TILES, rectIntersectsConvex, visibleTiles } from './tileSelection';
+
+const mockPendingFetches: { z: number; x: number; y: number; signal?: AbortSignal; resolve: (v: unknown) => void }[] = [];
+
+jest.mock('./decode', () => ({
+  ATLAS_WIDTH: 256,
+  ATLAS_HEIGHT: 2048,
+  COMPOSITE_HEIGHT: 256,
+  loadAtlasTexels: (_api: string, _f: unknown, z: number, x: number, y: number, signal?: AbortSignal) =>
+    new Promise<unknown>((resolve) => {
+      mockPendingFetches.push({ z, x, y, signal, resolve });
+      signal?.addEventListener('abort', () => resolve(null));
+    }),
+  loadProductTexels: () => Promise.resolve(null),
+  loadMotionTexels: () => Promise.resolve(null),
+  loadOverviewTexels: () => Promise.resolve(null),
+}));
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { TileTextureCache, isDisposedTexture } = require('./RadarScene') as typeof import('./RadarScene');
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function phoneCam(zoom: number, pitch: number, w = 430, h = 932): RadarCamera {
+  const c = new RadarCamera();
+  c.setViewport(w, h, 3);
+  c.jumpTo({ center: { lng: -97.5, lat: 35.5 }, zoom, pitch, bearing: 30 });
+  return c;
+}
+
+describe('visible tile selection (3D memory bound)', () => {
+  it('caps a pitched phone view that used to need ~700 tiles', () => {
+    const cap = MAX_VISIBLE_RADAR_TILES.mobile['3d'];
+    for (const zoom of [6, 7, 8, 9]) {
+      const tiles = visibleTiles(phoneCam(zoom, 70), 3, 8, cap);
+      expect(tiles.length).toBeGreaterThan(0);
+      expect(tiles.length).toBeLessThanOrEqual(cap);
+    }
+  });
+
+  it('keeps the tiles under the lower screen (near the viewer) when capping', () => {
+    const cam = phoneCam(8, 70);
+    const tiles = visibleTiles(cam, 3, 8, 12);
+    const m = cam.unprojectToMercator(215, 932 * 0.85)!;
+    const n = 2 ** 8;
+    expect(tiles).toContainEqual({ z: 8, x: Math.floor(m.x * n), y: Math.floor(m.y * n) });
+  });
+
+  it('a flat view keeps every tile on screen (no change for 2D)', () => {
+    const cam = phoneCam(7, 0);
+    const tiles = visibleTiles(cam, 3, 8, 1000);
+    // Every screen sample's tile is in the set.
+    const n = 2 ** 7;
+    for (let sx = 0; sx <= 430; sx += 43) {
+      for (let sy = 0; sy <= 932; sy += 93.2) {
+        const m = cam.unprojectToMercator(sx, sy)!;
+        expect(tiles).toContainEqual({ z: 7, x: Math.floor(m.x * n), y: Math.floor(m.y * n) });
+      }
+    }
+    expect(tiles.length).toBeLessThanOrEqual(MAX_VISIBLE_RADAR_TILES.mobile.composite);
+  });
+
+  it('caps basemap tiles under pitch too', () => {
+    expect(visibleTiles(phoneCam(9, 70), 2, 16, MAX_VISIBLE_BASEMAP_TILES.mobile).length).toBeLessThanOrEqual(
+      MAX_VISIBLE_BASEMAP_TILES.mobile,
+    );
+  });
+
+  it('rect / convex polygon overlap', () => {
+    const tri = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }];
+    expect(rectIntersectsConvex({ x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.2 }, tri)).toBe(true);
+    expect(rectIntersectsConvex({ x0: 0.8, y0: 0.8, x1: 0.9, y1: 0.9 }, tri)).toBe(false);
+  });
+});
+
+describe('RequestLimiter', () => {
+  it('runs at most max tasks and skips queued tasks that were aborted', async () => {
+    const lim = new RequestLimiter(2);
+    const resolvers: (() => void)[] = [];
+    let started = 0;
+    const task = () =>
+      new Promise<number>((r) => {
+        started += 1;
+        resolvers.push(() => r(1));
+      });
+    const ctrl = new AbortController();
+    const p1 = lim.run(task);
+    lim.run(task);
+    const p3 = lim.run(task, ctrl.signal);
+    const p4 = lim.run(task);
+    expect(started).toBe(2);
+    ctrl.abort();
+    resolvers[0]();
+    await p1;
+    await tick();
+    expect(await p3).toBeNull();
+    expect(started).toBe(3); // p3 skipped, p4 started
+    resolvers[2]();
+    expect(await p4).toBe(1);
+  });
+});
+
+describe('TileTextureCache memory', () => {
+  const frame = (i: number) => ({ timestamp: `2026-12-12T00:${String(i).padStart(2, '0')}:00Z` });
+
+  function cache(max: number, wanted?: (z: number, x: number, y: number) => boolean) {
+    return new TileTextureCache({
+      kind: 'atlas',
+      apiBase: 'http://x',
+      onLoad: () => {},
+      maxTextures: max,
+      limiter: new RequestLimiter(100),
+      wanted,
+    });
+  }
+
+  async function arrive() {
+    for (const f of mockPendingFetches.splice(0)) f.resolve(new Uint8Array(256 * 2048));
+    await tick();
+    await tick();
+  }
+
+  it('counts bytes, evicts LRU but never the pinned on-screen frames, and flags disposed textures', async () => {
+    const c = cache(2);
+    const tiles = [{ z: 8, x: 1, y: 1 }];
+    c.pinKeys([frame(0), frame(1)], tiles);
+    void c.load(frame(0), 8, 1, 1);
+    void c.load(frame(1), 8, 1, 1);
+    await arrive();
+    const t0 = c.get(frame(0), 8, 1, 1)!;
+    const t1 = c.get(frame(1), 8, 1, 1)!;
+    expect(c.bytes).toBe(2 * 256 * 2048);
+    // A prefetch arrives: the cache is full of pinned tiles, so it stays over cap rather than evict them.
+    void c.load(frame(2), 8, 1, 1);
+    await arrive();
+    expect(c.has(frame(0), 8, 1, 1)).toBe(true);
+    expect(c.has(frame(1), 8, 1, 1)).toBe(true);
+    // Unpinned: the least recently used goes, and is marked disposed.
+    c.unpinAll();
+    void c.load(frame(3), 8, 1, 1);
+    await arrive();
+    expect(c.size).toBe(2);
+    expect(c.bytes).toBe(2 * 256 * 2048);
+    // The prefetch that found no room was dropped; then one of the old frames went, flagged disposed.
+    expect(c.has(frame(2), 8, 1, 1)).toBe(false);
+    expect(c.has(frame(3), 8, 1, 1)).toBe(true);
+    expect([isDisposedTexture(t0), isDisposedTexture(t1)].filter(Boolean)).toHaveLength(1);
+  });
+
+  it('drops tiles the view no longer wants and aborts their fetches', async () => {
+    let wantedX = 1;
+    const c = cache(10, (_z, x) => x === wantedX);
+    void c.load(frame(0), 8, 1, 1);
+    void c.load(frame(0), 8, 2, 1);
+    wantedX = 2;
+    c.abortUnwanted((_z, x) => x === wantedX);
+    expect(mockPendingFetches.find((f) => f.x === 1)?.signal?.aborted).toBe(true);
+    await arrive();
+    expect(c.has(frame(0), 8, 1, 1)).toBe(false);
+    expect(c.has(frame(0), 8, 2, 1)).toBe(true);
+    wantedX = 3;
+    void c.load(frame(1), 8, 2, 1);
+    await arrive(); // arrives after the view moved on: not cached
+    expect(c.has(frame(1), 8, 2, 1)).toBe(false);
+  });
+});

@@ -179,6 +179,40 @@ export class RadarCamera {
     return { x, y };
   }
 
+  /**
+   * Visible ground quadrilateral in mercator [0,1] coordinates: the ground
+   * points of the screen corners (top-left, top-right, bottom-right,
+   * bottom-left), each top corner above the horizon walked back toward the
+   * screen center to the farthest ground point. Null if nothing hits the ground.
+   */
+  footprint(): { x: number; y: number }[] | null {
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const corners: Array<[number, number]> = [
+      [0, 0],
+      [this.width, 0],
+      [this.width, this.height],
+      [0, this.height],
+    ];
+    const out: { x: number; y: number }[] = [];
+    for (const [sx, sy] of corners) {
+      let m = this.unprojectToMercator(sx, sy);
+      if (!m) {
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 12; i++) {
+          const mid = (lo + hi) / 2;
+          if (this.unprojectToMercator(cx + (sx - cx) * mid, cy + (sy - cy) * mid)) lo = mid;
+          else hi = mid;
+        }
+        m = this.unprojectToMercator(cx + (sx - cx) * lo, cy + (sy - cy) * lo);
+      }
+      if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return null;
+      out.push(m);
+    }
+    return out;
+  }
+
   /** Bounding box of the visible ground area (over-estimates under high pitch). */
   getBounds(): GeoBounds {
     const corners: Array<[number, number]> = [
@@ -260,6 +294,53 @@ export class RadarCamera {
     const c = lngLatToMercator(this.center.lng, this.center.lat);
     this.center = mercatorToLngLat(c.x + (before.x - after.x), c.y + (before.y - after.y));
     this.center.lat = clampLat(this.center.lat);
+    this._dirty = true;
+  }
+
+  /**
+   * One gesture step as a single camera update: zoom by `dZoom`, turn the
+   * bearing by `dBearingDeg`, tilt by `dPitchDeg`, then (when `from`/`to` are
+   * given) move the center so the ground point that was under `from` is under
+   * `to`. Zoom and rotation therefore happen about `to` (the touch centroid),
+   * and a pure pan is `from` → `to` with no zoom / rotation. Non-finite input
+   * is ignored; the center move is clamped to two screens of ground per step
+   * (near the horizon a tiny finger move is a huge ground move).
+   */
+  applyGesture(step: {
+    from?: { x: number; y: number };
+    to?: { x: number; y: number };
+    dZoom: number;
+    dBearingDeg: number;
+    dPitchDeg: number;
+  }): void {
+    const { from, to } = step;
+    const dZoom = Number.isFinite(step.dZoom) ? step.dZoom : 0;
+    const dBearing = Number.isFinite(step.dBearingDeg) ? step.dBearingDeg : 0;
+    const dPitch = Number.isFinite(step.dPitchDeg) ? step.dPitchDeg : 0;
+    const pan =
+      !!from && !!to && Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(to.x) && Number.isFinite(to.y);
+    const before = pan ? this.unprojectToMercator(from!.x, from!.y) : null;
+    if (dZoom !== 0) this.zoom = this._clampZoom(this.zoom + dZoom);
+    if (dBearing !== 0) this.bearing = ((((this.bearing + dBearing) % 360) + 360) % 360);
+    if (dPitch !== 0) this.pitch = Math.max(0, Math.min(MAX_PITCH, this.pitch + dPitch));
+    this._dirty = true;
+    if (!before) return;
+    this._recompute();
+    const after = this.unprojectToMercator(to!.x, to!.y);
+    if (!after) return;
+    let dx = before.x - after.x;
+    let dy = before.y - after.y;
+    const maxStep = (2 * Math.hypot(this.width, this.height)) / this.worldSize;
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len)) return;
+    if (len > maxStep) {
+      dx *= maxStep / len;
+      dy *= maxStep / len;
+    }
+    const c = lngLatToMercator(this.center.lng, this.center.lat);
+    const next = mercatorToLngLat(c.x + dx, c.y + dy);
+    if (!Number.isFinite(next.lng) || !Number.isFinite(next.lat)) return;
+    this.center = { lng: next.lng, lat: clampLat(next.lat) };
     this._dirty = true;
   }
 

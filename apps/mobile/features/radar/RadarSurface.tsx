@@ -59,7 +59,7 @@ export function RadarSurface({
   // Hover is scoped to this view; the pin is shared with the other radar views.
   const [readout] = useState(() => createRadarReadoutStore({ sharedPin: true }));
   useEffect(() => linkSharedPin(readout), [readout]);
-  const gesture = useRadarGestures(radar.controller, readout, { mode: gestureMode, onInteraction });
+  const { gesture, onRightDrag } = useRadarGestures(radar.controller, readout, { mode: gestureMode, onInteraction });
   // Web, page mode: a plain wheel over the map scrolls the page; say how to zoom.
   const [wheelHint, setWheelHint] = useState(false);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,6 +111,7 @@ export function RadarSurface({
             onWheelZoom={(fx, fy, dz) => radar.controller.zoomAround(fx, fy, dz)}
             wheelMode={gestureMode === 'page' ? 'page' : 'zoom'}
             onWheelPassThrough={onWheelPassThrough}
+            onRightDrag={Platform.OS === 'web' ? onRightDrag : undefined}
             onHover={Platform.OS === 'web' ? onHover : undefined}
             onHoverEnd={Platform.OS === 'web' ? onHoverEnd : undefined}
             style={StyleSheet.absoluteFill}

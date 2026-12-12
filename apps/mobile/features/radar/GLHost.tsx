@@ -15,8 +15,11 @@ export function GLHost({
   onWheelPassThrough,
   onHover,
   onHoverEnd,
+  onRightDrag,
   style,
 }: GLHostProps) {
+  const onRightDragRef = useRef(onRightDrag);
+  onRightDragRef.current = onRightDrag;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onCreatedRef = useRef(onCreated);
@@ -97,6 +100,33 @@ export function GLHost({
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     canvas.addEventListener('contextmenu', onContextMenu);
 
+    // Right-button drag (radar screen: rotate / tilt). RNGH's map gesture only takes the left button.
+    let right: { id: number; x: number; y: number } | null = null;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 2 || !onRightDragRef.current) return;
+      right = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // capture is best effort
+      }
+    };
+    const onRightMove = (e: PointerEvent) => {
+      if (!right || e.pointerId !== right.id) return;
+      const dx = e.clientX - right.x;
+      const dy = e.clientY - right.y;
+      right.x = e.clientX;
+      right.y = e.clientY;
+      if (dx !== 0 || dy !== 0) onRightDragRef.current?.(dx, dy);
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (right && e.pointerId === right.id) right = null;
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onRightMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+
     // Mouse hover (readout bar). Touch/pen pointers are ignored.
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse' || e.buttons !== 0) {
@@ -115,6 +145,10 @@ export function GLHost({
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onRightMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       renderer.dispose();
       // Free the WebGL context now rather than at GC: browsers cap live

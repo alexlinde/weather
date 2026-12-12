@@ -181,6 +181,7 @@ export class RadarController {
         this._rafId = null;
         return;
       }
+      this._runGestureFlush();
       if (this._camAnim) this._stepCamAnim();
       if (this._needsRender) {
         this._needsRender = false;
@@ -290,6 +291,7 @@ export class RadarController {
     this._suspended = true;
     if (this._rafId != null) cancelAnimationFrame(this._rafId);
     this._rafId = null;
+    this._gestureFlush = null;
     this._flushView();
     if (this.engine.playing) this.engine.pause();
     this.engine.stopAutoRefresh();
@@ -320,6 +322,7 @@ export class RadarController {
     this._disposed = true;
     if (this._rafId != null) cancelAnimationFrame(this._rafId);
     this._rafId = null;
+    this._gestureFlush = null;
     this.engine.destroy();
     this.scene.dispose();
     this._ctx?.renderer.dispose();
@@ -341,6 +344,40 @@ export class RadarController {
   zoomAround(focalX: number, focalY: number, dZoom: number): void {
     this.camera.zoomAround(focalX, focalY, dZoom);
     this._afterCameraChange();
+  }
+
+  /** One coalesced gesture step (pan + zoom + rotate / tilt about the touch centroid) as a single camera update. */
+  applyGesture(step: Parameters<RadarCamera['applyGesture']>[0]): void {
+    if (step.dBearingDeg !== 0 || step.dPitchDeg !== 0) this._camAnim = null;
+    this.camera.applyGesture(step);
+    this._afterCameraChange();
+  }
+
+  /**
+   * Run `fn` (the gesture controller's flush) once at the start of the next
+   * render-loop tick, before the frame is drawn, so any number of touch events
+   * per frame make one camera update. Without a running loop (not yet
+   * initialised, suspended) it runs now.
+   */
+  requestGestureFlush(fn: () => void): void {
+    if (this._rafId == null || this._disposed) {
+      fn();
+      return;
+    }
+    this._gestureFlush = fn;
+  }
+
+  private _gestureFlush: (() => void) | null = null;
+
+  private _runGestureFlush(): void {
+    const fn = this._gestureFlush;
+    if (!fn) return;
+    this._gestureFlush = null;
+    try {
+      fn();
+    } catch {
+      // The gesture controller guards itself; never break the render loop.
+    }
   }
 
   rotateBy(dBearingDeg: number, dPitchDeg: number): void {

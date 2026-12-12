@@ -56,8 +56,9 @@ warnings toggle are their own persisted stores). The unfocused dashboard map is 
 no render loop, animation or refresh). Unmount disposes the engine, scene GPU resources and renderer; the web GL host
 also forces context loss. Hover readout stays per view.
 
-Dashboard map gestures (`gestureMode="page"`): native — one-finger swipe scrolls the page, two fingers pan, pinch
-zooms, tap drops the pin, long-press drag moves it; the page scroll is locked while a map gesture is active. Web — a
+Dashboard map gestures (`gestureMode="page"`): native — one-finger swipe scrolls the page, two fingers pan / pinch
+(then one remaining finger keeps panning), tap drops the pin, long-press drag moves it; the page scroll is locked while
+the map owns the gesture. Web — a
 plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cmd + wheel and trackpad pinch zoom, mouse
 drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans).
 
@@ -78,18 +79,30 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
   ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
-- Gestures (`useRadarGestures`, `map` mode): one finger pans, pinch zooms, two-finger rotate turns the bearing (3D / volume
-  only: 2D stays north-up, owner decision 2026-12-12, `rotationAllowed`; rotation lock `RotationLock`: a twist rotates past 30° (more when the fingers are close: 25 px of finger travel, as
-  MapLibre); once a pinch has zoomed ~10 % it latches to 45° for the rest of the gesture; pinch / rotate steps apply
-  only while two fingers are down (iOS re-bases scale / rotation when one lifts) and a single step > 30° is dropped), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
-  zooms out, web right-drag rotates (3D / volume only) and tilts, wheel zooms. Haptics (`haptics.native.ts`, `expo-haptics`; web no-op):
-  light impact on pin drop, selection tick on frame step. Pin drop / long-press drag / double-tap act only when no second
-  finger touched in that touch sequence (`touchSequence.ts`; iOS otherwise dropped a pin during a twist: the tap and
-  RNGH `activateAfterLongPress` track the touch centroid, which a twist keeps still); a two-finger tap zooms out only if
-  the fingers did not pinch, rotate or tilt.
+- Gestures: ONE camera gesture controller (`RadarGestureController.ts`, pure; math in `radarGestureMath.ts`) fed by a single
+  RNGH `Gesture.Manual()` in `useRadarGestures` (no simultaneous Pan / Pinch / Rotation recognizers: they tracked fingers
+  separately, re-based differently when a finger lifted and fought over the camera on iOS). Touches are tracked by id;
+  camera steps go from a reference snapshot to the current positions of the SAME touch set; any finger down / up /
+  cancel first applies what is pending, then re-bases and applies nothing (no lift / land jumps by construction). One
+  finger pans (4 px slop, then catches up); two (the two earliest of 3+) give centroid move + distance ratio + angle
+  change as one `RadarCamera.applyGesture` step about the centroid (on a flat map with rotation both fingers stay on their
+  map points). Steps are coalesced: moves only record positions and `RadarController.requestGestureFlush` runs one flush
+  at the start of the next render tick. Rotation: radar screen, 3D / volume only (2D north-up, owner decision
+  2026-12-12, `rotationAllowed`), `RotationLock` on the gesture's cumulative twist / scale / span (30°, 45° once the pinch
+  zoomed ~10 %, 25 px finger arc); tilt: radar screen 3D / volume, `classifyTwoFinger` on the cumulative movement,
+  nothing moves until classified and the class holds for the touch sequence. Taps come from the same stream: tap drops
+  the pin (one finger only, ≤ 10 px; radar screen waits 350 ms for a double tap, which zooms in), two-finger tap zooms
+  out (radar screen, fingers did not move the map), long press (350 ms) then drag moves the pin. Web: wheel zooms and
+  right-drag rotates (3D / volume) / tilts in `GLHost.tsx` (`onRightDrag`). Haptics (`haptics.native.ts`, `expo-haptics`;
+  web no-op): light impact on pin drop, selection tick on frame step. Dashboard (`page` mode, native): one finger never
+  moves the map (the page scrolls; the RNGH gesture is failed on lift); a second finger or a long press claims it and
+  locks the page scroll until every finger is up or the touches are cancelled (the remaining finger keeps panning).
 - Overlays (location markers, pin) on native follow the GL frame, not gesture events: `RadarController` notifies view
   listeners once per render-loop tick, after `endFrameEXP`, and `lngLatToScreen` projects with the camera of the frame
   on screen (`frameLag.ts`, `NATIVE_OVERLAY_LAG_FRAMES` = 0: 1 made the markers trail the tiles on device). Web is synchronous.
+- Memory (3D on iOS): visible radar / basemap tiles are bounded and nearest-first (`tileSelection.ts`; pitch 70 used to
+  select ~700 atlas tiles), on-screen frames are pinned in the LRU, evicted textures are never re-uploaded, tile fetches
+  are limited and aborted when the view moves on (`requestLimiter.ts`). Details: docs/MRMS.md (Tile cache sizing).
 - Basemap zoom: while a new zoom level's tiles load, the nearest loaded ancestor (≤ 4 levels up) or the loaded children
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
