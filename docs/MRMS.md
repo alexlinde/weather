@@ -262,7 +262,7 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 
 ### Tap readout
 
-A tap drops a pin and a 350 ms long-press followed by a drag moves it (`useRadarGestures.ts`, `Gesture.Race(pinDrag, Simultaneous(pan, pinch), tap)`; on the radar screen also rotate, tilt and right-drag in the simultaneous group, and `Exclusive(twoFingerTap, doubleTap, tap)`, so a single tap waits out the double-tap); on web a hover bar follows the pointer. On the radar screen the pin card adds Center and Clear actions. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
+A tap drops a pin and a 350 ms long-press followed by a drag moves it (`RadarGestureController.ts`, fed by one RNGH manual gesture in `useRadarGestures.ts`; on the radar screen a single tap waits 350 ms for a double tap); on web a hover bar follows the pointer. On the radar screen the pin card adds Center and Clear actions. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
 
 The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. Outside composite mode there is no overview fallback, so the readout only finds a value where a composite tile is loaded.
 
@@ -270,7 +270,13 @@ The value is sampled from bytes already on the client, with no extra request and
 
 - **Composite:** `min(cap, max(24, visibleTiles × frameCount))`, cap 450 (mobile, ≈ 29 MB) / 900 (desktop, ≈ 58 MB). The whole 30-frame loop fits, so a loop no longer re-fetches every tile on every pass. Before, a 6-frame window meant 226 requests for 40 unique tiles.
 - **Atlas (3D/volume):** `min(cap, max(24, visibleTiles × 6))`, cap 80 (mobile) / 150 (desktop).
-- **Cross-zoom eviction:** `evictByZ(keepZs)` after every mesh rebuild drops tiles from previous zoom levels from both caches.
+- **Cross-zoom eviction:** `evictByZ(keepZs)` after every mesh rebuild drops tiles from previous zoom levels from both caches (and aborts their fetches).
+- **Visible tiles are bounded** (`tileSelection.ts`): a tile must intersect the visible ground quadrilateral (`RadarCamera.footprint`), and at most `MAX_VISIBLE_RADAR_TILES` are kept, nearest to the ground under the lower middle of the screen (mobile: composite 32, 3D 20, volume 12; desktop 96 / 48 / 24). The old lng/lat bounding box held up to ~700 z7/z8 tiles at pitch 70 on a phone (×8 meshes and a 512 KB atlas texture each per frame): the iOS out-of-memory path. The basemap uses the same selection (40 mobile / 80 desktop; 512 px tiles = 1 MB each; texture cap 48 / 120).
+- **On-screen frames are pinned**: frames A and B of the visible (and pending) tiles are never evicted, so a prefetch arrival cannot evict what is drawn; prefetch is limited to what fits next to them (`floor(cap / tiles) − 2` frames).
+- **Disposed textures are never re-uploaded**: evicted textures are flagged (`isDisposedTexture`); a material still pointing at one drops it (three.js would otherwise silently re-upload it, outside the LRU's count).
+- **Fetches**: at most 6 (mobile) / 12 radar tile requests in flight (`RequestLimiter`); a tile set the view has left is aborted, and a tile arriving after the view moved on is not cached.
+- **Stale meshes**: at most one replaced tile set is kept while the new one loads (a fast zoom / pan in 3D used to pile every replaced set up, all drawn).
+- In 3D / volume the composite cache shrinks to 64 tiles (4 MB). Volume refuses an atlas wider than `maxTextureSize`. `RadarScene.memoryStats()` reports cache bytes / counts.
 
 ### Overview fallback (composite mode)
 

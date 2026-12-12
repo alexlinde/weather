@@ -100,6 +100,9 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - Overlays (location markers, pin) on native follow the GL frame, not gesture events: `RadarController` notifies view
   listeners once per render-loop tick, after `endFrameEXP`, and `lngLatToScreen` projects with the camera of the frame
   on screen (`frameLag.ts`, `NATIVE_OVERLAY_LAG_FRAMES` = 0: 1 made the markers trail the tiles on device). Web is synchronous.
+- Memory (3D on iOS): visible radar / basemap tiles are bounded and nearest-first (`tileSelection.ts`; pitch 70 used to
+  select ~700 atlas tiles), on-screen frames are pinned in the LRU, evicted textures are never re-uploaded, tile fetches
+  are limited and aborted when the view moves on (`requestLimiter.ts`). Details: docs/MRMS.md (Tile cache sizing).
 - Basemap zoom: while a new zoom level's tiles load, the nearest loaded ancestor (≤ 4 levels up) or the loaded children
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).

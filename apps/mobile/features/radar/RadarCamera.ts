@@ -179,6 +179,40 @@ export class RadarCamera {
     return { x, y };
   }
 
+  /**
+   * Visible ground quadrilateral in mercator [0,1] coordinates: the ground
+   * points of the screen corners (top-left, top-right, bottom-right,
+   * bottom-left), each top corner above the horizon walked back toward the
+   * screen center to the farthest ground point. Null if nothing hits the ground.
+   */
+  footprint(): { x: number; y: number }[] | null {
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const corners: Array<[number, number]> = [
+      [0, 0],
+      [this.width, 0],
+      [this.width, this.height],
+      [0, this.height],
+    ];
+    const out: { x: number; y: number }[] = [];
+    for (const [sx, sy] of corners) {
+      let m = this.unprojectToMercator(sx, sy);
+      if (!m) {
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 12; i++) {
+          const mid = (lo + hi) / 2;
+          if (this.unprojectToMercator(cx + (sx - cx) * mid, cy + (sy - cy) * mid)) lo = mid;
+          else hi = mid;
+        }
+        m = this.unprojectToMercator(cx + (sx - cx) * lo, cy + (sy - cy) * lo);
+      }
+      if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return null;
+      out.push(m);
+    }
+    return out;
+  }
+
   /** Bounding box of the visible ground area (over-estimates under high pitch). */
   getBounds(): GeoBounds {
     const corners: Array<[number, number]> = [

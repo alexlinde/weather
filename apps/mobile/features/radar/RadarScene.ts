@@ -60,10 +60,32 @@ import type { RadarCamera } from './RadarCamera';
 import { buildProductLut, REFLECTIVITY, type ProductId, type RadarProduct } from './radarProducts.utils';
 import { RADAR_FRAG, RADAR_VERT, VOLUME_FRAG, VOLUME_VERT } from './shaders';
 import type { TileCoord, TimestampEntry, ViewMode } from './types';
+import { RequestLimiter } from './requestLimiter';
+import { MAX_VISIBLE_RADAR_TILES, visibleTiles } from './tileSelection';
 
 const RADAR_TILE_MIN_ZOOM = 3;
 const RADAR_TILE_MAX_ZOOM = 8;
 const RADAR_NUM_BANDS = 8;
+/** Composite tiles kept while 3D / volume renders from the atlas cache (64 KB each: 4 MB). */
+const COMPOSITE_KEEP_IN_ATLAS_MODE = 64;
+/** Concurrent radar tile fetches (atlas tiles are 512 KB). */
+const MAX_TILE_REQUESTS = { mobile: 6, desktop: 12 } as const;
+
+/**
+ * Textures a cache has disposed. A material still pointing at one would make
+ * three.js silently re-upload it on the next draw (GPU memory the LRU no
+ * longer counts), so materials drop such references (`RadarScene._updateMaterials`).
+ */
+const _disposedTextures = new WeakSet<THREE.Texture>();
+
+export function isDisposedTexture(t: THREE.Texture | null | undefined): boolean {
+  return !!t && _disposedTextures.has(t);
+}
+
+function disposeTexture(t: THREE.Texture): void {
+  _disposedTextures.add(t);
+  t.dispose();
+}
 
 interface SceneOptions {
   camera: RadarCamera;
@@ -126,9 +148,13 @@ function arrayHasData(data: ArrayLike<number>): boolean {
   return any;
 }
 
-class TileTextureCache {
+export class TileTextureCache {
   private _textures = new Map<string, TileEntry>();
   private _loading = new Map<string, Promise<THREE.DataTexture | null>>();
+  private _aborts = new Map<string, { ctrl: AbortController; z: number; x: number; y: number }>();
+  /** Keys never evicted (the frames on screen for the visible tiles). */
+  private _pinned = new Set<string>();
+  private _bytes = 0;
   /** 2D product the composite-kind cache holds (atlas: always reflectivity). */
   private _product: ProductId = REFLECTIVITY;
 
@@ -138,8 +164,51 @@ class TileTextureCache {
       apiBase: string;
       onLoad: () => void;
       maxTextures: number;
+      limiter: RequestLimiter;
+      /** Whether a tile is still wanted when its bytes arrive (else it is dropped, not cached). */
+      wanted?: (z: number, x: number, y: number) => boolean;
     },
   ) {}
+
+  /** Bytes of texel data held (GPU texture memory; the same again in JS for `image.data`). */
+  get bytes(): number {
+    return this._bytes;
+  }
+
+  get size(): number {
+    return this._textures.size;
+  }
+
+  get maxTextures(): number {
+    return this._opts.maxTextures;
+  }
+
+  /** Keys for frames × tiles that must not be evicted. */
+  pinKeys(frames: readonly (FrameRef | undefined)[], tiles: readonly TileCoord[]): void {
+    const next = new Set<string>();
+    for (const f of frames) {
+      if (!f?.timestamp) continue;
+      for (const t of tiles) {
+        const k = this._key(f, t.z, t.x, t.y);
+        if (k) next.add(k);
+      }
+    }
+    this._pinned = next;
+  }
+
+  unpinAll(): void {
+    this._pinned = new Set();
+  }
+
+  /** Abort in-flight / queued fetches of tiles no longer wanted. */
+  abortUnwanted(wanted: (z: number, x: number, y: number) => boolean): void {
+    for (const [k, a] of this._aborts) {
+      if (!wanted(a.z, a.x, a.y)) {
+        a.ctrl.abort();
+        this._aborts.delete(k);
+      }
+    }
+  }
 
   get product(): ProductId {
     return this._product;
@@ -222,12 +291,15 @@ class TileTextureCache {
     if (existing) return existing.t;
     const inflight = this._loading.get(k);
     if (inflight) return inflight;
-    const p = this._doLoad(k, ref, z, x, y);
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (ctrl) this._aborts.set(k, { ctrl, z, x, y });
+    const p = this._doLoad(k, ref, z, x, y, ctrl?.signal);
     this._loading.set(k, p);
     try {
       return await p;
     } finally {
       this._loading.delete(k);
+      if (this._aborts.get(k)?.ctrl === ctrl) this._aborts.delete(k);
     }
   }
 
@@ -237,14 +309,20 @@ class TileTextureCache {
     z: number,
     x: number,
     y: number,
+    signal?: AbortSignal,
   ): Promise<THREE.DataTexture | null> {
     const composite = this._opts.kind === 'composite';
     const product = this._product;
-    const data = composite
-      ? await loadProductTexels(this._opts.apiBase, product, frame, z, x, y)
-      : await loadAtlasTexels(this._opts.apiBase, frame, z, x, y);
-    // Dropped if the product changed while this tile was in flight.
-    if (!data || product !== this._product) return null;
+    const data = await this._opts.limiter.run(
+      (sig) =>
+        composite
+          ? loadProductTexels(this._opts.apiBase, product, frame, z, x, y, sig)
+          : loadAtlasTexels(this._opts.apiBase, frame, z, x, y, sig),
+      signal,
+    );
+    // Dropped if the product changed while this tile was in flight, or the view moved on.
+    if (!data || product !== this._product || signal?.aborted) return null;
+    if (this._opts.wanted && !this._opts.wanted(z, x, y)) return null;
     // R8 single-channel (WebGL2): 64 KB per composite tile, 512 KB per atlas tile.
     const height = composite ? COMPOSITE_HEIGHT : ATLAS_HEIGHT;
     const tex = new THREE.DataTexture(data, ATLAS_WIDTH, height, THREE.RedFormat, THREE.UnsignedByteType);
@@ -259,32 +337,43 @@ class TileTextureCache {
     tex.flipY = false;
     tex.needsUpdate = true;
     this._textures.set(k, { t: tex, lu: now(), z });
+    this._bytes += data.byteLength;
     this._evict();
     this._opts.onLoad();
     return tex;
   }
 
+  private _drop(k: string, e: TileEntry): void {
+    const data = (e.t.image as { data?: { byteLength?: number } } | undefined)?.data;
+    this._bytes -= data?.byteLength ?? 0;
+    disposeTexture(e.t);
+    this._textures.delete(k);
+  }
+
+  /** LRU eviction down to the cap, never touching pinned keys (pinned alone may exceed it: bounded by the visible-tile cap). */
   private _evict(): void {
     if (this._textures.size <= this._opts.maxTextures) return;
     const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
-    for (const [k, e] of arr.slice(0, arr.length - this._opts.maxTextures)) {
-      e.t.dispose();
-      this._textures.delete(k);
+    for (const [k, e] of arr) {
+      if (this._textures.size <= this._opts.maxTextures) break;
+      if (this._pinned.has(k)) continue;
+      this._drop(k, e);
     }
   }
 
   evictByZ(keepZs: Set<number>): void {
     for (const [k, e] of this._textures) {
-      if (!keepZs.has(e.z)) {
-        e.t.dispose();
-        this._textures.delete(k);
-      }
+      if (!keepZs.has(e.z)) this._drop(k, e);
     }
+    this.abortUnwanted((z) => keepZs.has(z));
   }
 
   clear(): void {
-    for (const [, e] of this._textures) e.t.dispose();
+    for (const [, a] of this._aborts) a.ctrl.abort();
+    this._aborts.clear();
+    for (const [, e] of this._textures) disposeTexture(e.t);
     this._textures.clear();
+    this._bytes = 0;
   }
 }
 
@@ -361,13 +450,13 @@ class MotionTextureCache {
     if (this._textures.size <= this._opts.maxTextures) return;
     const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
     for (const [k, e] of arr.slice(0, arr.length - this._opts.maxTextures)) {
-      e.t.dispose();
+      disposeTexture(e.t);
       this._textures.delete(k);
     }
   }
 
   clear(): void {
-    for (const [, e] of this._textures) e.t.dispose();
+    for (const [, e] of this._textures) disposeTexture(e.t);
     this._textures.clear();
   }
 }
@@ -479,7 +568,7 @@ class OverviewTextureCache {
     }
     for (const [k, e] of this._textures) {
       if (!keys.has(k)) {
-        e.t.dispose();
+        disposeTexture(e.t);
         this._textures.delete(k);
       }
     }
@@ -489,13 +578,13 @@ class OverviewTextureCache {
     if (this._textures.size <= this._opts.maxTextures) return;
     const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
     for (const [k, e] of arr.slice(0, arr.length - this._opts.maxTextures)) {
-      e.t.dispose();
+      disposeTexture(e.t);
       this._textures.delete(k);
     }
   }
 
   clear(): void {
-    for (const [, e] of this._textures) e.t.dispose();
+    for (const [, e] of this._textures) disposeTexture(e.t);
     this._textures.clear();
   }
 }
@@ -596,17 +685,23 @@ export class RadarScene {
       this._requestRepaint();
       this._onDataLoaded?.();
     };
+    const limiter = new RequestLimiter(this._isMobile ? MAX_TILE_REQUESTS.mobile : MAX_TILE_REQUESTS.desktop);
+    const wanted = (z: number, x: number, y: number) => this._tileWanted(z, x, y);
     this._compositeCache = new TileTextureCache({
       kind: 'composite',
       apiBase: this._apiBase,
       onLoad: onTileLoad,
       maxTextures: this._isMobile ? MAX_COMPOSITE_TEXTURES.mobile : MAX_COMPOSITE_TEXTURES.desktop,
+      limiter,
+      wanted,
     });
     this._atlasCache = new TileTextureCache({
       kind: 'atlas',
       apiBase: this._apiBase,
       onLoad: onTileLoad,
       maxTextures: this._isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop,
+      limiter,
+      wanted,
     });
     this._overviewCache = new OverviewTextureCache({
       apiBase: this._apiBase,
@@ -720,6 +815,7 @@ export class RadarScene {
   setTimestamps(ts: TimestampEntry[]): void {
     this._timestamps = ts;
     this._updateTileCacheSize();
+    this._pinOnScreen();
     // Overviews are disposed with their frame (or when the frame is rebuilt).
     this._overviewCache.setMaxTextures(Math.max(2, ts.length));
     this._overviewCache.retain(ts.filter((e) => e.timestamp));
@@ -805,10 +901,48 @@ export class RadarScene {
   }
 
   setAnimation(frameA: number, frameB: number, mix: number): void {
+    const framesChanged = frameA !== this._frameA || frameB !== this._frameB;
     this._frameA = frameA;
     this._frameB = frameB;
     this._timeMix = mix;
+    if (framesChanged) this._pinOnScreen();
     this._requestRepaint();
+  }
+
+  /** Visible + pending tile sets (what the view needs now). */
+  private _wantedTileSets(): TileCoord[][] {
+    return this._pendingTiles ? [this._visibleTiles, this._pendingTiles] : [this._visibleTiles];
+  }
+
+  private _tileWanted(z: number, x: number, y: number): boolean {
+    for (const set of this._wantedTileSets()) {
+      for (const t of set) if (t.z === z && t.x === x && t.y === y) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Pin frames A and B of the visible (and pending) tiles in the active cache
+   * so prefetch arrivals can never evict what is on screen; unpin the other.
+   */
+  private _pinOnScreen(): void {
+    const tiles = this._wantedTileSets().flat();
+    const frames = [this._timestamps[this._frameA], this._timestamps[this._frameB]];
+    const active = this._tileCache;
+    active.pinKeys(frames, tiles);
+    (active === this._compositeCache ? this._atlasCache : this._compositeCache).unpinAll();
+  }
+
+  /** Texture memory held by the radar caches (bytes; JS keeps the same again as `image.data`). */
+  memoryStats(): { compositeBytes: number; atlasBytes: number; compositeTiles: number; atlasTiles: number; meshes: number; staleMeshes: number } {
+    return {
+      compositeBytes: this._compositeCache.bytes,
+      atlasBytes: this._atlasCache.bytes,
+      compositeTiles: this._compositeCache.size,
+      atlasTiles: this._atlasCache.size,
+      meshes: this._tileMeshes.size,
+      staleMeshes: this._staleMeshes.length,
+    };
   }
 
   setMode(mode: ViewMode): void {
@@ -817,7 +951,13 @@ export class RadarScene {
     // Atlas tiles are 8× larger than composite tiles: free them when leaving
     // 3D/volume. Composite tiles are kept (small) so switching back is instant.
     if (prevKind === 'atlas' && tileKindForMode(mode) === 'composite') this._atlasCache.clear();
+    // 3D / volume renders from the atlas: keep only a few composite tiles (instant switch back near here).
+    if (tileKindForMode(mode) === 'atlas') {
+      this._compositeCache.unpinAll();
+      this._compositeCache.setMaxTextures(COMPOSITE_KEEP_IN_ATLAS_MODE);
+    }
     this._updateTileCacheSize();
+    this._pinOnScreen();
     this._prefetchOverviews();
     this._rebuildMeshes();
     this._requestRepaint();
@@ -850,6 +990,7 @@ export class RadarScene {
       this._pendingTiles = null;
       this._visibleTiles = tiles;
       this._updateTileCacheSize();
+      this._pinOnScreen();
       this._rebuildMeshes();
       return;
     }
@@ -861,6 +1002,9 @@ export class RadarScene {
 
     this._pendingTiles = tiles;
     this._updateTileCacheSize();
+    // Zooming / panning quickly: stop fetching tiles of sets the view has already left.
+    this._tileCache.abortUnwanted((z, x, y) => this._tileWanted(z, x, y));
+    this._pinOnScreen();
     if (this._hasOverview()) {
       // The overview covers new tiles until their textures arrive: swap now.
       this._startPrefetchPending();
@@ -885,27 +1029,8 @@ export class RadarScene {
   }
 
   private _computeVisibleTiles(): TileCoord[] {
-    const bounds = this._cam.getBounds();
-    const zoom = Math.round(this._cam.getZoom());
-    const z = Math.max(RADAR_TILE_MIN_ZOOM, Math.min(RADAR_TILE_MAX_ZOOM, zoom));
-    const n = 2 ** z;
-    const xMin = Math.max(0, Math.floor(((bounds.west + 180) / 360) * n));
-    const xMax = Math.min(n - 1, Math.floor(((bounds.east + 180) / 360) * n));
-    const latToY = (lat: number) => {
-      const rad = (lat * Math.PI) / 180;
-      return Math.floor(
-        ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-      );
-    };
-    const yMin = Math.max(0, latToY(bounds.north));
-    const yMax = Math.min(n - 1, latToY(bounds.south));
-    const tiles: TileCoord[] = [];
-    for (let x = xMin; x <= xMax; x++) {
-      for (let y = yMin; y <= yMax; y++) {
-        tiles.push({ z, x, y });
-      }
-    }
-    return tiles;
+    const caps = this._isMobile ? MAX_VISIBLE_RADAR_TILES.mobile : MAX_VISIBLE_RADAR_TILES.desktop;
+    return visibleTiles(this._cam, RADAR_TILE_MIN_ZOOM, RADAR_TILE_MAX_ZOOM, caps[this._mode]);
   }
 
   private _tilesKey(tiles: TileCoord[]): string {
@@ -946,6 +1071,7 @@ export class RadarScene {
     this._visibleTiles = this._pendingTiles;
     this._pendingTiles = null;
     this._updateTileCacheSize();
+    this._pinOnScreen();
     this._rebuildMeshes();
   }
 
@@ -974,6 +1100,10 @@ export class RadarScene {
     const tileSets = this._pendingTiles
       ? [this._visibleTiles, this._pendingTiles]
       : [this._visibleTiles];
+    // Only prefetch what fits next to the two frames on screen: past that, the
+    // prefetched tiles would evict each other (wasted fetches, memory churn).
+    const perFrame = Math.max(1, tileSets.reduce((n, t) => n + t.length, 0));
+    count = Math.min(count, Math.max(0, Math.floor(this._tileCache.maxTextures / perFrame) - 2));
     for (let i = 0; i < count; i++) {
       const idx = (startIdx + i) % len;
       const frame = this._timestamps[idx];
@@ -1100,6 +1230,10 @@ export class RadarScene {
   private _rebuildMeshes(): void {
     if (!this._scene) return;
 
+    // Keep at most one generation of stale meshes (the set just replaced): a
+    // fast zoom / pan in 3D (no overview fallback) otherwise piled up every
+    // replaced set (×8 meshes per tile), all still drawn and holding textures.
+    this._purgeStale();
     for (const [, mesh] of this._tileMeshes) {
       this._staleMeshes.push(mesh);
     }
@@ -1280,6 +1414,12 @@ export class RadarScene {
 
     const aw = totalTiles * 256;
     const ah = this._volumeAtlasHeight;
+    const maxTex = this._renderer?.capabilities.maxTextureSize ?? 4096;
+    if (aw > maxTex) {
+      // Wider than the GPU allows (would fail to upload): draw nothing rather than crash.
+      this._disposeVolumeResources();
+      return;
+    }
     const needResize =
       !this._volAtlasA ||
       this._volAtlasA.image.width !== aw ||
@@ -1428,6 +1568,11 @@ export class RadarScene {
       } else {
         allTextured = false;
         u.u_useOverview.value = 0.0;
+        // Keep showing the last texture while the new frame loads, unless the cache has disposed it.
+        if (isDisposedTexture(u.u_tex0.value) || isDisposedTexture(u.u_tex1.value)) {
+          u.u_tex0.value = this._dummyTex;
+          u.u_tex1.value = this._dummyTex;
+        }
         if (u.u_tex0.value === this._dummyTex) {
           mesh.visible = false;
         }
@@ -1463,6 +1608,11 @@ export class RadarScene {
 
     if ((allTextured || ovA) && this._staleMeshes.length > 0) {
       this._purgeStale();
+    }
+    // Stale meshes are not updated: hide any whose texture was evicted (never re-upload it).
+    for (const mesh of this._staleMeshes) {
+      const u = (mesh.material as THREE.ShaderMaterial).uniforms;
+      if (isDisposedTexture(u.u_tex0?.value) || isDisposedTexture(u.u_tex1?.value)) mesh.visible = false;
     }
   }
 
