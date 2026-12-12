@@ -18,6 +18,6 @@ export type TypeRole = 'display' | 'title' | 'headline' | 'body' | 'label' | 'ca
 
 export const palette: Readonly<Record<ColorScheme, Palette>>;
 export const typeScale: Readonly<Record<TypeRole, readonly [number, number]>>;
-export const fonts: Readonly<{ mono: string }>;
+export const fonts: Readonly<{ tabularNums: string[] }>;
 export function cssVariables(scheme: ColorScheme): Record<string, string>;
 export function toChannels(value: string): string;

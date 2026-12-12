@@ -14,6 +14,11 @@ import {
 import { useSchemeStore } from './scheme.store';
 
 export { palette, typeScale, fonts };
+import type { TextStyle } from 'react-native';
+
+/** Tabular (fixed-width) figures for numbers that align in columns. Applied via `style`: NativeWind's `tabular-nums` class maps to a composite CSS var that RN does not reliably honor. */
+export const TNUM: TextStyle = { fontVariant: ['tabular-nums'] };
+
 export type { ColorRole, ColorScheme, Palette, TypeRole };
 
 export interface Theme {

@@ -26,6 +26,13 @@ const mockCurrent: CurrentObservation = {
 };
 
 describe('HeroModule', () => {
+  it('separates each obs label from its value with a real gutter (a View, not Text margin)', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
+    const label = screen.getByTestId('hero-wind-label');
+    expect(label.props.className).toContain('pr-2');
+    expect(screen.getByTestId('hero-wind-value')).toBeTruthy();
+  });
+
   it('displays rounded temperature', async () => {
     await render(<HeroModule current={mockCurrent} units="e" testID="hero" />);
     expect(screen.getByTestId('hero-temp')).toBeTruthy();

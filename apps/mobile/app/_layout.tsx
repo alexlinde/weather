@@ -15,7 +15,6 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
     // Preload the icon font so glyphs don't pop in after first paint.
     ...MaterialCommunityIcons.font,
   });

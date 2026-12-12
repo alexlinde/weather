@@ -2,7 +2,7 @@ import { View, Text, useWindowDimensions } from 'react-native';
 import Svg, { Rect, Line, Circle, Text as SvgText, G } from 'react-native-svg';
 import type { HistoryDay } from '@weather-cloud/shared';
 import { UNIT_LABELS, type Units } from '../weather.utils';
-import { useTheme, withAlpha, fonts } from '../../../shared/theme/theme';
+import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 
 interface HistoryChartProps {
@@ -75,7 +75,7 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     textAnchor="end"
                     fontSize={12}
                     fill={colors['text-3']}
-                    fontFamily={fonts.mono}
+                   
                     alignmentBaseline="middle"
                   >
                     {t}°
@@ -119,7 +119,7 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
                     textAnchor="middle"
                     fontSize={12}
                     fill={colors['text-3']}
-                    fontFamily={fonts.mono}
+                   
                   >
                     {dayLabel}
                   </SvgText>
@@ -146,7 +146,7 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
             <View className="flex-row" style={{ gap: BAR_GAP }}>
               {validDays.map((d) => (
                 <View key={d.date} className="items-center" style={{ width: barW }}>
-                  <Text className="font-mono text-caption text-precip">
+                  <Text style={TNUM} className="text-caption text-precip">
                     {d.precipTotal !== null && d.precipTotal > 0 ? d.precipTotal.toFixed(units === 'e' ? 2 : 1) : ''}
                   </Text>
                 </View>

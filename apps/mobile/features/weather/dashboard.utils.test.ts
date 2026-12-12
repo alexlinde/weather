@@ -52,7 +52,7 @@ describe('formatting', () => {
     expect(formatTemp(-12)).not.toContain('-');
   });
 
-  it('splits a time into mono digits and the AM/PM period', () => {
+  it('splits a time into tabular digits and the AM/PM period', () => {
     expect(formatTimeParts('2026-12-11T07:10:50-0800')).toEqual({ time: '7:10', period: 'AM' });
     expect(formatTimeParts('2026-12-11T16:37:30-0800')).toEqual({ time: '4:37', period: 'PM' });
     expect(formatTimeParts(null)).toBeNull();

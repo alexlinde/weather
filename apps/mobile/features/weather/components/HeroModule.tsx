@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { TNUM } from '../../../shared/theme/theme';
 import { View, Text } from 'react-native';
 import type { CurrentObservation } from '@weather-cloud/shared';
 import {
@@ -36,14 +37,23 @@ const TREND_ICON: Record<PressureTrend, IconName> = {
   steady: 'trending-neutral',
 };
 
-/** One label + value row of the observation column (label cell 40 wide, so values share an axis). */
+/** One label + value row of the observation column (label cell 48 wide incl. 8 gutter, so values share an axis). */
 function ObsRow({ label, children, testID }: { label: string; children: ReactNode; testID: string }) {
   return (
     <View className="h-[18px] flex-row items-center" testID={testID}>
-      <Text className="w-10 text-label text-text-2">{label}</Text>
-      <Text className="flex-1 text-label text-text-2" numberOfLines={1}>
-        {children}
-      </Text>
+      {/* Label cell is a View (fixed 48 pt incl. an 8 pt gutter): padding/margins on
+          Text are unreliable on native, and the old 40 pt Text left no gap once SF
+          "Wind" filled it. */}
+      <View className="w-12 pr-2" testID={`${testID}-label`}>
+        <Text className="text-label text-text-2" numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <View className="flex-1" testID={`${testID}-value`}>
+        <Text className="text-label text-text-2" numberOfLines={1}>
+          {children}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -56,11 +66,11 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
       </Text>
       <View className="h-5 flex-row items-center">
         {cell.value !== null ? (
-          <Text className="font-mono text-body text-text-1" testID={`hero-strip-${cell.key}-value`}>
+          <Text style={TNUM} className="text-body text-text-1" testID={`hero-strip-${cell.key}-value`}>
             {cell.value}
           </Text>
         ) : (
-          <Text className="font-mono text-body text-text-3" testID={`hero-strip-${cell.key}-value`}>
+          <Text style={TNUM} className="text-body text-text-3" testID={`hero-strip-${cell.key}-value`}>
             —
           </Text>
         )}
@@ -93,8 +103,8 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
       <View className="h-[70px] flex-row">
         <View className="w-[128px] flex-row items-start">
           <Text
-            className="font-mono text-display text-text-1"
-            style={{ letterSpacing: -2 }}
+            className="text-display text-text-1"
+            style={[TNUM, { letterSpacing: -2 }]}
             accessibilityLabel={
               current.temp !== null ? `${Math.round(current.temp)} ${labels.temp}` : 'Temperature unavailable'
             }
@@ -102,7 +112,7 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
           >
             {formatSigned(current.temp)}
           </Text>
-          <Text className="ml-0.5 mt-1.5 font-mono text-headline text-text-2" testID="hero-unit">
+          <Text style={TNUM} className="ml-0.5 mt-1.5 text-headline text-text-2" testID="hero-unit">
             {labels.temp}
           </Text>
         </View>
@@ -111,7 +121,7 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
           <View>
             {condition && (condition.icon || condition.phrase) ? (
               <View className="h-[18px] flex-row items-center" testID="hero-condition">
-                <View className="w-10">
+                <View className="w-12">
                   {condition.icon && (
                     <Icon name={condition.icon} size={18} role="text-1" testID="hero-condition-icon" />
                   )}
@@ -126,7 +136,7 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
             <ObsRow label="Wind" testID="hero-wind">
               {obs.wind ? (
                 <>
-                  <Text className="font-mono text-text-1">{obs.wind.value}</Text>
+                  <Text style={TNUM} className="text-text-1">{obs.wind.value}</Text>
                   {obs.wind.unit ? ` ${obs.wind.unit}` : ''}
                 </>
               ) : (
@@ -135,12 +145,12 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
             </ObsRow>
             {obs.feels && (
               <ObsRow label="Feels" testID="hero-feels-like">
-                <Text className="font-mono text-text-1">{obs.feels}</Text>
+                <Text style={TNUM} className="text-text-1">{obs.feels}</Text>
               </ObsRow>
             )}
           </View>
           <Text className="text-caption text-text-3" numberOfLines={1} testID="hero-station">
-            <Text className="font-mono">{obs.station.id}</Text>
+            <Text style={TNUM} >{obs.station.id}</Text>
             {station ? ` · ${station}` : ''}
           </Text>
         </View>

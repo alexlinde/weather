@@ -1,4 +1,5 @@
 import { Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { TNUM } from '../../../shared/theme/theme';
 import { useRouter } from 'expo-router';
 
 import { Icon } from '../../../shared/ui/Icon';
@@ -39,7 +40,7 @@ export function LocationHeader({
   const pillContent = (
     <>
       <Icon name="alert" size={16} color={alertColor} />
-      <Text className="font-mono text-label text-text-1">{alertCount}</Text>
+      <Text style={TNUM} className="text-label text-text-1">{alertCount}</Text>
       {expandable && <Icon name={alertsExpanded ? 'chevron-up' : 'chevron-down'} size={16} role="text-2" />}
     </>
   );

@@ -7,7 +7,7 @@
 import { useMemo } from 'react';
 import type { TextStyle } from 'react-native';
 
-import { fonts, typeScale, useTheme, type Palette, type Theme, type TypeRole } from '../../../shared/theme/theme';
+import { typeScale, useTheme, type Palette, type Theme, type TypeRole } from '../../../shared/theme/theme';
 
 /** fontSize + lineHeight for a type-scale role (minimum 12 pt). */
 export function typeStyle(role: TypeRole): Pick<TextStyle, 'fontSize' | 'lineHeight'> {
@@ -15,8 +15,8 @@ export function typeStyle(role: TypeRole): Pick<TextStyle, 'fontSize' | 'lineHei
   return { fontSize, lineHeight };
 }
 
-/** Numbers and coordinates use the mono face. */
-export const MONO: TextStyle = { fontFamily: fonts.mono };
+/** Numbers and coordinates: system sans with tabular (fixed-width) figures. */
+export const MONO: TextStyle = { fontVariant: ['tabular-nums'] };
 
 /**
  * Panel floating over the map (legend, pin card, hover bar, close button):

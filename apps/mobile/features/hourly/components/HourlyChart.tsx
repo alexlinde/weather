@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { HourlyForecast } from '@weather-cloud/shared';
-import { fonts, useTheme, withAlpha } from '../../../shared/theme/theme';
+import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
 import { formatSigned } from '../../weather/weather.utils';
 import {
   NWS_DASH,
@@ -135,14 +135,14 @@ function Readout({ info, testID }: { info: ReturnType<typeof readout>; testID?: 
           <Text className="w-12 text-caption text-text-3">{line.label}</Text>
           <Text className="flex-1 text-caption text-text-1" numberOfLines={1} accessibilityLabel={lineText(line)}>
             {line.parts.map((p, i) => (
-              <Text key={i} className={p.mono ? 'font-mono' : undefined}>
+              <Text style={TNUM} key={i} className={p.num ? '' : undefined}>
                 {p.text}
               </Text>
             ))}
             {line.diff ? (
               <Text className="text-text-2">
                 {' ('}
-                <Text className="font-mono">{line.diff}</Text>
+                <Text style={TNUM} >{line.diff}</Text>
                 {')'}
               </Text>
             ) : null}
@@ -214,7 +214,7 @@ function ChartSvg({ model, data, width, x, slotW, selected }: ChartSvgProps) {
         return (
           <G key={`t${v}`}>
             <Line x1={PAD_L} x2={right} y1={y} y2={y} stroke={colors.border} strokeWidth={1} strokeDasharray="2,4" />
-            <SvgText x={PAD_L - 4} y={y + 4} fontSize={12} fontFamily={fonts.mono} fill={colors['text-3']} textAnchor="end">
+            <SvgText x={PAD_L - 4} y={y + 4} fontSize={12} fill={colors['text-3']} textAnchor="end">
               {`${formatSigned(v)}°`}
             </SvgText>
           </G>
@@ -310,7 +310,7 @@ function ChartSvg({ model, data, width, x, slotW, selected }: ChartSvgProps) {
       })}
 
       {/* Wind speed (text-2) and gust (text-3): NWS dashed, observed solid. */}
-      <SvgText x={PAD_L - 4} y={WIND_TOP + 10} fontSize={12} fontFamily={fonts.mono} fill={colors['text-3']} textAnchor="end">
+      <SvgText x={PAD_L - 4} y={WIND_TOP + 10} fontSize={12} fill={colors['text-3']} textAnchor="end">
         {String(wMax)}
       </SvgText>
       <SvgText x={PAD_L - 4} y={WIND_TOP + WIND_H} fontSize={12} fill={colors['text-3']} textAnchor="end">

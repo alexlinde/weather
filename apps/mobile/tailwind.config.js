@@ -29,9 +29,6 @@ module.exports = {
     extend: {
       colors,
       fontSize,
-      fontFamily: {
-        mono: ['SpaceMono'],
-      },
     },
   },
   plugins: [
