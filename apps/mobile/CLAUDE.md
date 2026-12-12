@@ -54,15 +54,15 @@ drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
 - `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
-- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Legend
-  (full vertical `RadarLegend`), and a compass that resets north/tilt, shown only off the mode's default
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
   opacity, 3D style (Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
-- Bottom bar: `RadarLegendStrip` (color bar + ticks + units; hidden while a pin card shows) over `RadarTimeline`
-  (step back / play / step forward, responder-based scrubber with a tick per frame or per 10 min, gap ticks in
-  `danger`, round-time labels, "now" marker, time "(+Nm)" on gap frames, age). Helpers: `radarTimeline.utils.ts`,
+- Bottom bar: `RadarLegendStrip` (color bar + ticks + units; the screen's only legend, hidden while a pin card shows)
+  over `RadarTimeline` (step back / play / step forward, then a responder-based scrubber filling the rest of the row:
+  a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned,
+  "now" right-aligned and the current frame time centred, "(+Nm)" on gap frames; no age). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric units, readout included).
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).

@@ -1,8 +1,9 @@
 /**
- * Radar screen timeline: step back, play / pause, step forward, a scrubber with
- * a tick per frame (per 10 min for long loops; gap frames taller, in `danger`),
- * clock labels on round times and a "now" marker at the newest end, then the
- * frame time (with the gap annotation) and its age.
+ * Radar screen timeline: step back, play / pause, step forward, then a
+ * scrubber filling the rest of the row: a tick per frame (per 10 min for long
+ * loops; gap frames taller, in `danger`), the loop's start time left-aligned
+ * under its left end, "now" right-aligned under the newest end, and the
+ * current frame time (with the gap annotation) centred between them.
  *
  * The scrubber uses the responder system (no slider): children ignore
  * pointers, so `locationX` is relative to the track on web and native.
@@ -21,14 +22,8 @@ import {
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
-import { formatFrameAge } from '../radar.utils';
-import {
-  frameTimeLabel,
-  indexAtFraction,
-  timelineLabels,
-  timelineTicks,
-} from '../radarTimeline.utils';
-import { useNow } from '../useNow';
+import { formatTimestamp } from '../RadarEngine';
+import { frameTimeLabel, indexAtFraction, timelineTicks } from '../radarTimeline.utils';
 import type { FrameUpdate, TimestampEntry } from '../types';
 
 export interface RadarTimelineProps {
@@ -39,8 +34,6 @@ export interface RadarTimelineProps {
   onSeek: (index: number) => void;
   /** Step by ±1 (haptic tick is the caller's). */
   onStep: (delta: -1 | 1) => void;
-  /** Hide the time / age block (the top bar shows it). */
-  hideTime?: boolean;
   testID?: string;
 }
 
@@ -54,15 +47,13 @@ export function RadarTimeline({
   onTogglePlay,
   onSeek,
   onStep,
-  hideTime,
   testID = 'radar-timeline-bar',
 }: RadarTimelineProps) {
   const { styles, colors: c } = useThemedStyles(makeStyles);
   const [width, setWidth] = useState(0);
   const inner = Math.max(0, width - 2 * PAD);
   const ticks = useMemo(() => timelineTicks(timestamps), [timestamps]);
-  const labels = useMemo(() => timelineLabels(timestamps, inner), [timestamps, inner]);
-  const now = useNow();
+  const startLabel = timestamps.length > 0 ? formatTimestamp(timestamps[0].timestamp) : '';
   const total = frame.total;
   const pos = total > 1 ? frame.index / (total - 1) : 1;
 
@@ -136,16 +127,14 @@ export function RadarTimeline({
             testID={t.gap ? `radar-timeline-gap-${t.index}` : undefined}
           />
         ))}
-        {labels.map((l) => (
-          <Text
-            key={l.text}
-            pointerEvents="none"
-            style={[styles.label, { left: PAD + l.frac * inner - LABEL_W / 2 }]}
-            numberOfLines={1}
-          >
-            {l.text}
+        <Text style={styles.startLabel} pointerEvents="none" numberOfLines={1} testID="radar-timeline-start">
+          {startLabel}
+        </Text>
+        {frame.timestamp ? (
+          <Text style={styles.currentLabel} pointerEvents="none" numberOfLines={1} testID="radar-timestamp">
+            {frameTimeLabel(frame)}
           </Text>
-        ))}
+        ) : null}
         <View style={styles.nowMark} pointerEvents="none" />
         <Text style={styles.nowLabel} pointerEvents="none" testID="radar-timeline-now">
           now
@@ -153,22 +142,11 @@ export function RadarTimeline({
         <View style={[styles.thumb, { left: pos * inner }]} pointerEvents="none" />
       </View>
 
-      {!hideTime && frame.timestamp ? (
-        <View style={styles.timeBlock}>
-          <Text style={styles.timeText} numberOfLines={1} testID="radar-timestamp">
-            {frameTimeLabel(frame)}
-          </Text>
-          <Text style={styles.ageText} numberOfLines={1} testID="radar-frame-age">
-            {formatFrameAge(frame.timestamp, now)}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const HIT = { top: 4, bottom: 4, left: 4, right: 4 } as const;
-const LABEL_W = 40;
 const TRACK_Y = 16;
 
 function makeStyles(c: Palette) {
@@ -203,14 +181,24 @@ function makeStyles(c: Palette) {
     },
     tick: { position: 'absolute', top: TRACK_Y - 6, width: 1, height: 5, backgroundColor: c['text-3'] },
     gapTick: { top: TRACK_Y - 9, width: 2, height: 8, backgroundColor: c.danger },
-    label: {
+    startLabel: {
       position: 'absolute',
+      left: 0,
       top: TRACK_Y + 9,
-      width: LABEL_W,
-      textAlign: 'center',
       color: c['text-2'],
       ...typeStyle('caption'),
       ...MONO,
+    },
+    currentLabel: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: TRACK_Y + 9,
+      textAlign: 'center',
+      color: c['text-1'],
+      ...typeStyle('caption'),
+      ...MONO,
+      fontWeight: '600',
     },
     nowMark: {
       position: 'absolute',
@@ -238,9 +226,6 @@ function makeStyles(c: Palette) {
       borderWidth: 2,
       borderColor: c['on-accent'],
     },
-    timeBlock: { alignItems: 'flex-end', minWidth: 56 },
-    timeText: { color: c['text-1'], ...typeStyle('label'), ...MONO },
-    ageText: { color: c['text-2'], ...typeStyle('caption') },
   });
   return { styles, colors: c };
 }

@@ -8,7 +8,6 @@ import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { GLHost } from './GLHost';
-import { RadarLegend } from './components/RadarLegend';
 import { RadarLocationMarkers } from './components/RadarLocationMarkers';
 import { RadarPinMarker } from './components/RadarPinMarker';
 import { RadarProductNote } from './components/RadarProductNote';
@@ -25,15 +24,10 @@ import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radar
 interface RadarSurfaceProps {
   radar: ReturnType<typeof useRadarController>;
   style?: StyleProp<ViewStyle>;
-  showLegend?: boolean;
-  /** Px from the top where the legend starts (fullscreen: below the close button). */
-  legendTop?: number;
   /** Px at the bottom covered by floating controls; the pin card sits above it. */
   bottomInset?: number;
   /** Px at the top covered by floating chrome; the hover bar and product note sit below. */
   topInset?: number;
-  /** Px from the right edge for the legend (radar screen: left of the button column). */
-  legendRight?: number;
   /** Radar screen pin card actions (see `RadarReadout`). */
   pinActions?: ComponentProps<typeof RadarReadout>['pinActions'];
   pinCardMaxWidth?: number;
@@ -54,11 +48,8 @@ const WHEEL_HINT_MS = 1500;
 export function RadarSurface({
   radar,
   style,
-  showLegend,
-  legendTop = 8,
   bottomInset = 0,
   topInset = 0,
-  legendRight = 8,
   pinActions,
   pinCardMaxWidth,
   gestureMode = 'map',
@@ -90,7 +81,6 @@ export function RadarSurface({
     () => radar.products?.map((p) => productForUnits(p, units)) ?? radar.products,
     [radar.products, units],
   );
-  const legendProduct = useMemo(() => productForUnits(radar.activeProduct ?? null, units), [radar.activeProduct, units]);
 
   const hoverRef = useRef<HoverResampler | null>(null);
   useEffect(() => {
@@ -147,12 +137,6 @@ export function RadarSurface({
         top={8 + topInset}
       />
 
-      {showLegend && (
-        <View style={[styles.legend, { top: legendTop, right: legendRight }]} pointerEvents="none">
-          <RadarLegend product={legendProduct} testID="radar-legend" />
-        </View>
-      )}
-
       {wheelHint && (
         <View style={styles.overlay} pointerEvents="none" testID="radar-wheel-hint">
           <Text style={styles.overlayPanel}>
@@ -181,7 +165,6 @@ function makeStyles(c: Palette) {
   return StyleSheet.create({
     // Shows until the basemap tiles arrive; matches the GL clear color.
     container: { backgroundColor: c['surface-2'], overflow: 'hidden' },
-    legend: { position: 'absolute', top: 8, right: 8 },
     overlay: {
       // StyleSheet.absoluteFillObject was removed in React Native 0.85.
       position: 'absolute',

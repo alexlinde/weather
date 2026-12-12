@@ -19,9 +19,7 @@ import { escapeTarget, toggled3dMode, useRadarScreenUiStore } from './radarScree
 import {
   frameTimeLabel,
   indexAtFraction,
-  labelStepMinutes,
   stepFrameIndex,
-  timelineLabels,
   timelineTicks,
 } from './radarTimeline.utils';
 
@@ -59,33 +57,6 @@ describe('timeline ticks', () => {
   it('handles empty and single-frame loops', () => {
     expect(timelineTicks([])).toEqual([]);
     expect(timelineTicks(loop(1))).toEqual([{ frac: 1, index: 0, gap: false }]);
-  });
-});
-
-describe('timeline labels', () => {
-  it('picks the label step from the loop span', () => {
-    expect(labelStepMinutes(180 * 60_000)).toBe(60);
-    expect(labelStepMinutes(58 * 60_000)).toBe(30);
-    expect(labelStepMinutes(20 * 60_000)).toBe(15);
-  });
-
-  it('labels round local times between frames, clear of the edges', () => {
-    // 13:03 → 14:01 (30 frames, 2 min): 13:30 and 14:00 are inside.
-    const ts = loop(30);
-    const labels = timelineLabels(ts, 300, { reserveEndPx: 0 });
-    const expected = [new Date(2026, 11, 11, 13, 30), new Date(2026, 11, 11, 14, 0)].map((d) =>
-      formatTimestamp(d.toISOString()),
-    );
-    expect(labels.map((l) => l.text)).toEqual(expected);
-    // 13:30 is 27 min after 13:03 → between frame 13 and 14.
-    expect(labels[0].frac).toBeCloseTo(13.5 / 29, 5);
-  });
-
-  it('drops labels in the reserved "now" area and ones too close together', () => {
-    const ts = loop(30);
-    expect(timelineLabels(ts, 300).map((l) => l.text)).toHaveLength(1); // 14:00 sits at the right end
-    expect(timelineLabels(ts, 60, { reserveEndPx: 0, minSpacingPx: 44 }).length).toBeLessThanOrEqual(1);
-    expect(timelineLabels(ts, 0)).toEqual([]);
   });
 });
 
@@ -224,8 +195,6 @@ describe('radar screen UI state', () => {
     expect(escapeTarget(s().layersOpen)).toBe('layers');
     s().closeLayers();
     expect(s().layersOpen).toBe(false);
-    s().toggleLegend();
-    expect(s().legendOpen).toBe(true);
   });
 
   it('2D/3D toggles between composite and the chosen 3D style', () => {

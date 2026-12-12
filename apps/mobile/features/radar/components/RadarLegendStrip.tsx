@@ -1,7 +1,7 @@
 /**
  * Compact horizontal legend for the active product: a thin color bar with a
- * few labeled ticks and the units (radar screen, above the timeline). The full
- * vertical legend (`RadarLegend`) is behind the Legend button.
+ * few labeled ticks and the units (radar screen, above the timeline). This is
+ * the radar screen's only legend.
  */
 import { useMemo, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';

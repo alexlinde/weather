@@ -1,6 +1,6 @@
 /**
  * Radar screen right-hand column of 44 pt scrim buttons: recenter on the
- * location, Layers, 2D/3D, Legend, and — only while the bearing or pitch is
+ * location, Layers, 2D/3D, and — only while the bearing or pitch is
  * off the mode's default — a compass that resets north and tilt.
  */
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
@@ -15,12 +15,10 @@ export const BUTTON_SIZE = 44;
 export interface RadarButtonColumnProps {
   viewMode: ViewMode;
   layersOpen: boolean;
-  legendOpen: boolean;
   /** Recenter on the selected location (hidden when it has no coordinates). */
   onRecenter?: () => void;
   onToggleLayers: () => void;
   onToggle3d: () => void;
-  onToggleLegend: () => void;
   /** Camera bearing (deg); the reset button shows when `showReset`. */
   bearing: number;
   showReset: boolean;
@@ -75,14 +73,6 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
         text: in3d ? '3D' : '2D',
         onPress: props.onToggle3d,
         selected: in3d,
-      })}
-      {button({
-        id: 'radar-legend-toggle',
-        label: 'Legend',
-        icon: 'format-list-bulleted',
-        onPress: props.onToggleLegend,
-        selected: props.legendOpen,
-        role: 'switch',
       })}
       {props.showReset && (
         <TouchableOpacity

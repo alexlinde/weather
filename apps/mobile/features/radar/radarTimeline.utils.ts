@@ -47,59 +47,6 @@ export function timelineTicks(
   return ticks;
 }
 
-export interface TimelineLabel {
-  frac: number;
-  text: string;
-}
-
-/** Label step for a loop span: hours for ≥ 2 h, half hours for ≥ 40 min, else 15 min. */
-export function labelStepMinutes(spanMs: number): number {
-  const min = spanMs / 60_000;
-  if (min >= 120) return 60;
-  if (min >= 40) return 30;
-  return 15;
-}
-
-/**
- * Local clock-time labels ("14:00", "14:30") on round times inside the loop,
- * positioned between the frames around them. Labels closer than `minSpacingPx`
- * to the previous one, to the left edge, or within `reserveEndPx` of the right
- * end (where the "now" marker sits) are dropped.
- */
-export function timelineLabels(
-  timestamps: readonly Pick<TimestampEntry, 'timestamp'>[],
-  widthPx: number,
-  opts: { minSpacingPx?: number; reserveEndPx?: number; edgePx?: number } = {},
-): TimelineLabel[] {
-  const n = timestamps.length;
-  if (n < 2 || !(widthPx > 0)) return [];
-  const minSpacing = opts.minSpacingPx ?? 44;
-  const reserveEnd = opts.reserveEndPx ?? 36;
-  const edge = opts.edgePx ?? 18;
-  const times = timestamps.map((t) => Date.parse(t.timestamp));
-  const first = times[0];
-  const last = times[n - 1];
-  if (!(last > first)) return [];
-  const stepMs = labelStepMinutes(last - first) * 60_000;
-  // Round times in local time (zones with :30 / :45 offsets included).
-  const offsetMs = new Date(first).getTimezoneOffset() * 60_000;
-  let c = Math.ceil((first - offsetMs) / stepMs) * stepMs + offsetMs;
-  const out: TimelineLabel[] = [];
-  let lastX = -Infinity;
-  let i = 0;
-  for (; c <= last; c += stepMs) {
-    while (i < n - 2 && times[i + 1] < c) i++;
-    const t0 = times[i];
-    const t1 = times[i + 1];
-    const f = frac(i + (t1 > t0 ? Math.min(1, Math.max(0, (c - t0) / (t1 - t0))) : 0), n);
-    const x = f * widthPx;
-    if (x < edge || x > widthPx - reserveEnd || x - lastX < minSpacing) continue;
-    out.push({ frac: f, text: formatTimestamp(new Date(c).toISOString()) });
-    lastX = x;
-  }
-  return out;
-}
-
 /** Step the frame index by ±n, clamped to the loop (no wrap). */
 export function stepFrameIndex(index: number, delta: number, total: number): number {
   if (total <= 0) return 0;

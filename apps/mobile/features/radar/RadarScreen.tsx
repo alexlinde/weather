@@ -6,7 +6,7 @@
  *
  * Chrome (pro layout, map first):
  *  - top bar: location, product · mode, frame time + age, close; product chips
- *  - right column: recenter, Layers, 2D/3D, Legend, reset north/tilt (when off default)
+ *  - right column: recenter, Layers, 2D/3D, reset north/tilt (when off default)
  *  - bottom: compact legend strip (hidden while a pin card shows) over the timeline
  *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
  * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
@@ -119,7 +119,6 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
   const styles = useThemedStyles(makeStyles);
 
   const layersOpen = useRadarScreenUiStore((s) => s.layersOpen);
-  const legendOpen = useRadarScreenUiStore((s) => s.legendOpen);
   const style3d = useRadarScreenUiStore((s) => s.style3d);
   const ui = useRadarScreenUiStore.getState;
   useEffect(() => {
@@ -280,9 +279,6 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
       <RadarSurface
         radar={radar}
         style={StyleSheet.absoluteFill}
-        showLegend={legendOpen}
-        legendTop={columnTop}
-        legendRight={sideRight}
         topInset={topBarBottom}
         bottomInset={bottomGap + bottomH}
         pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }) }}
@@ -311,11 +307,9 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
         <RadarButtonColumn
           viewMode={radar.viewMode}
           layersOpen={layersOpen}
-          legendOpen={legendOpen}
           onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
-          onToggleLegend={() => ui().toggleLegend()}
           bearing={orientation.bearing}
           showReset={showReset}
           onResetOrientation={() => controller.resetOrientation()}

@@ -11,6 +11,7 @@ import { RadarButtonColumn } from './RadarButtonColumn';
 import { RadarLayersPanel, type RadarLayersPanelProps } from './RadarLayersPanel';
 import { RadarLegendStrip } from './RadarLegendStrip';
 import { RadarTimeline } from './RadarTimeline';
+import { formatTimestamp } from '../RadarEngine';
 import { RadarTopBar } from './RadarTopBar';
 
 jest.mock('@react-native-community/slider', () => {
@@ -88,11 +89,9 @@ describe('RadarButtonColumn', () => {
     const props = {
       viewMode: 'composite' as ViewMode,
       layersOpen: false,
-      legendOpen: false,
       onRecenter: jest.fn(),
       onToggleLayers: jest.fn(),
       onToggle3d: jest.fn(),
-      onToggleLegend: jest.fn(),
       bearing: 0,
       showReset: false,
       onResetOrientation: jest.fn(),
@@ -103,7 +102,7 @@ describe('RadarButtonColumn', () => {
 
   it('has 44 pt labelled buttons and hides reset at the default orientation', async () => {
     const p = await renderColumn();
-    for (const id of ['radar-recenter', 'radar-layers-button', 'radar-3d-toggle', 'radar-legend-toggle']) {
+    for (const id of ['radar-recenter', 'radar-layers-button', 'radar-3d-toggle']) {
       const el = screen.getByTestId(id);
       expect(el.props.accessibilityLabel).toBeTruthy();
       const st = StyleSheet.flatten(el.props.style);
@@ -124,7 +123,7 @@ describe('RadarButtonColumn', () => {
     expect(p.onResetOrientation).toHaveBeenCalled();
     expect(bg('radar-layers-button')).toBe(palette.dark.accent);
     expect(bg('radar-3d-toggle')).toBe(palette.dark.accent);
-    expect(bg('radar-legend-toggle')).not.toBe(palette.dark.accent);
+    expect(screen.queryByTestId('radar-legend-toggle')).toBeNull();
   });
 });
 
@@ -219,6 +218,9 @@ describe('RadarTimeline', () => {
     expect(onTogglePlay).toHaveBeenCalled();
     expect(screen.getByTestId('radar-timeline-gap-2')).toBeTruthy();
     expect(screen.getByTestId('radar-timeline-now')).toBeTruthy();
+    expect(screen.getByTestId('radar-timeline-start')).toHaveTextContent(formatTimestamp(ts[0].timestamp));
+    expect(screen.getByTestId('radar-timestamp')).toHaveTextContent(formatTimestamp(ts[1].timestamp));
+    expect(screen.queryByTestId('radar-frame-age')).toBeNull();
     expect(screen.getByTestId('radar-timeline').props.accessibilityRole).toBe('adjustable');
   });
 
