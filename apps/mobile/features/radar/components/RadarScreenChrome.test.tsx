@@ -219,12 +219,12 @@ describe('RadarTimeline', () => {
     expect(screen.getByTestId('radar-timeline-gap-2')).toBeTruthy();
     expect(screen.getByTestId('radar-timeline-now')).toBeTruthy();
     expect(screen.getByTestId('radar-timeline-start')).toHaveTextContent(formatTimestamp(ts[0].timestamp));
-    expect(screen.getByTestId('radar-timestamp')).toHaveTextContent(formatTimestamp(ts[1].timestamp));
+    expect(screen.queryByTestId('radar-timestamp')).toBeNull(); // frame time lives in the top bar
     expect(screen.queryByTestId('radar-frame-age')).toBeNull();
     expect(screen.getByTestId('radar-timeline').props.accessibilityRole).toBe('adjustable');
   });
 
-  it('shows the gap annotation on a gap frame', async () => {
+  it('gives screen readers the frame time, with the gap annotation', async () => {
     await render(
       <RadarTimeline
         frame={frame({ index: 2, timestamp: ts[2].timestamp, isGap: true, gapMinutes: 4 })}
@@ -235,7 +235,7 @@ describe('RadarTimeline', () => {
         onStep={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('radar-timestamp').props.children).toMatch(/\(\+4m\)$/);
+    expect(screen.getByTestId('radar-timeline').props.accessibilityValue.text).toMatch(/\(\+4m\)$/);
   });
 });
 

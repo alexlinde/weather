@@ -2,8 +2,8 @@
  * Radar screen timeline: step back, play / pause, step forward, then a
  * scrubber filling the rest of the row: a tick per frame (per 10 min for long
  * loops; gap frames taller, in `danger`), the loop's start time left-aligned
- * under its left end, "now" right-aligned under the newest end, and the
- * current frame time (with the gap annotation) centred between them.
+ * under its left end and "now" right-aligned under the newest end. The frame
+ * time is in the top bar.
  *
  * The scrubber uses the responder system (no slider): children ignore
  * pointers, so `locationX` is relative to the track on web and native.
@@ -130,11 +130,6 @@ export function RadarTimeline({
         <Text style={styles.startLabel} pointerEvents="none" numberOfLines={1} testID="radar-timeline-start">
           {startLabel}
         </Text>
-        {frame.timestamp ? (
-          <Text style={styles.currentLabel} pointerEvents="none" numberOfLines={1} testID="radar-timestamp">
-            {frameTimeLabel(frame)}
-          </Text>
-        ) : null}
         <View style={styles.nowMark} pointerEvents="none" />
         <Text style={styles.nowLabel} pointerEvents="none" testID="radar-timeline-now">
           now
@@ -188,17 +183,6 @@ function makeStyles(c: Palette) {
       color: c['text-2'],
       ...typeStyle('caption'),
       ...MONO,
-    },
-    currentLabel: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      top: TRACK_Y + 9,
-      textAlign: 'center',
-      color: c['text-1'],
-      ...typeStyle('caption'),
-      ...MONO,
-      fontWeight: '600',
     },
     nowMark: {
       position: 'absolute',

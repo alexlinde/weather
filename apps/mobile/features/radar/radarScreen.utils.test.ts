@@ -9,6 +9,7 @@ import { radarKeyAction } from './radarKeys.utils';
 import {
   bearingAfterRotation,
   classifyTwoFinger,
+  rotationEngaged,
   defaultPitch,
   isDefaultOrientation,
   MAX_PITCH,
@@ -146,6 +147,21 @@ describe('keyboard shortcuts', () => {
     expect(radarKeyAction({ key: 'ArrowLeft', ctrlKey: true })).toBeNull();
     expect(radarKeyAction({ key: ' ', targetTag: 'input' })).toBeNull();
     expect(radarKeyAction({ key: '1', targetEditable: true })).toBeNull();
+  });
+});
+
+describe('rotation lock', () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  it('ignores small twists and engages past 20 degrees from rest', () => {
+    expect(rotationEngaged(deg(10), 1)).toBe(false);
+    expect(rotationEngaged(deg(-19), 1.05)).toBe(false);
+    expect(rotationEngaged(deg(21), 1)).toBe(true);
+    expect(rotationEngaged(deg(-21), 1)).toBe(true);
+  });
+  it('needs a bigger twist (35 degrees) once the pinch is zooming', () => {
+    expect(rotationEngaged(deg(25), 1.5)).toBe(false);
+    expect(rotationEngaged(deg(25), 0.6)).toBe(false);
+    expect(rotationEngaged(deg(36), 1.5)).toBe(true);
   });
 });
 

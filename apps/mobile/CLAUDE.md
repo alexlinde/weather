@@ -61,15 +61,15 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   opacity, 3D style (Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
 - Bottom bar: `RadarLegendStrip` (color bar + ticks + units; the screen's only legend, hidden while a pin card shows)
   over `RadarTimeline` (step back / play / step forward, then a responder-based scrubber filling the rest of the row:
-  a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned,
-  "now" right-aligned and the current frame time centred, "(+Nm)" on gap frames; no age). Helpers: `radarTimeline.utils.ts`,
+  a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
+  "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric units, readout included).
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
   ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
 - Gestures (`useRadarGestures`, `map` mode): one finger pans, pinch zooms, two-finger rotate turns the bearing (all
-  modes), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
+  modes; rotation lock: only past a 20° twist, 35° once the pinch is zooming, `rotationEngaged`), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
   zooms out, web right-drag rotates/tilts, wheel zooms. Haptics (`haptics.native.ts`, `expo-haptics`; web no-op):
   light impact on pin drop, selection tick on frame step.
 

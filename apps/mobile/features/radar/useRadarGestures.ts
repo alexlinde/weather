@@ -43,6 +43,7 @@ import {
   bearingAfterRotation,
   classifyTwoFinger,
   pitchAfterDrag,
+  rotationEngaged,
 } from './radarOrientation.utils';
 
 /** Web right-drag: degrees of bearing per px of horizontal movement. */
@@ -73,6 +74,7 @@ export function useRadarGestures(
     lastY: 0,
     lastScale: 1,
     lastRotation: 0,
+    rotating: false,
     lastTiltY: 0,
     twoScale: 1,
     twoRotation: 0,
@@ -216,14 +218,25 @@ export function useRadarGestures(
     const rotation = Gesture.Rotation()
       .onBegin(() => {
         s.lastRotation = 0;
+        s.rotating = false;
       })
       .onUpdate((e) => {
         if (!controller) return;
         s.twoRotation = e.rotation;
+        if (s.twoMode === 'tilt') return;
+        // Rotation lock: no turning until the twist passes the threshold; then follow from there (no jump).
+        if (!s.rotating) {
+          if (!rotationEngaged(e.rotation, s.twoScale)) return;
+          s.rotating = true;
+          s.lastRotation = e.rotation;
+          return;
+        }
         const d = e.rotation - s.lastRotation;
         s.lastRotation = e.rotation;
-        if (s.twoMode === 'tilt') return;
         controller.setOrientation({ bearing: bearingAfterRotation(controller.camera.bearing, d) });
+      })
+      .onFinalize(() => {
+        s.rotating = false;
       })
       .runOnJS(true);
 

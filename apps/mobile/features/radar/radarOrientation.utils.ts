@@ -58,6 +58,23 @@ export function classifyTwoFinger(
   return Math.abs(ty) > 1.5 * Math.abs(tx) ? 'tilt' : 'zoomRotate';
 }
 
+/** Twist (radians) a pinch must pass before it rotates the map: ~20° from rest, ~35° once a zoom is under way. */
+export const ROTATE_THRESHOLD_RAD = (20 * Math.PI) / 180;
+export const ROTATE_THRESHOLD_ZOOMING_RAD = (35 * Math.PI) / 180;
+/** Pinch scale change (|log2|) that counts as "already zooming" (~10 %). */
+const ZOOMING_LOG2 = 0.15;
+
+/**
+ * Rotation lock for two-finger gestures (as Apple / Google Maps and MapLibre do):
+ * the map starts turning only once the twist passes the threshold, and a higher
+ * one applies when the pinch is already zooming, so a zoom does not drift the
+ * bearing. Once engaged it stays engaged until the fingers lift.
+ */
+export function rotationEngaged(rotationRad: number, scale: number): boolean {
+  const zooming = Math.abs(Math.log2(scale > 0 ? scale : 1)) > ZOOMING_LOG2;
+  return Math.abs(rotationRad) > (zooming ? ROTATE_THRESHOLD_ZOOMING_RAD : ROTATE_THRESHOLD_RAD);
+}
+
 /** True when bearing is north (±0.5°) and pitch is the mode's default (±1°). */
 export function isDefaultOrientation(bearing: number, pitch: number, mode: ViewMode): boolean {
   const b = normalizeBearing(bearing);
