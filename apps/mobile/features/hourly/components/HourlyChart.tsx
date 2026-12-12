@@ -8,18 +8,20 @@ import {
   NWS_DASH,
   SERIES_COLORS,
   buildModel,
-  lineText,
   linePath,
   observedLine,
   leaveResetsSelection,
   precipMax,
   readout,
+  readoutSpeech,
   shortHourLabel,
   slotAt,
   sourceLine,
   tempScale,
   windMax,
+  type Cell,
   type HourlyModel,
+  type ReadoutRow,
 } from '../hourly.utils';
 
 // Layout (pt). Panels share the x axis: temperature, precipitation, wind arrows, wind, time axis.
@@ -95,7 +97,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
 
   return (
     <View testID={testID}>
-      <Readout info={info} testID="hourly-readout" />
+      <Readout info={info} series={series} />
       <View style={{ width, height: HOURLY_CHART_HEIGHT }}>
         <ChartSvg model={model} data={data} width={width} x={x} slotW={slotW} selected={index} />
         <View
@@ -108,7 +110,8 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           onResponderMove={onTouch}
           accessible
           accessibilityRole="adjustable"
-          accessibilityLabel={`NWS hourly chart. ${info.title}. ${info.lines.map((l) => `${l.label} ${lineText(l)}`).join('. ')}`}
+          accessibilityLabel="NWS hourly chart"
+          accessibilityValue={{ text: readoutSpeech(info) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(e) => {
             const step = e.nativeEvent.actionName === 'increment' ? 1 : -1;
@@ -118,7 +121,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           {...hoverProps}
         />
       </View>
-      <Legend colors={{ temp: series.temp, dew: series.dew, rain: colors.precip, snow: series.snow, line: colors['text-2'] }} />
+      <Legend colors={{ rain: colors.precip, snow: series.snow }} />
       <Text className="mt-1 px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-source">
         {sourceLine(data)}
       </Text>
@@ -131,36 +134,157 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   );
 }
 
-function Readout({ info, testID }: { info: ReturnType<typeof readout>; testID?: string }) {
+// Readout geometry (pt): fixed so nothing moves while scrubbing. Total 140 with the padding (8 top, 4 bottom).
+const COL_GAP = 12;
+const COL_VALUE = 84;
+const COL_DELTA = 36;
+const ROW_H = 18;
+const HEAD_H = 16;
+
+function LineSwatch({ color, dashed }: { color: string; dashed?: boolean }) {
   return (
-    <View className="px-3 pb-1 pt-2" testID={testID}>
-      <Text className="text-label font-semibold text-text-1" testID="hourly-readout-title">
-        {info.title}
+    <Svg width={12} height={6}>
+      <Line x1={0} x2={12} y1={3} y2={3} stroke={color} strokeWidth={dashed ? 1.5 : 2.25} strokeDasharray={dashed ? NWS_DASH : undefined} />
+    </Svg>
+  );
+}
+
+function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: ReadoutRow; missing: boolean; testID: string }) {
+  const base = 'text-label';
+  let body: ReactNode = null;
+  if (cell === null) {
+    body = missing ? <Text className="text-text-3">—</Text> : null;
+  } else if (row.key === 'wind' && !cell.zero) {
+    body = (
+      <>
+        {cell.dir ? <Text className="text-text-3">{`${cell.dir} `}</Text> : null}
+        <Text className="text-text-1">{cell.text}</Text>
+        {cell.gust ? (
+          <>
+            <Text className="text-text-3">{' G '}</Text>
+            <Text className="text-text-1">{cell.gust}</Text>
+          </>
+        ) : null}
+      </>
+    );
+  } else {
+    body = <Text className={cell.zero ? 'text-text-2' : 'text-text-1'}>{cell.text}</Text>;
+  }
+  return (
+    <View style={{ width: COL_VALUE, height: ROW_H, justifyContent: 'center' }}>
+      <Text
+        className={`${base} text-right`}
+        style={TNUM}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+        testID={testID}
+      >
+        {body}
       </Text>
-      {info.lines.map((line) => (
-        <View key={line.label} className="min-h-[16px] flex-row items-baseline" testID={`hourly-readout-${line.label.toLowerCase()}`}>
-          <Text className="w-12 text-caption text-text-3">{line.label}</Text>
-          <Text className="flex-1 text-caption text-text-1" numberOfLines={1} accessibilityLabel={lineText(line)}>
-            {line.parts.map((p, i) => (
-              <Text style={TNUM} key={i} className={p.num ? '' : undefined}>
-                {p.text}
-              </Text>
-            ))}
-            {line.diff ? (
-              <Text className="text-text-2">
-                {' ('}
-                <Text style={TNUM} >{line.diff}</Text>
-                {')'}
-              </Text>
-            ) : null}
-          </Text>
-        </View>
-      ))}
     </View>
   );
 }
 
-function Legend({ colors }: { colors: { temp: string; dew: string; rain: string; snow: string; line: string } }) {
+function Readout({ info, series }: { info: ReturnType<typeof readout>; series: { temp: string; dew: string; snow: string } }) {
+  const { colors } = useTheme();
+  const swatch = (row: ReadoutRow): ReactNode => {
+    if (row.key === 'temp') return <LineSwatch color={series.temp} />;
+    if (row.key === 'dew') return <LineSwatch color={series.dew} />;
+    if (row.key === 'wind') return <LineSwatch color={colors['text-2']} />;
+    return (
+      <Svg width={12} height={10}>
+        <Rect x={2} y={1} width={8} height={9} rx={1} fill={info.snowy ? series.snow : colors.precip} />
+      </Svg>
+    );
+  };
+  const past = info.kind !== 'future';
+  const cols = info.showObserved;
+  return (
+    <View className="px-3 pb-1 pt-2" style={{ height: 140 }} testID="hourly-readout">
+      <View style={{ height: ROW_H, marginBottom: 2, flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLabel={info.a11yTime}>
+        <Text className="flex-1 text-label text-text-2" style={TNUM} numberOfLines={1} testID="hourly-readout-title">
+          <Text className="font-semibold text-text-1">{info.title}</Text>
+          {` · ${info.rel}`}
+        </Text>
+        {info.obsTo ? (
+          <Text className="text-caption text-text-3" style={TNUM} testID="hourly-readout-obs-to">
+            {`obs to ${info.obsTo}`}
+          </Text>
+        ) : null}
+      </View>
+      <View style={{ height: HEAD_H, flexDirection: 'row', alignItems: 'center', columnGap: COL_GAP }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <View style={{ flex: 1 }} />
+        {cols && (
+          <View style={{ width: COL_VALUE, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', columnGap: 4 }}>
+            <LineSwatch color={colors['text-2']} />
+            <Text className="text-caption text-text-3">Obs</Text>
+          </View>
+        )}
+        <View style={{ width: COL_VALUE, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', columnGap: 4 }}>
+          <LineSwatch color={colors['text-2']} dashed />
+          <Text className="text-caption text-text-3">NWS</Text>
+        </View>
+        {cols && (
+          <View style={{ width: COL_DELTA, alignItems: 'flex-end' }}>
+            <Text className="text-caption text-text-3">Δ</Text>
+          </View>
+        )}
+      </View>
+      {info.rows.map((row) => (
+        <View
+          key={row.key}
+          style={{ height: ROW_H, flexDirection: 'row', alignItems: 'center', columnGap: COL_GAP }}
+          accessible
+          accessibilityLabel={row.a11y}
+          testID={`hourly-readout-${row.key}`}
+        >
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', columnGap: 4 }}>
+            <View style={{ width: 12 }}>{swatch(row)}</View>
+            <Text className="text-label text-text-2" numberOfLines={1}>
+              {row.label}
+            </Text>
+            {row.unit ? <Text className="text-caption text-text-3">{row.unit}</Text> : null}
+          </View>
+          {cols && <ValueCell cell={row.obs} row={row} missing={past} testID={`hourly-readout-${row.key}-obs`} />}
+          <ValueCell cell={row.nws} row={row} missing testID={`hourly-readout-${row.key}-nws`} />
+          {cols && (
+            <View style={{ width: COL_DELTA, height: ROW_H, justifyContent: 'center' }}>
+              <Text
+                className={`text-right text-label ${row.delta === '0°' ? 'text-text-3' : row.deltaStrong ? 'font-semibold text-text-1' : 'text-text-2'}`}
+                style={TNUM}
+                numberOfLines={1}
+                testID={`hourly-readout-${row.key}-delta`}
+              >
+                {row.delta ?? ''}
+              </Text>
+            </View>
+          )}
+        </View>
+      ))}
+      <View
+        style={{ height: 16, marginTop: 4, flexDirection: 'row', alignItems: 'center', columnGap: 8 }}
+        accessible
+        accessibilityLabel={info.nws.a11y}
+        testID="hourly-readout-nws"
+      >
+        <Text className="flex-1 text-caption text-text-2" numberOfLines={1} style={TNUM}>
+          <Text className={info.nws.popZero ? 'text-text-2' : 'text-text-1'}>{info.nws.pop}</Text>
+          {`  ${info.nws.weather}`}
+        </Text>
+        {info.nws.period ? (
+          <Text className="text-caption text-text-2" numberOfLines={1} style={TNUM} testID="hourly-readout-period">
+            {info.nws.period.snow ? <Text style={{ color: series.snow }}>{'❄ '}</Text> : null}
+            <Text className="text-text-1">{info.nws.period.amount}</Text>
+            {` ${info.nws.period.unit} · ${info.nws.period.range}`}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function Legend({ colors }: { colors: { rain: string; snow: string } }) {
   const item = (key: string, label: string, swatch: ReactNode) => (
     <View key={key} className="mr-3 flex-row items-center">
       <Svg width={16} height={10}>
@@ -171,9 +295,6 @@ function Legend({ colors }: { colors: { temp: string; dew: string; rain: string;
   );
   return (
     <View className="mt-1 flex-row flex-wrap px-3" testID="hourly-legend">
-      {item('nws', 'NWS', <Line x1={1} x2={15} y1={5} y2={5} stroke={colors.line} strokeWidth={1.5} strokeDasharray={NWS_DASH} />)}
-      {item('temp', 'Temp', <Rect x={3} y={2} width={10} height={6} rx={2} fill={colors.temp} />)}
-      {item('dew', 'Dew pt', <Rect x={3} y={2} width={10} height={6} rx={2} fill={colors.dew} />)}
       {item('rain', 'Rain', <Rect x={3} y={1} width={10} height={8} fill={colors.rain} />)}
       {item('snow', 'Snow', <Rect x={3} y={1} width={10} height={8} fill={colors.snow} />)}
     </View>

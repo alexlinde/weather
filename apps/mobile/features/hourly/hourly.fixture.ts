@@ -32,7 +32,7 @@ export function makeHourly(overrides: Partial<HourlyForecast> = {}): HourlyForec
       pop: i >= 13 && i < 25 ? 60 : 10,
       precip: i >= 13 && i < 25 ? 0.02 : 0,
       snow,
-      weather: rain > 0 ? 'Chance light rain' : null,
+      weather: rain > 0 ? 'Chance light rain' : snow > 0 ? 'Snow likely' : null,
     };
   });
   const observed: ObservedHour[] = Array.from({ length: 13 }, (_, k) => {

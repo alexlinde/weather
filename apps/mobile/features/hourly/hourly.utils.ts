@@ -226,17 +226,74 @@ export function slotAt(fraction: number, count: number): number {
 
 // ── Readout ─────────────────────────────────────────────────────────────────
 
-/** Signed whole difference with a typographic minus: "+2°", "−3°", "0°". */
-export function formatDiff(a: number, b: number): string {
-  const d = Math.round(a) - Math.round(b);
+/** Whole difference of the rounded (displayed) values: obs − NWS. */
+export function tempDelta(obs: number, nws: number): number {
+  return Math.round(obs) - Math.round(nws);
+}
+
+/** "+4°", "−6°", "0°" (explicit plus, U+2212 minus). */
+export function formatDelta(d: number): string {
   if (d === 0) return '0°';
   return d > 0 ? `+${d}°` : `${MINUS}${-d}°`;
 }
 
-/** Amount text: 2 decimals in inches, 1 in mm / cm; "0" for zero. */
-export function formatAmount(v: number, units: Units): string {
-  if (v === 0) return '0';
-  return v.toFixed(units === 'e' ? 2 : 1);
+/** Δ is flagged (weight 600, text-1) from 5 °F / 3 °C. */
+export function deltaIsStrong(d: number, units: Units): boolean {
+  return Math.abs(d) >= (units === 'e' ? 5 : 3);
+}
+
+/** Observed hourly amount or NWS hourly share: 2 decimals (in) / 1 (mm); "0"; "<0.01" / "<0.1" when tiny. */
+export function formatPrecip(v: number, units: Units): string {
+  if (v <= 0) return '0';
+  if (units === 'e') return v < 0.005 ? '<0.01' : v.toFixed(2);
+  return v < 0.05 ? '<0.1' : v.toFixed(1);
+}
+
+/** A gust is only worth showing when it beats the speed by this much (mph / km/h). */
+export const GUST_MARGIN: Record<Units, number> = { e: 5, m: 8 };
+
+/** A table cell: the text, plus wind parts that are styled apart; `zero` renders in text-2. */
+export interface Cell {
+  text: string;
+  dir?: string;
+  gust?: string;
+  zero?: boolean;
+}
+
+/** "SSW 12 G 24", "Calm"; null when there is no speed. */
+export function windCell(
+  speed: number | null | undefined,
+  gust: number | null | undefined,
+  dir: number | null | undefined,
+  units: Units,
+): Cell | null {
+  if (!num(speed)) return null;
+  if (speed < 1) return { text: 'Calm', zero: true };
+  const s = Math.round(speed);
+  const cell: Cell = { text: String(s) };
+  if (num(dir)) cell.dir = degToCardinal(dir);
+  if (num(gust) && Math.round(gust) - s >= GUST_MARGIN[units]) cell.gust = String(Math.round(gust));
+  return cell;
+}
+
+/** Plain text of a wind cell ("SSW 12 G 24"). */
+export function cellText(c: Cell): string {
+  return [c.dir, c.text, c.gust ? `G ${c.gust}` : null].filter(Boolean).join(' ');
+}
+
+const precipCell = (v: number | null | undefined, units: Units): Cell | null =>
+  num(v) ? { text: formatPrecip(v, units), zero: v <= 0 } : null;
+
+const tempCell = (v: number | null | undefined): Cell | null => (num(v) ? { text: formatTemp(v) } : null);
+
+/** Hour range of an amount period, "12–6 AM" / "6 AM–12 PM". */
+export function periodRange(startHour: number, hours: number): string {
+  const end = (startHour + hours) % 24;
+  const a = hourLabel(startHour);
+  const b = hourLabel(end);
+  const [an, ap] = a.split(' ');
+  const [, bp] = b.split(' ');
+  return ap === bp && hours < 12 ? `${an}–${b}` : `${a}–${b}`;
 }
 
 function findPeriod(periods: readonly AmountPeriod[], ms: number): AmountPeriod | null {
@@ -247,103 +304,238 @@ function findPeriod(periods: readonly AmountPeriod[], ms: number): AmountPeriod 
   return null;
 }
 
-/** A run of readout text: numbers are mono, words and units sans. */
-export interface ReadoutPart {
-  text: string;
-  num: boolean;
+export type ReadoutKind = 'past' | 'now' | 'future';
+
+export interface ReadoutRow {
+  key: 'temp' | 'dew' | 'precip' | 'wind';
+  label: string;
+  /** "in" / "mm" / "mph" / "km/h"; null for temperatures. */
+  unit: string | null;
+  obs: Cell | null;
+  nws: Cell | null;
+  /** Δ text (obs − NWS); temperature rows with both values only. */
+  delta: string | null;
+  deltaStrong: boolean;
+  /** Screen-reader sentence for the row. */
+  a11y: string;
 }
 
-export interface ReadoutLine {
-  label: string;
-  parts: ReadoutPart[];
-  /** Difference observed − NWS, e.g. "−3°"; null when not both. */
-  diff: string | null;
+export interface ReadoutNws {
+  /** "90%" */
+  pop: string;
+  popZero: boolean;
+  /** Weather text, "No precipitation" without one. */
+  weather: string;
+  /** The NWS period as issued, with its clock range; null without an amount. */
+  period: { amount: string; unit: string; range: string; snow: boolean } | null;
+  a11y: string;
 }
 
 export interface Readout {
-  /** "Sat · 2 PM", "Now · 2 PM" */
+  /** "Sat 4 AM" */
   title: string;
-  lines: ReadoutLine[];
+  /** "5 h ago" / "now" / "in 36 h" */
+  rel: string;
+  kind: ReadoutKind;
+  /** "9:42 AM": the now hour's observation is a partial-hour average up to here. */
+  obsTo: string | null;
+  /** False when there is no observed overlay (the table is label | NWS for the whole session). */
+  showObserved: boolean;
+  /** The hour's NWS snow amount is positive (the Precip swatch turns snow-colored). */
+  snowy: boolean;
+  rows: ReadoutRow[];
+  nws: ReadoutNws;
+  /** Spoken time line. */
+  a11yTime: string;
 }
 
-const sans = (text: string): ReadoutPart => ({ text, num: false });
-const mono = (text: string): ReadoutPart => ({ text, num: true });
-
-/** Plain text of a readout line (tests, accessibility). */
-export function lineText(line: ReadoutLine): string {
-  const body = line.parts.map((p) => p.text).join('');
-  return line.diff ? `${body} (${line.diff})` : body;
+/** True when the observed overlay exists with recent hours (stale copies still show). */
+export function hasObservedOverlay(data: HourlyForecast, model: HourlyModel): boolean {
+  return Boolean(data.stationId) && data.observed !== null && data.observed !== undefined && model.hasObserved;
 }
 
-/** Join groups of parts with " · ". */
-function joinGroups(groups: ReadoutPart[][]): ReadoutPart[] {
-  const out: ReadoutPart[] = [];
-  groups.forEach((g, i) => {
-    if (i > 0) out.push(sans(' · '));
-    out.push(...g);
-  });
-  return out.length ? out : [sans('—')];
+/** "5 h ago", "now", "in 36 h" for a slot index. */
+export function relativeHours(model: HourlyModel, index: number): { kind: ReadoutKind; rel: string } {
+  if (index === model.nowIndex) return { kind: 'now', rel: 'now' };
+  const h = Math.round((model.slots[index].ms - model.slots[model.nowIndex].ms) / HOUR_MS);
+  return h < 0 ? { kind: 'past', rel: `${-h} h ago` } : { kind: 'future', rel: `in ${h} h` };
 }
 
-function pair(obs: number | null | undefined, fc: number | null | undefined): ReadoutPart[] {
-  const groups: ReadoutPart[][] = [];
-  if (num(obs)) groups.push([sans('obs '), mono(formatTemp(obs))]);
-  if (num(fc)) groups.push([sans('NWS '), mono(formatTemp(fc))]);
-  return joinGroups(groups);
+const LONG_DOW: Record<string, string> = {
+  Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday',
+};
+const LONG_DIR: Record<string, string> = {
+  N: 'north', NNE: 'north-northeast', NE: 'northeast', ENE: 'east-northeast', E: 'east', ESE: 'east-southeast',
+  SE: 'southeast', SSE: 'south-southeast', S: 'south', SSW: 'south-southwest', SW: 'southwest', WSW: 'west-southwest',
+  W: 'west', WNW: 'west-northwest', NW: 'northwest', NNW: 'north-northwest',
+};
+
+const plural = (n: number, one: string, many: string) => `${n === 1 ? one : many}`;
+const spokenNum = (n: number) => (n < 0 ? `minus ${-n}` : String(n));
+
+/** Spoken value of a temperature, "minus 6 degrees". */
+function spokenTemp(v: number): string {
+  const r = Math.round(v);
+  return `${spokenNum(r)} ${plural(Math.abs(r), 'degree', 'degrees')}`;
 }
 
-function windParts(
-  who: string,
-  speed: number | null | undefined,
-  gust: number | null | undefined,
-  dir: number | null | undefined,
-): ReadoutPart[] | null {
-  if (!num(speed) && !num(gust)) return null;
-  const s = num(speed) ? Math.round(speed) : null;
-  const g = num(gust) ? Math.round(gust) : null;
-  const out: ReadoutPart[] = [sans(`${who} `)];
-  if (num(dir) && (s ?? 0) > 0) out.push(sans(`${degToCardinal(dir)} `));
-  out.push(mono(s !== null ? String(s) : '—'));
-  if (g !== null && (s === null || g > s)) out.push(sans(' G '), mono(String(g)));
-  return out;
+function spokenWind(c: Cell, units: Units): string {
+  if (c.zero) return 'calm';
+  const dir = c.dir ? `${LONG_DIR[c.dir] ?? c.dir} ` : '';
+  const unit = units === 'e' ? 'miles per hour' : 'kilometers per hour';
+  return `${dir}${c.text} ${unit}${c.gust ? ` gusting ${c.gust}` : ''}`;
 }
 
-/** The readout for one slot: time, temperature, dew point, precipitation, wind. */
+function spokenDelta(d: number, cooler: string, warmer: string): string {
+  if (d === 0) return 'station matches NWS';
+  const n = Math.abs(d);
+  return `station ${n} ${plural(n, 'degree', 'degrees')} ${d < 0 ? cooler : warmer} than NWS`;
+}
+
+/** One sentence per row: "Temperature: observed 41 degrees, NWS 47 degrees, station 6 degrees cooler than NWS." */
+function rowSentence(
+  name: string,
+  obs: string | null,
+  nws: string | null,
+  extra: string | null,
+  showObserved: boolean,
+  kind: ReadoutKind,
+): string {
+  const parts: string[] = [];
+  if (showObserved && kind !== 'future') parts.push(`observed ${obs ?? 'not available'}`);
+  parts.push(`NWS ${nws ?? 'not available'}`);
+  if (extra) parts.push(extra);
+  return `${name}: ${parts.join(', ')}.`;
+}
+
+/** The readout for one slot: time line, table cells (obs / NWS / Δ per variable) and the NWS line. */
 export function readout(model: HourlyModel, index: number, data: HourlyForecast): Readout {
   const slot = model.slots[index];
   const units = data.units;
-  const title = `${index === model.nowIndex ? 'Now' : slot.local.dow} · ${hourLabel(slot.local.hour)}`;
   const { fc, obs } = slot;
-  const both = (a: number | null | undefined, b: number | null | undefined) =>
-    num(a) && num(b) ? formatDiff(a, b) : null;
-  const lines: ReadoutLine[] = [
-    { label: 'Temp', parts: pair(obs?.temp, fc?.temp), diff: both(obs?.temp, fc?.temp) },
-    { label: 'Dew', parts: pair(obs?.dewPoint, fc?.dewPoint), diff: both(obs?.dewPoint, fc?.dewPoint) },
-  ];
+  const { kind, rel } = relativeHours(model, index);
+  const showObserved = hasObservedOverlay(data, model);
+  const title = `${slot.local.dow} ${hourLabel(slot.local.hour)}`;
+  const obsTo =
+    kind === 'now' && showObserved && obs?.obsTime
+      ? localClock(obs.obsTime, isoOffsetMinutes(data.hours[0]?.time))
+      : null;
+  const cmp = showObserved && kind !== 'future';
 
-  // Precipitation: chance, the NWS period amount as issued (snow when any), observed.
-  const precip: ReadoutPart[][] = [];
-  if (num(fc?.pop)) precip.push([mono(`${Math.round(fc.pop)}`), sans('%')]);
+  const diffRow = (
+    key: 'temp' | 'dew',
+    label: string,
+    o: number | null | undefined,
+    n: number | null | undefined,
+    cooler: string,
+    warmer: string,
+  ): ReadoutRow => {
+    const d = cmp && num(o) && num(n) ? tempDelta(o, n) : null;
+    const extra = d !== null ? spokenDelta(d, cooler, warmer) : null;
+    return {
+      key,
+      label: key === 'temp' ? 'Temp' : 'Dew',
+      unit: null,
+      obs: tempCell(o),
+      nws: tempCell(n),
+      delta: d !== null ? formatDelta(d) : null,
+      deltaStrong: d !== null && deltaIsStrong(d, units),
+      a11y: rowSentence(
+        label,
+        num(o) ? spokenTemp(o) : null,
+        num(n) ? spokenTemp(n) : null,
+        extra,
+        showObserved,
+        kind,
+      ),
+    };
+  };
+  const pObs = precipCell(obs?.precip, units);
+  const pNws = precipCell(fc?.precip, units);
+  const wObs = windCell(obs?.windSpeed, obs?.windGust, obs?.windDir, units);
+  const wNws = windCell(fc?.windSpeed, fc?.windGust, fc?.windDir, units);
+  const rainUnit = RAIN_UNIT[units];
+  const spokenPrecip = (c: Cell | null) =>
+    c ? `${c.text.replace('<', 'under ')} ${units === 'e' ? 'inches' : 'millimeters'}` : null;
+  const rows: ReadoutRow[] = [
+    diffRow('temp', 'Temperature', obs?.temp, fc?.temp, 'cooler', 'warmer'),
+    diffRow('dew', 'Dew point', obs?.dewPoint, fc?.dewPoint, 'lower', 'higher'),
+    {
+      key: 'precip',
+      label: 'Precip',
+      unit: rainUnit,
+      obs: pObs,
+      nws: pNws,
+      delta: null,
+      deltaStrong: false,
+      a11y: rowSentence('Precipitation this hour', spokenPrecip(pObs), spokenPrecip(pNws), null, showObserved, kind),
+    },
+    {
+      key: 'wind',
+      label: 'Wind',
+      unit: UNIT_LABELS[units].speed,
+      obs: wObs,
+      nws: wNws,
+      delta: null,
+      deltaStrong: false,
+      a11y: rowSentence(
+        'Wind',
+        wObs ? spokenWind(wObs, units) : null,
+        wNws ? spokenWind(wNws, units) : null,
+        null,
+        showObserved,
+        kind,
+      ),
+    },
+  ];
+  // The NWS line: chance and weather for the hour, then the period amount as issued (snow when snowy).
   const snowP = findPeriod(data.snowPeriods, slot.ms);
   const rainP = findPeriod(data.precipPeriods, slot.ms);
+  let period: ReadoutNws['period'] = null;
+  const periodWord = (p: AmountPeriod) => {
+    const start = parseLocal(p.start);
+    return start ? periodRange(start.hour, p.hours) : null;
+  };
   if (snowP && num(snowP.amount) && snowP.amount > 0) {
-    const g = [sans('snow '), mono(snowP.amount.toFixed(1)), sans(` ${SNOW_UNIT[units]} / `), mono(String(snowP.hours)), sans(' h')];
-    if (rainP && num(rainP.amount)) g.push(sans(' ('), mono(formatAmount(rainP.amount, units)), sans(` ${RAIN_UNIT[units]} liquid)`));
-    precip.push(g);
-  } else if (rainP && num(rainP.amount)) {
-    precip.push([mono(formatAmount(rainP.amount, units)), sans(` ${RAIN_UNIT[units]} / `), mono(String(rainP.hours)), sans(' h')]);
+    const range = periodWord(snowP);
+    if (range) period = { amount: snowP.amount.toFixed(1), unit: SNOW_UNIT[units], range, snow: true };
+  } else if (rainP && num(rainP.amount) && rainP.amount > 0) {
+    const range = periodWord(rainP);
+    if (range) period = { amount: formatPrecip(rainP.amount, units), unit: rainUnit, range, snow: false };
   }
-  if (num(obs?.precip)) precip.push([sans('obs '), mono(formatAmount(obs.precip, units)), sans(` ${RAIN_UNIT[units]}`)]);
-  lines.push({ label: 'Precip', parts: joinGroups(precip), diff: null });
+  const popN = num(fc?.pop) ? Math.round(fc.pop) : null;
+  const weather = fc?.weather ?? 'No precipitation';
+  const nwsLine: ReadoutNws = {
+    pop: popN !== null ? `${popN}%` : '—',
+    popZero: popN === 0,
+    weather,
+    period,
+    a11y: [
+      `NWS: ${popN !== null ? `${popN} percent chance` : 'chance not available'}, ${weather.toLowerCase()}.`,
+      period
+        ? ` ${period.amount} ${period.snow ? (units === 'e' ? 'inches of snow' : 'centimeters of snow') : units === 'e' ? 'inches' : 'millimeters'}, ${period.range.replace('–', ' to ')}.`
+        : '',
+    ].join(''),
+  };
+  const dow = LONG_DOW[slot.local.dow] ?? slot.local.dow;
+  const spokenRel = kind === 'now' ? 'now' : rel.replace(/ h /, ' hours ').replace(/ h$/, ' hours').replace('1 hours', '1 hour');
+  const a11yTime = `${dow} ${hourLabel(slot.local.hour)}, ${spokenRel}${obsTo ? `, observed to ${obsTo}` : ''}`;
+  return {
+    title,
+    rel,
+    kind,
+    obsTo,
+    showObserved,
+    snowy: (fc?.snow ?? 0) > 0,
+    rows,
+    nws: nwsLine,
+    a11yTime,
+  };
+}
 
-  const wind = [
-    windParts('obs', obs?.windSpeed, obs?.windGust, obs?.windDir),
-    windParts('NWS', fc?.windSpeed, fc?.windGust, fc?.windDir),
-  ].filter((g): g is ReadoutPart[] => g !== null);
-  const windLine = joinGroups(wind);
-  if (wind.length) windLine.push(sans(` ${UNIT_LABELS[units].speed}`));
-  lines.push({ label: 'Wind', parts: windLine, diff: null });
-  return { title, lines };
+/** Everything the scrub element speaks for the current hour. */
+export function readoutSpeech(r: Readout): string {
+  return [`${r.a11yTime}.`, ...r.rows.map((row) => row.a11y), r.nws.a11y].join(' ');
 }
 
 /** "NWS REV · updated 3:30 AM" (+ " · offline copy" when stale). */
