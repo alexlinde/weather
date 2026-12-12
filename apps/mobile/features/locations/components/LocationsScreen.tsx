@@ -10,6 +10,7 @@ import { useWeatherStore } from '../../weather/weather.store';
 import { useAppearanceStore, type AppearanceMode } from '../../../shared/theme/appearance.store';
 import { useTheme } from '../../../shared/theme/theme';
 import { Segmented } from '../../../shared/ui/Segmented';
+import { Icon } from '../../../shared/ui/Icon';
 import type { Units } from '../../weather/weather.utils';
 
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -36,6 +37,7 @@ const UNIT_OPTIONS = [
 
 /** Appearance (System / Light / Dark) and units. */
 export function DisplaySettings() {
+  const router = useRouter();
   const mode = useAppearanceStore((s) => s.mode);
   const setMode = useAppearanceStore((s) => s.setMode);
   const units = useWeatherStore((s) => s.units);
@@ -58,6 +60,16 @@ export function DisplaySettings() {
           testID="units"
         />
       </View>
+      <TouchableOpacity
+        className="min-h-[44px] flex-row items-center justify-between"
+        onPress={() => router.push('/radar-help')}
+        accessibilityRole="button"
+        accessibilityLabel="Help: the radar map and the pressure arrow"
+        testID="settings-help"
+      >
+        <Text className="text-body text-text-1">Help</Text>
+        <Icon name="chevron-right" size={20} role="text-3" />
+      </TouchableOpacity>
     </View>
   );
 }

@@ -49,7 +49,7 @@ Station section was removed: the top section shows every station value.)
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
-`app/radar-help.tsx` (modal; `RadarHelpScreen`: plain-language guide for family, opened by the "i" button; see Radar screen) and
+`app/radar-help.tsx` (also linked as "Help" from the settings on the Locations screen; it has a pressure-trend section too) (modal; `RadarHelpScreen`: plain-language guide for family, opened by the "i" button; see Radar screen) and
 `app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
 which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
 Push taps open `/alert?id=`.

@@ -212,7 +212,7 @@ export function RadarHelpScreen() {
     <SafeAreaView className="flex-1 bg-bg" testID="radar-help-screen">
       <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
         <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-          Radar help
+          Help
         </Text>
         <TouchableOpacity
           onPress={close}
@@ -412,6 +412,23 @@ export function RadarHelpScreen() {
           <Bullet label="2D / 3D">Flat map or tilted view.</Bullet>
           <Bullet label="i">This help page.</Bullet>
           <Bullet label="Compass">Resets north and tilt (only when turned).</Bullet>
+        </Section>
+
+        <Section id="pressure" title="Pressure trend (home screen)">
+          <P>
+            Next to the Baro reading on the home screen, a small arrow shows how air pressure has changed over the last
+            few hours: up is rising, down is falling, flat is steady (a change of less than about 0.5 hPa, or 0.015
+            inHg, in 3 hours).
+          </P>
+          <Bullet label="Rising">Usually drier, settling weather.</Bullet>
+          <Bullet label="Falling">Often clouds, wind or rain on the way.</Bullet>
+          <Bullet label="Falling fast">
+            A drop of more than about 3 hPa (0.09 inHg) in 3 hours can mean a strong storm is approaching.
+          </Bullet>
+          <P muted>
+            The arrow appears once the app has seen about an hour of readings from the station, so it can be missing
+            right after you switch to a place or open the app.
+          </P>
         </Section>
 
         <Section id="safety" title="Staying safe">

@@ -10,8 +10,9 @@ import { useWeatherStore } from '../../weather/weather.store';
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: mockReplace, canGoBack: () => mockCanGoBack }),
+  useRouter: () => ({ back: mockBack, push: (h: string) => mockPush(h), replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -52,6 +53,12 @@ async function type(text: string) {
 }
 
 describe('LocationsScreen', () => {
+  it('links to the help page from the settings', async () => {
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('settings-help'));
+    expect(mockPush).toHaveBeenCalledWith('/radar-help');
+  });
+
   it('lists saved locations; no delete for home', async () => {
     await render(<LocationsScreen />);
     expect(screen.getByTestId('saved-location-home')).toBeTruthy();

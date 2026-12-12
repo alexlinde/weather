@@ -19,11 +19,16 @@ jest.mock('expo-router', () => ({
 const products = (fixture as RadarProductsResponse).products;
 
 describe('RadarHelpScreen', () => {
+  it('explains the pressure trend arrow with its steady threshold', async () => {
+    await render(<RadarHelpScreen />);
+    expect(screen.getByTestId('radar-help-section-pressure')).toHaveTextContent(/0\.5 hPa.*0\.015\s+inHg/);
+  });
+
   it.each(['light', 'dark'] as const)('renders sections and legends in %s', async (scheme) => {
     useSchemeStore.setState({ scheme });
     useRadarProductStore.setState({ registry: products });
     await render(<RadarHelpScreen />);
-    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'safety']) {
+    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'pressure', 'safety']) {
       expect(screen.getByTestId(`radar-help-section-${id}`)).toBeTruthy();
     }
     for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h']) {
