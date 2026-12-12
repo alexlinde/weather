@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { panPointers, scrollLockApplies } from './useRadarGestures';
+import { TouchSequence } from './touchSequence';
+import { panPointers, scrollLockApplies, touchSpan } from './useRadarGestures';
 
 describe('dashboard map gesture modes', () => {
   it('locks the page scroll only for the native dashboard map', () => {
@@ -15,5 +16,60 @@ describe('dashboard map gesture modes', () => {
     expect(panPointers('page', 'ios')).toBe(2);
     expect(panPointers('page', 'web')).toBe(1);
     expect(panPointers('map', 'ios')).toBe(1);
+  });
+});
+
+describe('touch sequence: two-finger gestures never drop the pin', () => {
+  it('allows a genuine one-finger tap', () => {
+    const seq = new TouchSequence();
+    seq.down(1, 1);
+    expect(seq.singleTapAllowed(1)).toBe(true);
+  });
+
+  it('blocks the tap / long-press after a two-finger twist (fingers landing together)', () => {
+    const seq = new TouchSequence();
+    seq.down(2, 2);
+    seq.markMulti(); // rotation activated
+    seq.markMoved();
+    // iOS: the first finger lifting ends the centroid tap "successfully".
+    expect(seq.singleTapAllowed(1)).toBe(false);
+    expect(seq.singleTapAllowed(2)).toBe(false);
+  });
+
+  it('blocks it when the second finger lands later, even if no gesture activated', () => {
+    const seq = new TouchSequence();
+    seq.down(1, 1);
+    seq.down(2, 1);
+    expect(seq.singleTapAllowed(1)).toBe(false);
+  });
+
+  it('blocks it from the event pointer count alone', () => {
+    const seq = new TouchSequence();
+    seq.down(1, 1);
+    expect(seq.singleTapAllowed(2)).toBe(false);
+  });
+
+  it('resets on the next sequence', () => {
+    const seq = new TouchSequence();
+    seq.down(2, 2);
+    seq.markMoved();
+    seq.down(1, 1);
+    expect(seq.singleTapAllowed(1)).toBe(true);
+    expect(seq.twoFingerTapAllowed()).toBe(true);
+  });
+
+  it('two-finger tap zooms out only if the fingers did not pinch / rotate / tilt the map', () => {
+    const seq = new TouchSequence();
+    seq.down(2, 2);
+    expect(seq.twoFingerTapAllowed()).toBe(true);
+    seq.markMoved();
+    expect(seq.twoFingerTapAllowed()).toBe(false);
+  });
+});
+
+describe('touchSpan', () => {
+  it('measures the first two touches', () => {
+    expect(touchSpan([{ x: 0, y: 0 }])).toBe(0);
+    expect(touchSpan([{ x: 0, y: 0 }, { x: 30, y: 40 }])).toBe(50);
   });
 });
