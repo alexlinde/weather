@@ -81,25 +81,25 @@ describe('obsLines', () => {
 });
 
 describe('stripCells', () => {
-  it('lists dew, RH, baro (+ trend), rain and UV with units in the labels', () => {
+  it('lists dew, RH, baro (+ trend), rain rate and today\'s total with units in the labels', () => {
     const cells = stripCells(current, 'e', { trend: 'falling' });
     expect(cells.map((c) => [c.label, c.value])).toEqual([
       ['Dew', '25°'],
       ['RH', '56%'],
       ['Baro inHg', '30.07'],
       ['Rain in/hr', '0.00'],
-      ['UV', '1'],
+      ['Total in', '0.00'],
     ]);
     expect(cells[2].trend).toBe('falling');
-    expect(stripCells(current, 'm').map((c) => c.label)).toEqual(['Dew', 'RH', 'Baro hPa', 'Rain mm/hr', 'UV']);
+    expect(stripCells(current, 'm').map((c) => c.label)).toEqual(['Dew', 'RH', 'Baro hPa', 'Rain mm/hr', 'Total mm']);
   });
 
-  it('keeps null sensors as empty cells (columns never shift) but drops a null UV', () => {
-    const cells = stripCells({ ...current, dewPoint: -4.2, humidity: null, pressure: null, uv: null }, 'm', {
+  it('keeps null sensors as empty cells (columns never shift)', () => {
+    const cells = stripCells({ ...current, dewPoint: -4.2, humidity: null, pressure: null, precipTotal: null }, 'm', {
       trend: 'rising',
     });
-    expect(cells.map((c) => c.key)).toEqual(['dew', 'rh', 'pressure', 'rain']);
-    expect(cells.map((c) => c.value)).toEqual(['−4°', null, null, '0.0']);
+    expect(cells.map((c) => c.key)).toEqual(['dew', 'rh', 'pressure', 'rain', 'total']);
+    expect(cells.map((c) => c.value)).toEqual(['−4°', null, null, '0.0', null]);
     expect(cells[2].trend).toBeNull();
   });
 });

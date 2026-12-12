@@ -18,16 +18,16 @@ AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
 3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
    icon + phrase (`todayCondition`, kept by owner decision), Wind (mono value, sans unit), Feels (when ≥ 1° off), and the
    station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
-   columns 64/64/96/80/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain, UV; null → "—", UV dropped
-   when null.
+   columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain rate, Total (today's
+   precip); null → "—". Wind always shows its label ("—" without a wind sensor).
 4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns 64/24/flex/32/44): Today (H) + Tonight (L) until
    sunset, Tonight + Tomorrow after; phrases wrap inside their column. Sun/moon grid (24/104/96/flex): rise/set times with
    thin arrows, "—" for a missing event, moon glyph from the phase (`moonIcon`), phase in sentence case. Then
    `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
-Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), the Station section
-(`MeasurementGrid`: sensor tiles, wind dial, daylight arc) and `HistoryChart`.
+Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), and `HistoryChart`. (The
+Station section was removed: the top section shows every station value.)
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
@@ -131,4 +131,4 @@ The settings (Appearance, Units) are on the Locations screen (gear button in the
 
 ## Testing
 
-Co-locate tests (`Name.test.tsx`, `x.store.test.ts`) for new components and stores, and use `testID` on interactive/assertable elements. Not every existing component has a test yet (e.g. `HistoryChart`, `MeasurementGrid`, radar components).
+Co-locate tests (`Name.test.tsx`, `x.store.test.ts`) for new components and stores, and use `testID` on interactive/assertable elements. Not every existing component has a test yet (e.g. `HistoryChart`, radar components).

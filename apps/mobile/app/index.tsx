@@ -7,7 +7,6 @@ import { useLocationsStore } from '../features/locations/locations.store';
 import { useSelectedLocationWeather } from '../features/weather/useSelectedLocationWeather';
 import { HeroModule } from '../features/weather/components/HeroModule';
 import { TodayBlock } from '../features/weather/components/TodayBlock';
-import { MeasurementGrid } from '../features/weather/components/MeasurementGrid';
 import { ForecastList } from '../features/weather/components/ForecastList';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
 import { todayCondition } from '../features/weather/weather.utils';
@@ -24,7 +23,6 @@ import { usePointAlerts } from '../features/alerts/usePointAlerts';
 import { usePointAlertsStore } from '../features/alerts/pointAlerts.store';
 import { alertColor } from '../features/alerts/alerts.utils';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
-import { SectionHeader } from '../shared/ui/SectionHeader';
 import { useTheme } from '../shared/theme/theme';
 
 export default function WeatherScreen() {
@@ -181,15 +179,6 @@ export default function WeatherScreen() {
           />
         </View>
         {forecast.length > 0 && <ForecastList forecast={forecast} testID="forecast-list" />}
-        {current && (
-          <View testID="station-section">
-            <SectionHeader
-              title="Station"
-              right={<Text className="font-mono text-caption text-text-3">{current.stationId}</Text>}
-            />
-            <MeasurementGrid current={current} forecast={forecast} units={units} testID="measurement-grid" />
-          </View>
-        )}
         {history.length > 0 && (
           <HistoryChart
             history={history}

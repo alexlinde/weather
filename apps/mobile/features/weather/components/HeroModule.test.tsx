@@ -44,15 +44,15 @@ describe('HeroModule', () => {
     expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro inHg29\.95/);
     expect(screen.getByTestId('hero-strip-trend-rising', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain in/hr0.00');
-    expect(screen.getByTestId('hero-strip-uv')).toHaveTextContent('UV4');
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent(/^Total in\d/);
     expect(screen.queryByTestId('hero-data-line')).toBeNull();
   });
 
-  it('shows a dash for null sensors without shifting columns; drops a null UV', async () => {
-    await render(<HeroModule current={{ ...mockCurrent, humidity: null, uv: null }} units="e" />);
+  it('shows a dash for null sensors without shifting columns', async () => {
+    await render(<HeroModule current={{ ...mockCurrent, humidity: null, precipTotal: null }} units="e" />);
     expect(screen.getByTestId('hero-strip-rh-value')).toHaveTextContent('—');
     expect(screen.getByTestId('hero-strip-pressure')).toBeTruthy();
-    expect(screen.queryByTestId('hero-strip-uv')).toBeNull();
+    expect(screen.getByTestId('hero-strip-total-value')).toHaveTextContent('—');
   });
 
   it('shows the station line with distance and age', async () => {

@@ -27,8 +27,8 @@ interface HeroModuleProps {
   testID?: string;
 }
 
-/** Strip column widths (pt) on the shared axes x = 16 / 80 / 144 / 240 / 320; UV takes the rest. */
-const STRIP_WIDTHS = [64, 64, 96, 80] as const;
+/** Strip column widths (pt) on the shared axes x = 16 / 80 / 144 / 240, then Total at 306 (fits "Total mm" at 375 pt wide). */
+const STRIP_WIDTHS = [64, 64, 96, 66] as const;
 
 const TREND_ICON: Record<PressureTrend, IconName> = {
   rising: 'trending-up',
@@ -80,7 +80,7 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
  * condition (icon + phrase), wind, feels-like and, bottom-aligned, the station
  * line. Missing rows leave their space, so nothing below moves. Then, 4 below
  * (the temperature line's own bottom leading supplies the rest), the data
- * strip: Dew / RH / Baro / Rain / UV in fixed columns.
+ * strip: Dew / RH / Baro / Rain rate / Total (today) in fixed columns.
  */
 export function HeroModule({ current, units, condition, trend, now, topGap = 4, testID }: HeroModuleProps) {
   const labels = UNIT_LABELS[units];

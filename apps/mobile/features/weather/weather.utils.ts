@@ -269,7 +269,7 @@ export function obsLines(
 export type PressureTrend = 'rising' | 'falling' | 'steady';
 
 export interface StripCell {
-  key: 'dew' | 'rh' | 'pressure' | 'rain' | 'uv';
+  key: 'dew' | 'rh' | 'pressure' | 'rain' | 'total';
   /** Caption label, with the unit where there is one ("Baro hPa", "Rain mm/hr"). */
   label: string;
   /** Mono value; null renders "—" (keeps the column). */
@@ -283,7 +283,7 @@ export interface StripCell {
  * shift; UV is the last column and is dropped when null.
  */
 export function stripCells(
-  current: Pick<CurrentObservation, 'dewPoint' | 'humidity' | 'pressure' | 'precipRate' | 'uv'>,
+  current: Pick<CurrentObservation, 'dewPoint' | 'humidity' | 'pressure' | 'precipRate' | 'precipTotal'>,
   units: Units,
   opts: { trend?: PressureTrend | null } = {},
 ): StripCell[] {
@@ -302,8 +302,12 @@ export function stripCells(
       label: `Rain ${l.precipRate}`,
       value: current.precipRate !== null ? Math.max(0, current.precipRate).toFixed(units === 'e' ? 2 : 1) : null,
     },
+    {
+      key: 'total',
+      label: `Total ${l.precip}`,
+      value: current.precipTotal !== null ? Math.max(0, current.precipTotal).toFixed(units === 'e' ? 2 : 1) : null,
+    },
   ];
-  if (current.uv !== null) cells.push({ key: 'uv', label: 'UV', value: String(Math.round(current.uv)) });
   return cells;
 }
 
