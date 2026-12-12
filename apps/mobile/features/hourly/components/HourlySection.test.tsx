@@ -35,10 +35,10 @@ describe('HourlySection', () => {
     expect(await screen.findByTestId('hourly-chart')).toBeTruthy();
     expect(mockApi.getHourly).toHaveBeenCalledWith({ lat: 39.3655, lon: -120.1571, units: 'e', stationId: 'KCATRUCK306' });
     expect(screen.getByText('NWS hourly')).toBeTruthy();
-    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Now · 12 PM');
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 12 PM · now');
     expect(screen.getByTestId('hourly-source')).toHaveTextContent('NWS REV · updated 3:30 AM');
     expect(screen.queryByTestId('hourly-observed-source')).toBeNull(); // station id is in the dashboard header
-    expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/^NWS.*Temp.*Dew pt.*Rain.*Snow/);
+    expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/^Rain.*Snow$/);
   });
 
   it('says when the location is outside NWS coverage', async () => {
@@ -82,12 +82,25 @@ describe('HourlyChart', () => {
     await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
     // Slot 4 = 12Z = 4 AM PST, observed and NWS.
     await fireEvent(screen.getByTestId('hourly-scrub'), 'responderGrant', { nativeEvent: { locationX: xFor(4) } });
-    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat · 4 AM');
-    expect(screen.getByTestId('hourly-readout-temp')).toHaveTextContent('Tempobs 21° · NWS 24° (\u22123°)');
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 4 AM · 8 h ago');
+    expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('21°');
+    expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('24°');
+    expect(screen.getByTestId('hourly-readout-temp-delta')).toHaveTextContent('\u22123°');
     expect(screen.getByTestId('hourly-cursor')).toBeTruthy();
     await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(30) } });
-    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sun · 6 AM');
-    expect(screen.getByTestId('hourly-readout-temp')).toHaveTextContent('TempNWS 37°');
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sun 6 AM · in 18 h');
+    expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('37°');
+    expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('');
+    expect(screen.getByTestId('hourly-readout-temp-delta')).toHaveTextContent('');
+    expect(screen.getByTestId('hourly-readout-nws')).toHaveTextContent(/NWS|%/);
+    expect(screen.getByTestId('hourly-scrub').props.accessibilityValue.text).toMatch(/^Sunday 6 AM, in 18 hours\./);
+  });
+
+  it('drops the Obs and Δ columns when there is no observed overlay', async () => {
+    await render(<HourlyChart data={makeHourly({ observed: null })} nowMs={FIXTURE_NOW} width={width} />);
+    expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('28°');
+    expect(screen.queryByTestId('hourly-readout-temp-obs')).toBeNull();
+    expect(screen.queryByTestId('hourly-readout-temp-delta')).toBeNull();
   });
 
   it('says when no hours fall in the window', async () => {

@@ -4,9 +4,18 @@ import {
   FUTURE_HOURS,
   PAST_HOURS,
   buildModel,
-  formatDiff,
+  GUST_MARGIN,
+  cellText,
+  deltaIsStrong,
+  formatDelta,
+  formatPrecip,
+  hasObservedOverlay,
+  periodRange,
+  readoutSpeech,
+  relativeHours,
+  tempDelta,
+  windCell,
   hourLabel,
-  lineText,
   linePath,
   localClock,
   niceScale,
@@ -111,53 +120,159 @@ describe('scales and paths', () => {
   });
 });
 
-describe('readout', () => {
-  it('formats differences with a typographic minus', () => {
-    expect(formatDiff(18.4, 21)).toBe('−3°');
-    expect(formatDiff(22, 21)).toBe('+1°');
-    expect(formatDiff(21.2, 20.8)).toBe('0°');
+describe('readout formatting', () => {
+  it('Δ is obs − NWS of the rounded values with a typographic minus and explicit plus', () => {
+    expect(formatDelta(tempDelta(18.4, 21))).toBe('−3°');
+    expect(formatDelta(tempDelta(22, 21))).toBe('+1°');
+    expect(formatDelta(tempDelta(21.2, 20.8))).toBe('0°');
+    expect(tempDelta(24.4, 20.6)).toBe(3); // 24 − 21, not 3.8
   });
 
-  it('reads the current hour: observed vs NWS with the difference', () => {
+  it('flags Δ from 5 °F / 3 °C', () => {
+    expect(deltaIsStrong(4, 'e')).toBe(false);
+    expect(deltaIsStrong(-5, 'e')).toBe(true);
+    expect(deltaIsStrong(2, 'm')).toBe(false);
+    expect(deltaIsStrong(-3, 'm')).toBe(true);
+  });
+
+  it('formats hourly precipitation: decimals, zero, tiny', () => {
+    expect(formatPrecip(0.12, 'e')).toBe('0.12');
+    expect(formatPrecip(0.3, 'm')).toBe('0.3');
+    expect(formatPrecip(0, 'e')).toBe('0');
+    expect(formatPrecip(0.004, 'e')).toBe('<0.01');
+    expect(formatPrecip(0.005, 'e')).toBe('0.01');
+    expect(formatPrecip(0.04, 'm')).toBe('<0.1');
+    expect(formatPrecip(0.05, 'm')).toBe('0.1');
+  });
+
+  it('formats wind: direction, Calm, gust only when it beats the speed by 5 mph / 8 km/h', () => {
+    expect(GUST_MARGIN).toEqual({ e: 5, m: 8 });
+    expect(windCell(12, 24, 205, 'e')).toEqual({ text: '12', dir: 'SSW', gust: '24' });
+    expect(cellText(windCell(12, 24, 205, 'e')!)).toBe('SSW 12 G 24');
+    expect(windCell(0.4, 2, 90, 'e')).toEqual({ text: 'Calm', zero: true });
+    expect(windCell(0, 2, 90, 'e')?.text).toBe('Calm');
+    expect(windCell(8, 12, 90, 'e')).toEqual({ text: '8', dir: 'E' }); // gust +4
+    expect(windCell(8, 13, 90, 'e')?.gust).toBe('13'); // +5
+    expect(windCell(20, 27, 90, 'm')?.gust).toBeUndefined(); // +7 km/h
+    expect(windCell(20, 28, 90, 'm')?.gust).toBe('28'); // +8
+    expect(windCell(null, 10, 90, 'e')).toBeNull();
+    expect(windCell(5, null, null, 'e')).toEqual({ text: '5' });
+  });
+
+  it('writes a period range with the meridiem once when shared', () => {
+    expect(periodRange(0, 6)).toBe('12–6 AM');
+    expect(periodRange(6, 6)).toBe('6 AM–12 PM');
+    expect(periodRange(12, 6)).toBe('12–6 PM');
+    expect(periodRange(18, 6)).toBe('6 PM–12 AM');
+  });
+});
+
+describe('readout', () => {
+  const at = (data: ReturnType<typeof makeHourly>, utc: string) => {
+    const m = buildModel(data, FIXTURE_NOW)!;
+    return { m, i: m.slots.findIndex((s) => s.ms === Date.parse(utc)) };
+  };
+
+  it('reads the now hour: structured cells, Δ, and the partial-hour note', () => {
     const data = makeHourly();
     const m = buildModel(data, FIXTURE_NOW)!;
     const r = readout(m, m.nowIndex, data);
-    expect(r.title).toBe('Now · 12 PM');
-    const [temp, dew, precip, wind] = r.lines;
-    expect(lineText(temp)).toBe('obs 25° · NWS 28° (−3°)');
-    expect(lineText(dew)).toBe('obs 8° · NWS 10° (−2°)');
-    expect(lineText(precip)).toBe('60% · 0.12 in / 6 h · obs 0.01 in');
-    expect(precip.parts.find((p) => p.text === '0.12')?.num).toBe(true);
-    expect(precip.parts.find((p) => p.text.includes(' in'))?.num).toBe(false);
-    expect(lineText(wind)).toBe('obs SSW 5 G 11 · NWS SW 8 G 15 mph');
+    expect([r.title, r.rel, r.kind, r.obsTo, r.showObserved]).toEqual(['Sat 12 PM', 'now', 'now', '12:45 PM', true]);
+    const [temp, dew, precip, wind] = r.rows;
+    expect([temp.obs?.text, temp.nws?.text, temp.delta, temp.deltaStrong]).toEqual(['25°', '28°', '−3°', false]);
+    expect([dew.obs?.text, dew.nws?.text, dew.delta]).toEqual(['8°', '10°', '−2°']);
+    expect([precip.unit, precip.obs?.text, precip.nws?.text, precip.delta]).toEqual(['in', '0.01', '0.02', null]);
+    expect(cellText(wind.obs!)).toBe('SSW 5 G 11');
+    expect(cellText(wind.nws!)).toBe('SW 8 G 15');
+    expect([wind.unit, wind.delta]).toEqual(['mph', null]);
+    expect(r.nws).toMatchObject({ pop: '60%', weather: 'Chance light rain' });
+    expect(r.nws.period).toEqual({ amount: '0.12', unit: 'in', range: '10 AM–4 PM', snow: false });
+    expect(temp.a11y).toBe('Temperature: observed 25 degrees, NWS 28 degrees, station 3 degrees cooler than NWS.');
+    expect(dew.a11y).toContain('station 2 degrees lower than NWS');
+    expect(precip.a11y).toBe('Precipitation this hour: observed 0.01 inches, NWS 0.02 inches.');
+    expect(wind.a11y).toBe('Wind: observed south-southwest 5 miles per hour gusting 11, NWS southwest 8 miles per hour gusting 15.');
+    expect(r.a11yTime).toBe('Saturday 12 PM, now, observed to 12:45 PM');
   });
 
-  it('shows the NWS period amount: rain, then snow with its liquid equivalent', () => {
+  it('past hours: relative time, no partial note, missing obs stay null', () => {
+    const data = makeHourly();
+    const { m, i } = at(data, '2026-12-12T12:00:00Z'); // 4 AM PST
+    const r = readout(m, i, data);
+    expect([r.title, r.rel, r.kind, r.obsTo]).toEqual(['Sat 4 AM', '8 h ago', 'past', null]);
+    expect(r.rows[0].delta).toBe('−3°');
+    const gap = makeHourly({ observed: makeHourly().observed!.slice(1) });
+    const early = readout(buildModel(gap, FIXTURE_NOW)!, 0, gap); // first hour has no observation
+    expect(early.rows[0].obs).toBeNull();
+    expect(early.rows[0].delta).toBeNull();
+    expect(early.rows[0].a11y).toContain('observed not available');
+  });
+
+  it('future hours are NWS only; snowy periods show snowfall', () => {
+    const data = makeHourly();
+    const { m, i } = at(data, '2026-12-13T01:00:00Z'); // 5 PM Sat PST
+    const r = readout(m, i, data);
+    expect([r.title, r.rel, r.kind]).toEqual(['Sat 5 PM', 'in 5 h', 'future']);
+    expect(r.rows[0]).toMatchObject({ obs: null, delta: null, nws: { text: '30°' } });
+    expect(r.rows[0].a11y).toBe('Temperature: NWS 30 degrees.');
+    expect(r.snowy).toBe(true);
+    expect(r.nws.period).toEqual({ amount: '1.2', unit: 'in', range: '4–10 PM', snow: true });
+    expect(r.nws.a11y).toBe('NWS: 60 percent chance, snow likely. 1.2 inches of snow, 4 to 10 PM.');
+  });
+
+  it('relative hours', () => {
     const data = makeHourly();
     const m = buildModel(data, FIXTURE_NOW)!;
-    const rainIdx = m.slots.findIndex((s) => s.ms === Date.parse('2026-12-12T20:00:00Z')) + 2; // 22Z
-    expect(m.slots[rainIdx].obs).toBeNull();
-    expect(lineText(readout(m, rainIdx, data).lines[2])).toBe('60% · 0.12 in / 6 h');
-    const snowIdx = m.slots.findIndex((s) => s.ms === Date.parse('2026-12-13T01:00:00Z'));
-    const r = readout(m, snowIdx, data);
-    expect(r.title).toBe('Sat · 5 PM');
-    expect(lineText(r.lines[0])).toBe('NWS 30°');
-    expect(lineText(r.lines[2])).toBe('60% · snow 1.2 in / 6 h (0.12 in liquid)');
+    expect(relativeHours(m, m.nowIndex - 1)).toEqual({ kind: 'past', rel: '1 h ago' });
+    expect(relativeHours(m, m.nowIndex + 36)).toEqual({ kind: 'future', rel: 'in 36 h' });
+    expect(readout(m, m.nowIndex - 1, data).a11yTime).toBe('Saturday 11 AM, 1 hour ago');
   });
 
-  it('uses dashes for missing data', () => {
+  it('collapses to label | NWS for the whole session when there is no observed overlay', () => {
+    const data = makeHourly({ observed: null });
+    const m = buildModel(data, FIXTURE_NOW)!;
+    expect(hasObservedOverlay(data, m)).toBe(false);
+    for (const idx of [0, m.nowIndex, 40]) {
+      const r = readout(m, idx, data);
+      expect(r.showObserved).toBe(false);
+      expect(r.rows.every((row) => row.delta === null)).toBe(true);
+      expect(r.rows[0].a11y).not.toContain('observed');
+    }
+    expect(hasObservedOverlay(makeHourly({ stationId: null }), buildModel(makeHourly({ stationId: null }), FIXTURE_NOW)!)).toBe(false);
+    expect(hasObservedOverlay(makeHourly({ observedStale: true }), buildModel(makeHourly(), FIXTURE_NOW)!)).toBe(true);
+  });
+
+  it('no weather text reads "No precipitation"; zero chance is flagged', () => {
+    const data = makeHourly();
+    const m = buildModel({ ...data, hours: data.hours.map((h) => ({ ...h, pop: 0, weather: null })) }, FIXTURE_NOW)!;
+    const r = readout(m, 0, { ...data, precipPeriods: [], snowPeriods: [] });
+    expect(r.nws).toMatchObject({ pop: '0%', popZero: true, weather: 'No precipitation', period: null });
+  });
+
+  it('uses dashes and nulls for missing data', () => {
     const data = makeHourly();
     const m = buildModel({ ...data, hours: data.hours.slice(0, 40) }, FIXTURE_NOW)!;
     const r = readout(m, m.slots.length - 1, data);
-    expect(r.lines.map(lineText)).toEqual(['—', '—', '—', '—']);
+    expect(r.rows.every((row) => row.nws === null && row.obs === null)).toBe(true);
+    expect(r.nws.pop).toBe('—');
   });
 
-  it('metric units', () => {
+  it('metric units: mm with one decimal, snow in cm, km/h gust threshold', () => {
     const data = makeHourly({ units: 'm' });
     const m = buildModel(data, FIXTURE_NOW)!;
     const r = readout(m, m.nowIndex, data);
-    expect(lineText(r.lines[2])).toBe('60% · 0.1 mm / 6 h · obs 0.0 mm');
-    expect(lineText(r.lines[3])).toMatch(/km\/h$/);
+    expect(r.rows[2]).toMatchObject({ unit: 'mm', obs: { text: '<0.1' }, nws: { text: '<0.1' } });
+    expect(r.rows[3].unit).toBe('km/h');
+    expect(r.rows[3].obs?.gust).toBeUndefined(); // 11 − 5 = 6 < 8 km/h
+    expect(r.nws.period?.unit).toBe('mm');
+    const { m: m2, i } = at(data, '2026-12-13T01:00:00Z');
+    expect(readout(m2, i, data).nws.period).toMatchObject({ unit: 'cm', snow: true });
+  });
+
+  it('speech carries the time line, every row and the NWS line', () => {
+    const data = makeHourly();
+    const m = buildModel(data, FIXTURE_NOW)!;
+    const s = readoutSpeech(readout(m, m.nowIndex, data));
+    expect(s).toMatch(/^Saturday 12 PM, now, observed to 12:45 PM\. Temperature: .* Dew point: .* Precipitation this hour: .* Wind: .* NWS: 60 percent/);
   });
 });
 

@@ -27,12 +27,12 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
 Below the fold: `HourlySection` (`features/hourly/`, right under the map: "NWS hourly", 12 h past + 48 h ahead;
-readout (time, Temp / Dew "obs 18° · NWS 21° (−3°)", Precip chance + the NWS period amount + observed, Wind) over
+readout (a fixed 140 pt table that never moves while scrubbing: time line "Sat 4 AM · 5 h ago" / "· now" (+ "obs to 9:42 AM", the partial-hour note) / "· in 36 h"; column heads Obs (solid sample) | NWS (dashed sample) | Δ; rows Temp, Dew, Precip, Wind with series swatches; numbers are right-aligned tabular figures. Δ = obs − NWS of the rounded values ("+4°", "−6°"), text-2, weight 600 text-1 from 5 °F / 3 °C, "0°" in text-3. Precip row compares the observed hour with the NWS hourly share (what the chart bar draws; "<0.01" / "<0.1" when tiny). Wind "SSW 12 G 24", "Calm" under 1, gust only when it beats the speed by 5 mph / 8 km/h. Past hours with a missing obs show "—", future hours leave Obs and Δ blank; with no observed overlay (no station / unavailable / no recent hours) the table is label | NWS for the whole session. The NWS line under the table: chance, NWS weather text, and the period amount as issued with its clock range ("0.31 in · 12–6 AM", snow glyph + snowfall when snowy). All formatting and the per-row screen-reader sentences live in `readout()` in `hourly.utils.ts`; the scrub element's `accessibilityValue` speaks the whole readout) over
 `HourlyChart` (react-native-svg: temperature + dew point (NWS dashed, observed solid; series colors are data
 colors in `SERIES_COLORS`), past tinted `surface-2`, now line, precip panel (PoP faint, NWS hourly share of the
 period amount in rain `precip` / snow color, observed as a narrow `text-1` bar), wind arrows every 6 h, wind
 speed / gust panel); tap / drag (native responder) or hover (web pointer events) selects an hour, default is
-now; legend (NWS dashed + series colors; no "Observed" entry, the solid line is obvious); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
+now; legend (Rain and Snow only: the readout's column heads and row swatches key the lines); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
 "NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: precip % only when ≥ 20 %, then the day's rain and snow totals in their
 own columns with the units in a header row (rain in / mm, snow depth in / cm), high–low bars on a shared scale), `SunMoonSection`
