@@ -181,7 +181,7 @@ describe('readout', () => {
     const [temp, dew, precip, wind] = r.rows;
     expect([temp.obs?.text, temp.nws?.text, temp.delta, temp.deltaStrong]).toEqual(['25°', '28°', '−3°', false]);
     expect([dew.obs?.text, dew.nws?.text, dew.delta]).toEqual(['8°', '10°', '−2°']);
-    expect([precip.unit, precip.obs?.text, precip.nws?.text, precip.delta]).toEqual(['in', '0.01', '0.02', null]);
+    expect([precip.unit, precip.obs?.text, precip.obs?.unit, precip.nws?.text, precip.nws?.unit]).toEqual([null, '0.01', 'in', '0.02', 'in']);
     expect(cellText(wind.obs!)).toBe('SSW 5 G 11');
     expect(cellText(wind.nws!)).toBe('SW 8 G 15');
     expect([wind.unit, wind.delta]).toEqual(['mph', null]);
@@ -260,7 +260,7 @@ describe('readout', () => {
     const data = makeHourly({ units: 'm' });
     const m = buildModel(data, FIXTURE_NOW)!;
     const r = readout(m, m.nowIndex, data);
-    expect(r.rows[2]).toMatchObject({ unit: 'mm', obs: { text: '<0.1' }, nws: { text: '<0.1' } });
+    expect(r.rows[2]).toMatchObject({ unit: null, obs: { text: '<0.1', unit: 'mm' }, nws: { text: '<0.1', unit: 'mm' } });
     expect(r.rows[3].unit).toBe('km/h');
     expect(r.rows[3].obs?.gust).toBeUndefined(); // 11 − 5 = 6 < 8 km/h
     expect(r.nws.period?.unit).toBe('mm');

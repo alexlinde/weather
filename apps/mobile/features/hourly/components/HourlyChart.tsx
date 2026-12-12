@@ -150,8 +150,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
 
 // Readout geometry (pt): fixed so nothing moves while scrubbing. Total 140 with the padding (8 top, 4 bottom).
 const COL_GAP = 12;
-const COL_VALUE = 84;
-const COL_DELTA = 36;
+const COL_VALUE = 104; // wider since the Δ column went (wind "WNW 22 G 30" clipped at 84 on device)
 const ROW_H = 18;
 const HEAD_H = 16;
 
@@ -182,7 +181,12 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
       </>
     );
   } else {
-    body = <Text className={cell.zero ? 'text-text-2' : 'text-text-1'}>{cell.text}</Text>;
+    body = (
+      <>
+        <Text className={cell.zero ? 'text-text-2' : 'text-text-1'}>{cell.text}</Text>
+        {cell.unit ? <Text className="text-text-3">{cell.unit}</Text> : null}
+      </>
+    );
   }
   return (
     <View style={{ width: COL_VALUE, height: ROW_H, justifyContent: 'center' }}>
@@ -190,7 +194,7 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
         className={`${base} text-right`}
         style={TNUM}
         // No adjustsFontSizeToFit: with nested Text children iOS shrank the values far below minimumFontScale
-        // (owner's device: ~5 pt). The widest realistic value ("WNW 22 G 30") fits the 84 pt column.
+        // (owner's device: ~5 pt). The widest realistic value ("WNW 22 G 30") fits the 104 pt column.
         numberOfLines={1}
         testID={testID}
       >
@@ -239,11 +243,6 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
           <LineSwatch color={colors['text-2']} dashed />
           <Text className="text-caption text-text-3">NWS</Text>
         </View>
-        {cols && (
-          <View style={{ width: COL_DELTA, alignItems: 'flex-end' }}>
-            <Text className="text-caption text-text-3">Δ</Text>
-          </View>
-        )}
       </View>
       {info.rows.map((row) => (
         <View
@@ -262,18 +261,6 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
           </View>
           {cols && <ValueCell cell={row.obs} row={row} missing={past} testID={`hourly-readout-${row.key}-obs`} />}
           <ValueCell cell={row.nws} row={row} missing testID={`hourly-readout-${row.key}-nws`} />
-          {cols && (
-            <View style={{ width: COL_DELTA, height: ROW_H, justifyContent: 'center' }}>
-              <Text
-                className={`text-right text-label ${row.delta === '0°' ? 'text-text-3' : row.deltaStrong ? 'font-semibold text-text-1' : 'text-text-2'}`}
-                style={TNUM}
-                numberOfLines={1}
-                testID={`hourly-readout-${row.key}-delta`}
-              >
-                {row.delta ?? ''}
-              </Text>
-            </View>
-          )}
         </View>
       ))}
       <View

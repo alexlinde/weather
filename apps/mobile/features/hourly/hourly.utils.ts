@@ -258,6 +258,8 @@ export interface Cell {
   dir?: string;
   gust?: string;
   zero?: boolean;
+  /** Unit shown right after the value (precip: "1.1mm"). */
+  unit?: string;
 }
 
 /** "SSW 12 G 24", "Calm"; null when there is no speed. */
@@ -282,7 +284,7 @@ export function cellText(c: Cell): string {
 }
 
 const precipCell = (v: number | null | undefined, units: Units): Cell | null =>
-  num(v) ? { text: formatPrecip(v, units), zero: v <= 0 } : null;
+  num(v) ? { text: formatPrecip(v, units), zero: v <= 0, unit: RAIN_UNIT[units] } : null;
 
 const tempCell = (v: number | null | undefined): Cell | null => (num(v) ? { text: formatTemp(v) } : null);
 
@@ -463,7 +465,8 @@ export function readout(model: HourlyModel, index: number, data: HourlyForecast)
     {
       key: 'precip',
       label: 'Precip',
-      unit: rainUnit,
+      // The unit is on each value ("1.1mm"), not the label.
+      unit: null,
       obs: pObs,
       nws: pNws,
       delta: null,

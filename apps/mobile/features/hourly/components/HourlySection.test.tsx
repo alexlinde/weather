@@ -78,25 +78,25 @@ describe('HourlyChart', () => {
     expect(screen.queryByTestId('hourly-cursor')).toBeNull();
   });
 
-  it('scrubs to an hour and shows forecast, observed and the difference', async () => {
+  it('scrubs to an hour and shows forecast and observed (no Δ column)', async () => {
     await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
     // Slot 4 = 12Z = 4 AM PST, observed and NWS.
     await fireEvent(screen.getByTestId('hourly-scrub'), 'responderGrant', { nativeEvent: { locationX: xFor(4) } });
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 4 AM · 8 h ago');
     expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('21°');
     expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('24°');
-    expect(screen.getByTestId('hourly-readout-temp-delta')).toHaveTextContent('\u22123°');
+    expect(screen.queryByTestId('hourly-readout-temp-delta')).toBeNull();
+    expect(screen.getByTestId('hourly-readout-precip-nws')).toHaveTextContent(/in$/);
     expect(screen.getByTestId('hourly-cursor')).toBeTruthy();
     await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(30) } });
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sun 6 AM · in 18 h');
     expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('37°');
     expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('');
-    expect(screen.getByTestId('hourly-readout-temp-delta')).toHaveTextContent('');
     expect(screen.getByTestId('hourly-readout-nws')).toHaveTextContent(/NWS|%/);
     expect(screen.getByTestId('hourly-scrub').props.accessibilityValue.text).toMatch(/^Sunday 6 AM, in 18 hours\./);
   });
 
-  it('drops the Obs and Δ columns when there is no observed overlay', async () => {
+  it('drops the Obs column when there is no observed overlay', async () => {
     await render(<HourlyChart data={makeHourly({ observed: null })} nowMs={FIXTURE_NOW} width={width} />);
     expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('28°');
     expect(screen.queryByTestId('hourly-readout-temp-obs')).toBeNull();
