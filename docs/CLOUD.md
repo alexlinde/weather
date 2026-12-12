@@ -115,7 +115,9 @@ This:
 Disk: the VM has a 20 GB disk. Docker build cache grows with every build (it reached 5.9 GB and filled the disk on
 2026-12-12, silently failing a build while the old container kept serving). `docker builder prune -f` is always
 safe (cache only). Each build adds ~1.7 GB of cache, so an age filter (72 h) still filled the disk on busy deploy
-days; deploy.sh caps it by size instead. A manual deploy must check the build's exit status, not just pipe it through `tail`.
+days; deploy.sh caps it by size instead.
+The systemd journal is capped at 200 MB (`/etc/systemd/journald.conf.d/size.conf`: `SystemMaxUse=200M`, set
+2026-12-12; it had grown to 1.2 GB). Steady state is about 13 GB used of 20 GB. A manual deploy must check the build's exit status, not just pipe it through `tail`.
 
 Docker layers cache the pip and pnpm installs (manifests are copied first), so a code-only change re-runs just the `COPY packages/ apps/` + `expo export` and `COPY backend/` steps; the web export is the slow part.
 
