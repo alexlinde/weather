@@ -62,7 +62,7 @@ export function DisplaySettings() {
       </View>
       <TouchableOpacity
         className="min-h-[44px] flex-row items-center justify-between"
-        onPress={() => router.push('/radar-help')}
+        onPress={() => router.push('/help')}
         accessibilityRole="button"
         accessibilityLabel="Help: the radar map and the pressure arrow"
         testID="settings-help"

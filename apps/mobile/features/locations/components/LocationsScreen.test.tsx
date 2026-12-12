@@ -56,7 +56,7 @@ describe('LocationsScreen', () => {
   it('links to the help page from the settings', async () => {
     await render(<LocationsScreen />);
     await fireEvent.press(screen.getByTestId('settings-help'));
-    expect(mockPush).toHaveBeenCalledWith('/radar-help');
+    expect(mockPush).toHaveBeenCalledWith('/help');
   });
 
   it('lists saved locations; no delete for home', async () => {

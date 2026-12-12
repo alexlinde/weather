@@ -1,4 +1,6 @@
-import { RadarHelpScreen } from '../features/radar/components/RadarHelpScreen';
+import { Redirect } from 'expo-router';
 
-/** `/radar-help` — plain-language guide to the radar screen. */
-export default RadarHelpScreen;
+/** Legacy `/radar-help` (old links, bookmarks): the radar group of the help page. */
+export default function RadarHelpRedirect() {
+  return <Redirect href="/help?section=map" />;
+}

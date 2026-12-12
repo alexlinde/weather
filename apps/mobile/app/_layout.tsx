@@ -62,7 +62,8 @@ export default function RootLayout() {
             gestureEnabled: false,
           }}
         />
-        <Stack.Screen name="radar-help" options={{ presentation: 'modal', headerShown: false, title: 'Radar help' }} />
+        <Stack.Screen name="help" options={{ presentation: 'modal', headerShown: false, title: 'Help' }} />
+        <Stack.Screen name="radar-help" options={{ headerShown: false }} />
         <Stack.Screen name="alert" options={{ presentation: 'modal', headerShown: false, title: 'Alert' }} />
       </Stack>
     </GestureHandlerRootView>
