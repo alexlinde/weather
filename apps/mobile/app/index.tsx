@@ -180,7 +180,7 @@ export default function WeatherScreen() {
           />
         </View>
         {forecast.length > 0 && <ForecastList forecast={forecast} testID="forecast-list" />}
-        <SunMoonSection today={forecast[0]} now={now} testID="sun-moon" />
+        <SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />
         {history.length > 0 && (
           <HistoryChart
             history={history}

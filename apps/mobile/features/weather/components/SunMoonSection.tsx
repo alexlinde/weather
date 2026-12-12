@@ -5,11 +5,21 @@ import type { ForecastDay } from '@weather-cloud/shared';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import { Icon } from '../../../shared/ui/Icon';
 import { useTheme, withAlpha } from '../../../shared/theme/theme';
-import { dialAngle, formatTimeParts, moonTimes, sunMoonDial } from '../weather.utils';
+import {
+  civilTwilight,
+  dialAngle,
+  formatTimeParts,
+  minutesToTimeParts,
+  moonTimes,
+  sunMoonDial,
+} from '../weather.utils';
 
 interface SunMoonSectionProps {
   /** Today's forecast day (sunrise/sunset, moonrise/moonset, moon phase). */
   today: ForecastDay | null | undefined;
+  /** Location, for first / last light (civil twilight, computed: the forecast has no twilight times). */
+  lat?: number | null;
+  lon?: number | null;
   now: number;
   testID?: string;
 }
@@ -45,41 +55,47 @@ function sector(a: number, b: number, r: number): string {
   return `M ${C} ${C} L ${p1.x} ${p1.y} A ${r} ${r} 0 ${large} 1 ${p2.x} ${p2.y} Z`;
 }
 
+type TimeParts = { time: string; period: 'AM' | 'PM' } | null;
+
+/** One list row: a swatch (event dot, or the twilight shade), label, mono time or "—". */
 function TimeRow({
   label,
-  iso,
-  event,
+  time,
+  swatch,
+  shape = 'dot',
   testID,
 }: {
   label: string;
-  iso: string | null | undefined;
-  event: AstroEvent;
+  time: TimeParts;
+  /** Fill of the 10 pt swatch. */
+  swatch: string;
+  /** Square for a shaded band (twilight), circle for a dot on the ring. */
+  shape?: 'dot' | 'band';
   testID: string;
 }) {
   const { colors } = useTheme();
-  const t = formatTimeParts(iso);
   return (
     <View
       className="h-6 flex-row items-center"
       accessible
-      accessibilityLabel={t ? `${label} ${t.time} ${t.period}` : `No ${label.toLowerCase()} today`}
+      accessibilityLabel={time ? `${label} ${time.time} ${time.period}` : `No ${label.toLowerCase()} today`}
       testID={testID}
     >
       <View
         style={{
           width: 10,
           height: 10,
-          borderRadius: 5,
-          backgroundColor: EVENT_FILL[event],
+          borderRadius: shape === 'dot' ? 5 : 2,
+          backgroundColor: swatch,
           borderWidth: 1,
           borderColor: colors['text-3'],
         }}
       />
       <Text className="ml-2 w-20 text-label text-text-2">{label}</Text>
-      {t ? (
+      {time ? (
         <Text className="text-label text-text-1">
-          <Text className="font-mono">{t.time}</Text>
-          <Text className="text-caption text-text-2">{` ${t.period}`}</Text>
+          <Text className="font-mono">{time.time}</Text>
+          <Text className="text-caption text-text-2">{` ${time.period}`}</Text>
         </Text>
       ) : (
         <Text className="font-mono text-label text-text-3">—</Text>
@@ -89,17 +105,24 @@ function TimeRow({
 }
 
 /**
- * Sun & moon: a 24-hour dial (noon at the top, midnight at the bottom) with
- * the night shaded, today's rise/set times as dots on the ring and a hand at
- * the location's current time; the times listed on the right.
+ * Sun & moon: a 24-hour dial (noon at the top, midnight at the bottom):
+ * day, twilight (sunset → last light, first light → sunrise, lighter) and
+ * night (darker) shading, rise/set times as dots on the ring and a hand at
+ * the location's current time. Times on the right; the moon phase under the dial.
  */
-export function SunMoonSection({ today, now, testID }: SunMoonSectionProps) {
+export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionProps) {
   const { colors, scheme } = useTheme();
   if (!today) return null;
   // Night darker than day in both schemes.
   const dayFill = withAlpha(colors.accent, scheme === 'dark' ? 0.28 : 0.14);
-  const nightFill = scheme === 'dark' ? 'rgba(0,0,0,0.5)' : withAlpha(colors['text-3'], 0.3);
+  const nightFill = scheme === 'dark' ? 'rgba(0,0,0,0.6)' : withAlpha(colors['text-3'], 0.38);
+  const twilightFill = scheme === 'dark' ? 'rgba(0,0,0,0.22)' : withAlpha(colors['text-3'], 0.16);
   const dial = sunMoonDial(today, now);
+  const tw = civilTwilight(today, lat, lon);
+  // Night spans last light → first light; without twilight times (or none at this latitude) it falls back to
+  // sunset → sunrise. Twilight is drawn under it from sunset → sunrise.
+  const nightFrom = tw.lastLight ?? dial.sunset;
+  const nightTo = tw.firstLight ?? dial.sunrise;
   const moon = moonTimes(today);
 
   const ticks = [0, 6, 12, 18].map((h) => dialAngle(h * 60));
@@ -120,84 +143,127 @@ export function SunMoonSection({ today, now, testID }: SunMoonSectionProps) {
     <View className="mb-4" testID={testID}>
       <SectionHeader title="Sun & moon" />
       <View className="mx-4 flex-row items-center rounded-lg bg-surface p-3">
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Svg width={SIZE} height={SIZE} testID="sun-moon-dial">
-            <Circle cx={C} cy={C} r={R} fill={dayFill} />
-            {dial.sunrise !== null && dial.sunset !== null && (
-              <Path
-                d={sector(dialAngle(dial.sunset), dialAngle(dial.sunrise), R)}
-                fill={nightFill}
-                testID="sun-moon-night"
-              />
-            )}
-            <Circle cx={C} cy={C} r={R} fill="none" stroke={colors.border} strokeWidth={1.5} />
-            {ticks.map((a) => {
-              const p1 = polar(a, R - 5);
-              const p2 = polar(a, R);
-              return (
-                <Line key={a} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke={colors['text-3']} strokeWidth={1.5} />
-              );
-            })}
-            {tickLabels.map(([h, label]) => {
-              const p = polar(dialAngle(h * 60), R - 15);
-              return (
-                <SvgText key={label} x={p.x} y={p.y + 4} fontSize={11} fill={colors['text-2']} textAnchor="middle">
-                  {label}
-                </SvgText>
-              );
-            })}
-            {dial.now !== null &&
-              (() => {
-                const p = polar(dialAngle(dial.now), R - 2);
-                return (
-                  <>
-                    <Line
-                      x1={C}
-                      y1={C}
-                      x2={p.x}
-                      y2={p.y}
-                      stroke={colors['text-1']}
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      testID="sun-moon-now"
-                    />
-                    <Circle cx={C} cy={C} r={3} fill={colors['text-1']} />
-                  </>
-                );
-              })()}
-            {dots.map((d) => {
-              if (d.min === null) return null;
-              const p = polar(dialAngle(d.min), R);
-              return (
-                <Circle
-                  key={d.id}
-                  cx={p.x}
-                  cy={p.y}
-                  r={d.id.startsWith('sun') ? DOT_SUN : DOT_MOON}
-                  fill={EVENT_FILL[d.id]}
-                  stroke={colors['text-3']}
-                  strokeWidth={1}
-                  testID={`sun-moon-dot-${d.id}`}
+        <View className="items-center">
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Svg width={SIZE} height={SIZE} testID="sun-moon-dial">
+              <Circle cx={C} cy={C} r={R} fill={dayFill} />
+              {dial.sunrise !== null && dial.sunset !== null && tw.firstLight !== null && tw.lastLight !== null && (
+                <Path
+                  d={sector(dialAngle(dial.sunset), dialAngle(dial.sunrise), R)}
+                  fill={twilightFill}
+                  testID="sun-moon-twilight"
                 />
-              );
-            })}
-          </Svg>
+              )}
+              {nightFrom !== null && nightTo !== null && (
+                <Path
+                  d={sector(dialAngle(nightFrom), dialAngle(nightTo), R)}
+                  fill={nightFill}
+                  testID="sun-moon-night"
+                />
+              )}
+              <Circle cx={C} cy={C} r={R} fill="none" stroke={colors.border} strokeWidth={1.5} />
+              {ticks.map((a) => {
+                const p1 = polar(a, R - 5);
+                const p2 = polar(a, R);
+                return (
+                  <Line key={a} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke={colors['text-3']} strokeWidth={1.5} />
+                );
+              })}
+              {tickLabels.map(([h, label]) => {
+                const p = polar(dialAngle(h * 60), R - 15);
+                return (
+                  <SvgText key={label} x={p.x} y={p.y + 4} fontSize={11} fill={colors['text-2']} textAnchor="middle">
+                    {label}
+                  </SvgText>
+                );
+              })}
+              {dial.now !== null &&
+                (() => {
+                  const p = polar(dialAngle(dial.now), R - 2);
+                  return (
+                    <>
+                      <Line
+                        x1={C}
+                        y1={C}
+                        x2={p.x}
+                        y2={p.y}
+                        stroke={colors['text-1']}
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        testID="sun-moon-now"
+                      />
+                      <Circle cx={C} cy={C} r={3} fill={colors['text-1']} />
+                    </>
+                  );
+                })()}
+              {dots.map((d) => {
+                if (d.min === null) return null;
+                const p = polar(dialAngle(d.min), R);
+                return (
+                  <Circle
+                    key={d.id}
+                    cx={p.x}
+                    cy={p.y}
+                    r={d.id.startsWith('sun') ? DOT_SUN : DOT_MOON}
+                    fill={EVENT_FILL[d.id]}
+                    stroke={colors['text-3']}
+                    strokeWidth={1}
+                    testID={`sun-moon-dot-${d.id}`}
+                  />
+                );
+              })}
+            </Svg>
+          </View>
+          {moon?.phase ? (
+            <View className="mt-1 flex-row items-center" testID="sun-moon-phase">
+              <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
+              <Text className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
+                {moon.phase}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View className="ml-4 flex-1">
-          <TimeRow label="Sunrise" iso={today.sunrise} event="sunrise" testID="sun-moon-sunrise" />
-          <TimeRow label="Sunset" iso={today.sunset} event="sunset" testID="sun-moon-sunset" />
+          <TimeRow
+            label="First light"
+            time={minutesToTimeParts(tw.firstLight)}
+            swatch={twilightFill}
+            shape="band"
+            testID="sun-moon-first-light"
+          />
+          <TimeRow
+            label="Sunrise"
+            time={formatTimeParts(today.sunrise)}
+            swatch={EVENT_FILL.sunrise}
+            testID="sun-moon-sunrise"
+          />
+          <TimeRow
+            label="Sunset"
+            time={formatTimeParts(today.sunset)}
+            swatch={EVENT_FILL.sunset}
+            testID="sun-moon-sunset"
+          />
+          <TimeRow
+            label="Last light"
+            time={minutesToTimeParts(tw.lastLight)}
+            swatch={twilightFill}
+            shape="band"
+            testID="sun-moon-last-light"
+          />
           {moon && (
             <>
-              <TimeRow label="Moonrise" iso={today.moonrise} event="moonrise" testID="sun-moon-moonrise" />
-              <TimeRow label="Moonset" iso={today.moonset} event="moonset" testID="sun-moon-moonset" />
-              {moon.phase ? (
-                <View className="h-6 flex-row items-center" testID="sun-moon-phase">
-                  <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
-                  <Text className="ml-2 text-label text-text-2" numberOfLines={1}>
-                    {moon.phase}
-                  </Text>
-                </View>
-              ) : null}
+              <TimeRow
+                label="Moonrise"
+                time={formatTimeParts(today.moonrise)}
+                swatch={EVENT_FILL.moonrise}
+                testID="sun-moon-moonrise"
+              />
+              <TimeRow
+                label="Moonset"
+                time={formatTimeParts(today.moonset)}
+                swatch={EVENT_FILL.moonset}
+                testID="sun-moon-moonset"
+              />
             </>
           )}
         </View>

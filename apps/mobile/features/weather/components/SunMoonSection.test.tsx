@@ -3,7 +3,15 @@ import { render, screen } from '@testing-library/react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
 import { EVENT_FILL, SunMoonSection } from './SunMoonSection';
-import { dialAngle, isoOffsetMinutes, sunMoonDial } from '../weather.utils';
+import {
+  civilTwilight,
+  dialAngle,
+  isoOffsetMinutes,
+  localMinutesAt,
+  minutesToTimeParts,
+  solarCrossings,
+  sunMoonDial,
+} from '../weather.utils';
 
 const today: ForecastDay = {
   dayOfWeek: 'Friday',
@@ -68,7 +76,9 @@ describe('SunMoonSection', () => {
     expect(screen.getByTestId('sun-moon-moonset')).toHaveTextContent('Moonset—');
     expect(screen.getByTestId('sun-moon-moonset').props.accessibilityLabel).toBe('No moonset today');
     expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
-    expect(screen.getByTestId('sun-moon-phase-glyph', { includeHiddenElements: true })).toHaveTextContent(String.fromCodePoint(0xf0f67));
+    expect(screen.getByTestId('sun-moon-phase-glyph', { includeHiddenElements: true })).toHaveTextContent(
+      String.fromCodePoint(0xf0f67),
+    );
   });
 
   it('hides the moon rows when the backend has no moon fields, and never shows day length', async () => {
@@ -92,5 +102,42 @@ describe('SunMoonSection dot colors', () => {
     for (const id of ['sunrise', 'sunset', 'moonrise', 'moonset'] as const) {
       expect(screen.getByTestId(`sun-moon-dot-${id}`, { includeHiddenElements: true })).toBeTruthy();
     }
+  });
+});
+
+describe('twilight', () => {
+  const TRUCKEE = { lat: 39.33, lon: -120.18 };
+
+  it('matches the forecast sunrise and sunset within a minute', () => {
+    const c = solarCrossings('2026-12-11', TRUCKEE.lat, TRUCKEE.lon, -0.833);
+    expect(Math.abs(localMinutesAt(c.rise!, -480) - (7 * 60 + 10.8))).toBeLessThan(1);
+    expect(Math.abs(localMinutesAt(c.set!, -480) - (16 * 60 + 37.5))).toBeLessThan(1);
+  });
+
+  it('puts civil first / last light about half an hour outside sunrise / sunset', () => {
+    const t = civilTwilight(today, TRUCKEE.lat, TRUCKEE.lon);
+    expect(minutesToTimeParts(t.firstLight)).toEqual({ time: '6:41', period: 'AM' });
+    expect(minutesToTimeParts(t.lastLight)).toEqual({ time: '5:08', period: 'PM' });
+  });
+
+  it('is null without a location, and for polar night', () => {
+    expect(civilTwilight(today, null, null)).toEqual({ firstLight: null, lastLight: null });
+    expect(solarCrossings('2026-12-21', 85, 0, -6)).toEqual({ rise: null, set: null });
+  });
+
+  it('lists first and last light, shades twilight, and puts the phase under the dial', async () => {
+    await render(<SunMoonSection today={today} lat={TRUCKEE.lat} lon={TRUCKEE.lon} now={NOON} />);
+    expect(screen.getByTestId('sun-moon-first-light')).toHaveTextContent('First light6:41 AM');
+    expect(screen.getByTestId('sun-moon-last-light')).toHaveTextContent('Last light5:08 PM');
+    expect(screen.getByTestId('sun-moon-twilight', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
+  });
+
+  it('shows dashes and no twilight band without a location', async () => {
+    await render(<SunMoonSection today={today} now={NOON} />);
+    expect(screen.getByTestId('sun-moon-first-light')).toHaveTextContent('First light—');
+    expect(screen.queryByTestId('sun-moon-twilight', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
   });
 });

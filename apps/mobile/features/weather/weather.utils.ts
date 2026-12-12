@@ -519,3 +519,68 @@ export function sunMoonDial(
     now,
   };
 }
+
+// ── Twilight (computed; the forecast has no twilight times) ─────────────────
+
+const RAD = Math.PI / 180;
+
+/**
+ * UTC times (ms) when the sun's centre crosses `altitudeDeg` on the calendar
+ * date `ymd` ("2026-12-11") at a location: the sunrise equation with the
+ * equation of time (NOAA-grade, about a minute). -6 = civil twilight
+ * (first / last light), -0.833 = sunrise / sunset. Null for an event that does
+ * not happen that day (polar day or night).
+ */
+export function solarCrossings(
+  ymd: string,
+  lat: number,
+  lon: number,
+  altitudeDeg: number,
+): { rise: number | null; set: number | null } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
+  if (!m) return { rise: null, set: null };
+  const noonUtcMs = Date.UTC(+m[1], +m[2] - 1, +m[3], 12);
+  const n = Math.round(noonUtcMs / 86400000 + 2440587.5 - 2451545.0 + 0.0008);
+  const jStar = n - lon / 360;
+  const M = ((357.5291 + 0.98560028 * jStar) % 360) * RAD;
+  const C = 1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M);
+  const lambda = ((M / RAD + C + 180 + 102.9372) % 360) * RAD;
+  const jTransit = 2451545.0 + jStar + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * lambda);
+  const sinDec = Math.sin(lambda) * Math.sin(23.4397 * RAD);
+  const cosDec = Math.cos(Math.asin(sinDec));
+  const cosW = (Math.sin(altitudeDeg * RAD) - Math.sin(lat * RAD) * sinDec) / (Math.cos(lat * RAD) * cosDec);
+  if (cosW < -1 || cosW > 1) return { rise: null, set: null };
+  const w = Math.acos(cosW) / RAD;
+  const toMs = (j: number) => (j - 2440587.5) * 86400000;
+  return { rise: toMs(jTransit - w / 360), set: toMs(jTransit + w / 360) };
+}
+
+/** Minutes after local midnight for a UTC time at a UTC offset (minutes). */
+export function localMinutesAt(utcMs: number, offsetMin: number): number {
+  return (((utcMs / 60000 + offsetMin) % 1440) + 1440) % 1440;
+}
+
+/** "6:42" + "AM" for minutes after midnight (rounded to the minute). */
+export function minutesToTimeParts(minutes: number | null): { time: string; period: 'AM' | 'PM' } | null {
+  if (minutes === null) return null;
+  const total = Math.round(minutes) % 1440;
+  const h = Math.floor(total / 60);
+  const mm = String(total % 60).padStart(2, '0');
+  return { time: `${h % 12 || 12}:${mm}`, period: h >= 12 ? 'PM' : 'AM' };
+}
+
+/** First and last light (civil twilight) at the location, as local minutes; null when unknown. */
+export function civilTwilight(
+  day: Pick<ForecastDay, 'validDate' | 'sunrise' | 'sunset'> | null | undefined,
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+): { firstLight: number | null; lastLight: number | null } {
+  const offset = isoOffsetMinutes(day?.sunrise) ?? isoOffsetMinutes(day?.sunset);
+  const ymd = day?.sunrise?.slice(0, 10) ?? day?.validDate;
+  if (!day || lat == null || lon == null || offset === null || !ymd) return { firstLight: null, lastLight: null };
+  const c = solarCrossings(ymd, lat, lon, -6);
+  return {
+    firstLight: c.rise === null ? null : localMinutesAt(c.rise, offset),
+    lastLight: c.set === null ? null : localMinutesAt(c.set, offset),
+  };
+}
