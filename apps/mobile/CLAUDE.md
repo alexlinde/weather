@@ -45,6 +45,7 @@ Station section was removed: the top section shows every station value.)
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
+`app/radar-help.tsx` (modal; `RadarHelpScreen`: plain-language guide for family, opened by the "i" button; see Radar screen) and
 `app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
 which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
 Push taps open `/alert?id=`.
@@ -65,7 +66,7 @@ drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
 - `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
-- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), and a compass that resets north/tilt, shown only off the mode's default
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), "i" help (`radar-help-button`, directly below 2D/3D → `/radar-help`), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
@@ -75,6 +76,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric units, readout included).
+- `RadarHelpScreen` (`/radar-help`): scrolling themed guide (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures, safety). Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
