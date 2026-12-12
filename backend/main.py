@@ -15,6 +15,7 @@ Endpoints:
     GET /api/weather/hourly?lat=&lon=&units=[&stationId=] — NWS hourly + station observed (backend/weather/nws.py)
     GET /api/weather/forecastlog/stats               — forecast / observation log (backend/weather/forecast_log.py)
     GET /api/config                                  — frontend map config
+    GET /api/basemap/{style}/{z}/{x}/{y}.png         — basemap tile proxy (native)
     GET /health                                      — cache status
 """
 
@@ -179,6 +180,9 @@ app.include_router(alerts_router)
 from .push import router as push_router  # noqa: E402  Push notifications: /api/push/*
 
 app.include_router(push_router)
+from .basemap import router as basemap_router  # noqa: E402  Basemap tile proxy: /api/basemap/*
+
+app.include_router(basemap_router)
 
 
 # ── Raw tiles (single-channel uint8, uploaded straight to an R8 DataTexture) ──

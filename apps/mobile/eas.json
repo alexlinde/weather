@@ -12,7 +12,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "http://localhost:8000"
-      }
+      },
+      "channel": "development"
     },
     "development-device": {
       "extends": "development",
@@ -27,13 +28,15 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {

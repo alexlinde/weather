@@ -108,7 +108,10 @@ components read the selected one through `useSelectedLocationWeather`.
   `streets-v2-light` (Carto `dark_all` / `light_all`), swapped at runtime with the app scheme;
   light mode tints the basemap darker for radar legibility (`radarTheme.ts`, docs/MRMS.md).
   The MapTiler key is origin-restricted: native iOS tile requests send no Origin header and get
-  403 (unresolved), and on web only the allowed dev origin (localhost:8081) gets tiles.
+  403, and on web only the allowed dev origin (localhost:8081) gets tiles. **Native therefore loads tiles through the
+  backend proxy** `GET /api/basemap/{style}/{z}/{x}/{y}.png` (`backend/basemap.py`: allowlisted styles, z 0-18, MapTiler
+  fetched with `Origin` = `BASEMAP_ORIGIN`, memory + `DATA_DIR/basemap` cache, per-IP rate limit); web stays direct.
+  Carto fallback (no key) is unproxied. Needs a backend deploy before a native build can show the map.
 - Radar chrome uses theme roles (`components/radarChrome.ts`; `scrim` for panels over the map,
   `accent` for every selected control); GL chrome colors come from `radarTheme.ts`.
 
@@ -162,6 +165,11 @@ filter list and escalation rules (an update re-notifies only on escalation). Cli
 tap routing in `app/_layout.tsx`). Push needs a device dev build, not Expo Go, and `eas init`
 first. Setup: `eas init`, `eas device:create`, `eas build --profile development-device --platform ios`
 (accept push credential setup), install, enable the switch, Send test notification.
+
+## iOS distribution
+
+App name "Wx", bundle id `com.somefamilies.weather`, scheme `wx`, `expo-updates` (runtimeVersion policy `appVersion`,
+channels in `eas.json`), placeholder icon. TestFlight / OTA / device setup: `docs/IOS.md`. The owner runs all `eas` commands.
 
 ## Run and test
 

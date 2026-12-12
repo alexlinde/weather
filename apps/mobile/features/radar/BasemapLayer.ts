@@ -18,9 +18,17 @@ const MAX_BASE_ZOOM = 16;
  * labels; no green/yellow/blue land or water fills that would compete with the
  * radar colors) / Carto light_all.
  */
-export function basemapUrlTemplate(config: RadarConfig | null, scheme: ColorScheme = 'dark'): string {
+export function basemapUrlTemplate(
+  config: RadarConfig | null,
+  scheme: ColorScheme = 'dark',
+  proxyBase?: string,
+): string {
   if (config?.maptiler_api_key) {
     const style = scheme === 'dark' ? 'streets-v2-dark' : 'streets-v2-light';
+    // Native sends no Origin header, which the origin-restricted MapTiler key
+    // rejects: go through the backend tile proxy (backend/basemap.py), which
+    // holds the key and sets the Origin. Web keeps direct MapTiler.
+    if (proxyBase) return `${proxyBase.replace(/\/+$/, '')}/api/basemap/${style}/{z}/{x}/{y}.png`;
     return `https://api.maptiler.com/maps/${style}/{z}/{x}/{y}.png?key=${config.maptiler_api_key}`;
   }
   // No-key raster fallback (Carto may require a key now; see CLAUDE.md).
