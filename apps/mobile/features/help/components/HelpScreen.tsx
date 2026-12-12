@@ -558,7 +558,7 @@ export function HelpScreen() {
 
         <GroupHeader id="home" title={GROUPS[1].title} blurb={GROUPS[1].blurb} />
 
-        <Section id="humidity" title="Dew point and humidity (home screen)">
+        <Section id="humidity" title="Dew point and humidity">
           <P>
             Dew point (Dew) is the temperature the air would have to cool to before its moisture condenses into dew,
             fog or frost. It is the best single measure of how much moisture is in the air, whatever the temperature.
@@ -577,7 +577,7 @@ export function HelpScreen() {
           </P>
         </Section>
 
-        <Section id="pressure" title="Pressure trend (home screen)">
+        <Section id="pressure" title="Pressure trend">
           <P>
             Air pressure (Baro) is the weight of the air above you. Weather systems push it up and down: high pressure
             means sinking air and usually fair weather; low pressure means rising air, clouds and storms. Readings are
