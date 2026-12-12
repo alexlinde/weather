@@ -24,6 +24,8 @@ import { usePointAlerts } from '../features/alerts/usePointAlerts';
 import { usePointAlertsStore } from '../features/alerts/pointAlerts.store';
 import { alertColor } from '../features/alerts/alerts.utils';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
+import { HourlySection } from '../features/hourly/components/HourlySection';
+import { useHourlyStore } from '../features/hourly/hourly.store';
 import { useTheme } from '../shared/theme/theme';
 
 export default function WeatherScreen() {
@@ -72,8 +74,8 @@ export default function WeatherScreen() {
   const trend = samples ? pressureTendency(samples) : null;
 
   const onRefresh = useCallback(async () => {
-    await refreshSelected();
-  }, [refreshSelected]);
+    await Promise.all([refreshSelected(), useHourlyStore.getState().refresh(location.id)]);
+  }, [refreshSelected, location.id]);
 
   const openRadar = useCallback(() => {
     const v = useRadarViewStore.getState();
@@ -180,6 +182,15 @@ export default function WeatherScreen() {
             testID="radar-map"
           />
         </View>
+        <HourlySection
+          locationId={location.id}
+          lat={lat}
+          lon={lon}
+          units={units}
+          stationId={current?.stationId ?? null}
+          nowMs={now}
+          testID="hourly-section"
+        />
         {forecast.length > 0 && <ForecastList forecast={forecast} units={units} testID="forecast-list" />}
         <SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />
         {history.length > 0 && (
