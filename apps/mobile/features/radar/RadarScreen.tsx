@@ -6,7 +6,7 @@
  *
  * Chrome (pro layout, map first):
  *  - top bar: location, product · mode, frame time + age, close; product chips
- *  - right column: recenter, Layers, 2D/3D, reset north/tilt (when off default)
+ *  - right column: recenter, Layers, 2D/3D, help (i), reset north/tilt (when off default)
  *  - bottom: compact legend strip (hidden while a pin card shows) over the timeline
  *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
  * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
@@ -310,6 +310,7 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
           onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
+          onHelp={() => router.push('/radar-help')}
           bearing={orientation.bearing}
           showReset={showReset}
           onResetOrientation={() => controller.resetOrientation()}
