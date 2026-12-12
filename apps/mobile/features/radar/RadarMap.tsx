@@ -74,7 +74,13 @@ export function RadarMap({
     useRadarViewStore.getState().centerOnLocation(locationKey ?? null, center, zoom);
     return { center, zoom };
   });
-  const radar = useRadarController({ apiBase: base, center: initial.center, zoom: initial.zoom, active });
+  // pauseOnResume: back from the full radar screen, a playing loop stops (on the latest frame).
+  const radar = useRadarController({ apiBase: base, center: initial.center, zoom: initial.zoom, active, pauseOnResume: true });
+  const resetView = () => {
+    const center = { lng: lon, lat };
+    useRadarViewStore.getState().centerOnLocation(locationKey ?? null, center, DASHBOARD_RADAR_ZOOM);
+    radar.actions.resetView(center, DASHBOARD_RADAR_ZOOM);
+  };
   const styles = useThemedStyles(makeStyles);
   const [controlsHeight, setControlsHeight] = useState(0);
 
@@ -138,6 +144,16 @@ export function RadarMap({
           </TouchableOpacity>
         )}
 
+        <TouchableOpacity
+          style={[styles.resetButton, { bottom: controlsHeight + 12 }]}
+          onPress={resetView}
+          accessibilityRole="button"
+          accessibilityLabel="Reset map to your location"
+          testID="radar-reset-button"
+        >
+          <Icon name="restore" size={20} role="text-1" />
+        </TouchableOpacity>
+
         <View style={styles.controls} onLayout={onControlsLayout} testID="radar-inline-controls">
           <RadarControls
             variant="inline"
@@ -190,6 +206,17 @@ function makeStyles(c: Palette) {
       ...scrimPanel(c),
       position: 'absolute',
       top: 6,
+      right: 6,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    // Bottom right, just above the timeline bar: back to the location's defaults.
+    resetButton: {
+      ...scrimPanel(c),
+      position: 'absolute',
       right: 6,
       width: 44,
       height: 44,

@@ -18,7 +18,7 @@ import { selectVisibleWarnings, useWarningsStore, WARNINGS_REFRESH_MS } from '..
 import { useSchemeStore } from '../../shared/theme/scheme.store';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
-import { frameIndexForTime, useRadarViewStore, type RadarViewSnapshot } from './radarView.store';
+import { frameIndexForTime, RADAR_VIEW_DEFAULTS, useRadarViewStore, type RadarViewSnapshot } from './radarView.store';
 import { selectActiveProduct, useRadarProductStore } from './radarProduct.store';
 import { REFLECTIVITY, type ProductId } from './radarProducts.utils';
 import type { LngLat } from './mercator';
@@ -39,6 +39,11 @@ export interface UseRadarControllerOpts {
    * inactive view is suspended and re-syncs from the shared state on return.
    */
   active?: boolean;
+  /**
+   * Dashboard map: when the view becomes active again (back from the full radar screen), stop a playing loop
+   * and show the latest frame instead of carrying the playback over.
+   */
+  pauseOnResume?: boolean;
 }
 
 /** Apply the shared view settings (not the camera) to a controller. */
@@ -75,8 +80,18 @@ export function useRadarController(opts: UseRadarControllerOpts) {
   const active = opts.active ?? true;
   const activeRef = useRef(active);
   activeRef.current = active;
+  const pauseOnResumeRef = useRef(opts.pauseOnResume ?? false);
+  pauseOnResumeRef.current = opts.pauseOnResume ?? false;
   // Shared view state at mount (the controller and the local UI state start from it).
-  const [initialView] = useState(() => useRadarViewStore.getState());
+  const [initialView] = useState(() => {
+    // Mounting a dashboard map (on web the dashboard remounts when you come back from the radar screen rather
+    // than regaining focus): don't carry a playing loop over either; start paused on the latest frame.
+    if (opts.pauseOnResume && useRadarViewStore.getState().playing) {
+      useRadarViewStore.getState().setPlaying(false);
+      useRadarViewStore.getState().setFrame(null, true);
+    }
+    return useRadarViewStore.getState();
+  });
   const [controller] = useState(() => {
     const c = new RadarController({
       apiBase: opts.apiBase,
@@ -203,6 +218,10 @@ export function useRadarController(opts: UseRadarControllerOpts) {
       controller.suspend();
       return;
     }
+    if (pauseOnResumeRef.current && useRadarViewStore.getState().playing) {
+      useRadarViewStore.getState().setPlaying(false);
+      useRadarViewStore.getState().setFrame(null, true);
+    }
     const v = useRadarViewStore.getState();
     if (v.center && v.zoom != null) controller.jumpTo({ center: v.center, zoom: v.zoom });
     applySharedView(controller, v);
@@ -284,6 +303,35 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         controller.engine.setVerticalExaggeration(val);
         setVEState(val);
         useRadarViewStore.getState().setStyle({ verticalExaggeration: val });
+        controller.requestRender();
+      },
+      /**
+       * Back to the defaults for a location: centered at `zoom`, 2D north-up, reflectivity, default echo filter /
+       * opacity / vertical scale, no pin, paused on the latest frame. (The Warnings toggle is a preference: kept.)
+       */
+      resetView: (center: LngLat, zoom: number) => {
+        const e = controller.engine;
+        if (e.playing) e.pause();
+        useRadarProductStore.getState().setProduct(REFLECTIVITY);
+        if (e.viewMode !== 'composite') controller.setViewMode('composite');
+        controller.setOrientation({ bearing: 0, pitch: 0 });
+        const d = RADAR_VIEW_DEFAULTS;
+        e.switchPreset(d.preset);
+        e.setDbzRange(d.dbzMin, d.dbzMax);
+        e.setOpacity(d.opacity);
+        e.setVerticalExaggeration(d.verticalExaggeration);
+        setPreset(d.preset);
+        setDbzRangeState({ min: d.dbzMin, max: d.dbzMax });
+        setOpacityState(d.opacity);
+        setVEState(d.verticalExaggeration);
+        const view = useRadarViewStore.getState();
+        view.setStyle({ preset: d.preset, dbzMin: d.dbzMin, dbzMax: d.dbzMax, opacity: d.opacity, verticalExaggeration: d.verticalExaggeration });
+        view.clearPin();
+        view.setPlaying(false);
+        view.setFrame(null, true);
+        if (e.timestamps.length > 0) e.setFrameIndex(e.timestamps.length - 1);
+        controller.jumpTo({ center, zoom });
+        view.setCamera(center, zoom);
         controller.requestRender();
       },
       setDbzRange: (min: number, max: number) => {

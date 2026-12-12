@@ -24,7 +24,11 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
    sunset, Tonight + Tomorrow after; phrases wrap inside their column. Then
    `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
-5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
+5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`; a reset button
+   (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
+   echo filter / opacity / vertical scale, no pin, paused on the latest frame; the Warnings toggle is kept). The
+   dashboard map never carries playback over from the radar screen (`pauseOnResume`: on regaining focus, and on
+   mount since web may remount it)
 
 Below the fold: `HourlySection` (`features/hourly/`, right under the map: "Hourly forecast" (NWS data), 12 h past + 48 h ahead;
 layout: the selected hour's time line above the chart, the readout table below it (fixed height, never moves while scrubbing; no Rain / Snow legend): time line "Sat 4 AM · 5 h ago" / "· now" (+ "obs to 9:42 AM", the partial-hour note) / "· in 36 h"; column heads Obs (solid sample) | NWS (dashed sample), 104 pt each (no Δ column: owner decision; the difference is only spoken in the accessibility sentence); rows Temp, Dew, Precip, Wind with series swatches; numbers are right-aligned tabular figures, no adjustsFontSizeToFit (iOS shrank nested text to ~5 pt). Precip row compares the observed hour with the NWS hourly share (what the chart bar draws; "<0.01" / "<0.1" when tiny), unit on each value ("1.1mm"). Wind "SSW 12 G 24", "Calm" under 1, gust only when it beats the speed by 5 mph / 8 km/h. Past hours with a missing obs show "—", future hours leave Obs and Δ blank; with no observed overlay (no station / unavailable / no recent hours) the table is label | NWS for the whole session. The NWS line under the table: chance, NWS weather text, and the period amount as issued with its clock range ("0.31 in · 12–6 AM", snow glyph + snowfall when snowy). All formatting and the per-row screen-reader sentences live in `readout()` in `hourly.utils.ts`; the scrub element's `accessibilityValue` speaks the whole readout) over

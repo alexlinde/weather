@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { useRadarViewStore } from './radarView.store';
 
@@ -8,9 +8,11 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 const mockJumpTo = jest.fn();
+const mockResetView = jest.fn();
+const mockControllerOpts: Record<string, unknown>[] = [];
 const mockController = { jumpTo: mockJumpTo, camera: { getZoom: () => 7 } };
 jest.mock('./useRadarController', () => ({
-  useRadarController: () => ({
+  useRadarController: (opts: Record<string, unknown>) => (mockControllerOpts.push(opts), {
     controller: mockController,
     frame: { index: 0, total: 0 },
     playing: false,
@@ -25,7 +27,7 @@ jest.mock('./useRadarController', () => ({
     warningCount: 0,
     dbzMin: 5,
     dbzMax: 75,
-    actions: {},
+    actions: { resetView: mockResetView },
     status: { state: 'ok' },
   }),
 }));
@@ -37,6 +39,24 @@ import { RadarMap } from './RadarMap';
 beforeEach(() => {
   useRadarViewStore.getState().reset();
   mockJumpTo.mockClear();
+  mockResetView.mockClear();
+  mockControllerOpts.length = 0;
+});
+
+describe('RadarMap reset and return from the full screen', () => {
+  it('reset button returns to the location defaults (center, zoom 7) and records them as the shared view', async () => {
+    useRadarViewStore.getState().setCamera({ lng: -100, lat: 30 }, 11);
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
+    await fireEvent.press(screen.getByTestId('radar-reset-button'));
+    expect(mockResetView).toHaveBeenCalledWith({ lng: -120.18, lat: 39.33 }, 7);
+    expect(useRadarViewStore.getState()).toMatchObject({ center: { lng: -120.18, lat: 39.33 }, zoom: 7, locationKey: 'home' });
+    expect(screen.getByTestId('radar-reset-button').props.accessibilityLabel).toBe('Reset map to your location');
+  });
+
+  it('asks the controller to stop playback when the dashboard map becomes active again', async () => {
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
+    expect(mockControllerOpts[0]).toMatchObject({ pauseOnResume: true });
+  });
 });
 
 describe('RadarMap location changes', () => {
