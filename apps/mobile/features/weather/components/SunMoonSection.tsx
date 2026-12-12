@@ -20,6 +20,16 @@ const R = 56; // ring radius
 const DOT_SUN = 5.5;
 const DOT_MOON = 4.5;
 
+type AstroEvent = 'sunrise' | 'sunset' | 'moonrise' | 'moonset';
+
+/** Event dot fills (owner choice), the same in both schemes; a thin text-3 ring keeps white and black visible. */
+export const EVENT_FILL: Record<AstroEvent, string> = {
+  sunrise: '#f5c842', // yellow
+  sunset: '#e5484d', // red
+  moonrise: '#ffffff', // white
+  moonset: '#000000', // black
+};
+
 /** Point on a circle of radius r at a dial angle (degrees clockwise from the top). */
 function polar(deg: number, r: number): { x: number; y: number } {
   const a = (deg * Math.PI) / 180;
@@ -38,12 +48,12 @@ function sector(a: number, b: number, r: number): string {
 function TimeRow({
   label,
   iso,
-  kind,
+  event,
   testID,
 }: {
   label: string;
   iso: string | null | undefined;
-  kind: 'sun' | 'moon';
+  event: AstroEvent;
   testID: string;
 }) {
   const { colors } = useTheme();
@@ -60,9 +70,9 @@ function TimeRow({
           width: 10,
           height: 10,
           borderRadius: 5,
-          backgroundColor: kind === 'sun' ? colors.accent : colors.surface,
-          borderWidth: kind === 'moon' ? 2 : 0,
-          borderColor: colors['text-1'],
+          backgroundColor: EVENT_FILL[event],
+          borderWidth: 1,
+          borderColor: colors['text-3'],
         }}
       />
       <Text className="ml-2 w-20 text-label text-text-2">{label}</Text>
@@ -99,11 +109,11 @@ export function SunMoonSection({ today, now, testID }: SunMoonSectionProps) {
     [0, '12a'],
     [6, '6a'],
   ];
-  const dots: { min: number | null; kind: 'sun' | 'moon'; id: string }[] = [
-    { min: dial.moonrise, kind: 'moon', id: 'moonrise' },
-    { min: dial.moonset, kind: 'moon', id: 'moonset' },
-    { min: dial.sunrise, kind: 'sun', id: 'sunrise' },
-    { min: dial.sunset, kind: 'sun', id: 'sunset' },
+  const dots: { min: number | null; id: AstroEvent }[] = [
+    { min: dial.moonrise, id: 'moonrise' },
+    { min: dial.moonset, id: 'moonset' },
+    { min: dial.sunrise, id: 'sunrise' },
+    { min: dial.sunset, id: 'sunset' },
   ];
 
   return (
@@ -158,26 +168,15 @@ export function SunMoonSection({ today, now, testID }: SunMoonSectionProps) {
             {dots.map((d) => {
               if (d.min === null) return null;
               const p = polar(dialAngle(d.min), R);
-              return d.kind === 'sun' ? (
+              return (
                 <Circle
                   key={d.id}
                   cx={p.x}
                   cy={p.y}
-                  r={DOT_SUN}
-                  fill={colors.accent}
-                  stroke={colors.surface}
-                  strokeWidth={1.5}
-                  testID={`sun-moon-dot-${d.id}`}
-                />
-              ) : (
-                <Circle
-                  key={d.id}
-                  cx={p.x}
-                  cy={p.y}
-                  r={DOT_MOON}
-                  fill={colors.surface}
-                  stroke={colors['text-1']}
-                  strokeWidth={2}
+                  r={d.id.startsWith('sun') ? DOT_SUN : DOT_MOON}
+                  fill={EVENT_FILL[d.id]}
+                  stroke={colors['text-3']}
+                  strokeWidth={1}
                   testID={`sun-moon-dot-${d.id}`}
                 />
               );
@@ -185,12 +184,12 @@ export function SunMoonSection({ today, now, testID }: SunMoonSectionProps) {
           </Svg>
         </View>
         <View className="ml-4 flex-1">
-          <TimeRow label="Sunrise" iso={today.sunrise} kind="sun" testID="sun-moon-sunrise" />
-          <TimeRow label="Sunset" iso={today.sunset} kind="sun" testID="sun-moon-sunset" />
+          <TimeRow label="Sunrise" iso={today.sunrise} event="sunrise" testID="sun-moon-sunrise" />
+          <TimeRow label="Sunset" iso={today.sunset} event="sunset" testID="sun-moon-sunset" />
           {moon && (
             <>
-              <TimeRow label="Moonrise" iso={today.moonrise} kind="moon" testID="sun-moon-moonrise" />
-              <TimeRow label="Moonset" iso={today.moonset} kind="moon" testID="sun-moon-moonset" />
+              <TimeRow label="Moonrise" iso={today.moonrise} event="moonrise" testID="sun-moon-moonrise" />
+              <TimeRow label="Moonset" iso={today.moonset} event="moonset" testID="sun-moon-moonset" />
               {moon.phase ? (
                 <View className="h-6 flex-row items-center" testID="sun-moon-phase">
                   <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />

@@ -26,7 +26,7 @@ AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
 Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), `SunMoonSection`
-(24-hour dial on the left: noon top, midnight bottom, night shaded, sunrise/sunset/moonrise/moonset as dots on the ring,
+(24-hour dial on the left: noon top, midnight bottom, night shaded, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
 a hand at the location's time from the forecast's UTC offset; times listed on the right, "—" for a missing event, moon
 glyph + phase; helpers `sunMoonDial` / `dialAngle`) and `HistoryChart`. Sun and moon times are not in the top section. (The
 Station section was removed: the top section shows every station value.)

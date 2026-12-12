@@ -2,7 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
-import { SunMoonSection } from './SunMoonSection';
+import { EVENT_FILL, SunMoonSection } from './SunMoonSection';
 import { dialAngle, isoOffsetMinutes, sunMoonDial } from '../weather.utils';
 
 const today: ForecastDay = {
@@ -82,5 +82,15 @@ describe('SunMoonSection', () => {
   it('renders nothing without a forecast day', async () => {
     await render(<SunMoonSection today={null} now={NOON} testID="sm" />);
     expect(screen.queryByTestId('sm')).toBeNull();
+  });
+});
+
+describe('SunMoonSection dot colors', () => {
+  it('fills sunrise yellow, sunset red, moonrise white and moonset black', async () => {
+    expect(EVENT_FILL).toEqual({ sunrise: '#f5c842', sunset: '#e5484d', moonrise: '#ffffff', moonset: '#000000' });
+    await render(<SunMoonSection today={{ ...today, moonset: '2026-12-11T23:40:00-0800' }} now={NOON} />);
+    for (const id of ['sunrise', 'sunset', 'moonrise', 'moonset'] as const) {
+      expect(screen.getByTestId(`sun-moon-dot-${id}`, { includeHiddenElements: true })).toBeTruthy();
+    }
   });
 });
