@@ -189,9 +189,9 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
       <Text
         className={`${base} text-right`}
         style={TNUM}
+        // No adjustsFontSizeToFit: with nested Text children iOS shrank the values far below minimumFontScale
+        // (owner's device: ~5 pt). The widest realistic value ("WNW 22 G 30") fits the 84 pt column.
         numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.85}
         testID={testID}
       >
         {body}
