@@ -11,6 +11,7 @@ import {
   lineText,
   linePath,
   observedLine,
+  leaveResetsSelection,
   precipMax,
   readout,
   shortHourLabel,
@@ -84,7 +85,11 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
               setSelected(indexAtX(e.nativeEvent.offsetX, innerW, n));
             }
           },
-          onPointerLeave: () => setSelected(null),
+          // Only a mouse leaving resets to now: browsers also fire pointerleave when a finger lifts, and a tapped hour
+          // should stay selected (as on native).
+          onPointerLeave: (e: { nativeEvent: { pointerType?: string } }) => {
+            if (leaveResetsSelection(e.nativeEvent.pointerType)) setSelected(null);
+          },
         }
       : {};
 

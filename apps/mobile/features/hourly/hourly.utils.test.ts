@@ -11,6 +11,7 @@ import {
   localClock,
   niceScale,
   observedLine,
+  leaveResetsSelection,
   parseLocal,
   precipMax,
   readout,
@@ -170,5 +171,14 @@ describe('source lines', () => {
     expect(observedLine({ ...data, observed: null }, false)).toBe('Observed: KCATRUCK306 unavailable');
     expect(observedLine({ ...data, stationId: null, observed: null }, false)).toBe('No station for the observed overlay');
     expect(observedLine(data, false)).toBe('Observed: KCATRUCK306 · no recent hours');
+  });
+});
+
+describe('leaveResetsSelection', () => {
+  it('resets on a mouse leaving, keeps the tapped hour when a finger or pen lifts', () => {
+    expect(leaveResetsSelection('mouse')).toBe(true);
+    expect(leaveResetsSelection('touch')).toBe(false);
+    expect(leaveResetsSelection('pen')).toBe(false);
+    expect(leaveResetsSelection(undefined)).toBe(false);
   });
 });

@@ -365,3 +365,8 @@ export function observedLine(data: HourlyForecast, hasObserved: boolean): string
   if (!hasObserved) return `Observed: ${data.stationId} · no recent hours`;
   return data.observedStale ? `Observed: ${data.stationId} · offline copy` : null;
 }
+
+/** Web: only a mouse leaving the chart resets the readout to now; a finger lift (touch / pen) keeps the tapped hour. */
+export function leaveResetsSelection(pointerType: string | undefined): boolean {
+  return pointerType === 'mouse';
+}
