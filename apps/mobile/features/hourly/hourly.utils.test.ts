@@ -165,7 +165,8 @@ describe('source lines', () => {
     const data = makeHourly();
     expect(sourceLine(data)).toBe('NWS REV · updated 3:30 AM');
     expect(sourceLine({ ...data, stale: true })).toBe('NWS REV · updated 3:30 AM · offline copy');
-    expect(observedLine(data, true)).toBe('Observed: KCATRUCK306');
+    expect(observedLine(data, true)).toBeNull();
+    expect(observedLine({ ...data, observedStale: true }, true)).toBe('Observed: KCATRUCK306 · offline copy');
     expect(observedLine({ ...data, observed: null }, false)).toBe('Observed: KCATRUCK306 unavailable');
     expect(observedLine({ ...data, stationId: null, observed: null }, false)).toBe('No station for the observed overlay');
     expect(observedLine(data, false)).toBe('Observed: KCATRUCK306 · no recent hours');

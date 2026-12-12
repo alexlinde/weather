@@ -355,10 +355,13 @@ export function sourceLine(data: HourlyForecast): string {
     .join(' · ');
 }
 
-/** "Observed: KCATRUCK306", or why there is no overlay. */
-export function observedLine(data: HourlyForecast, hasObserved: boolean): string {
+/**
+ * Why the observed overlay is missing or degraded, or null when it is fine (the station id is in the
+ * dashboard header, so the normal case needs no line).
+ */
+export function observedLine(data: HourlyForecast, hasObserved: boolean): string | null {
   if (!data.stationId) return 'No station for the observed overlay';
   if (!data.observed) return `Observed: ${data.stationId} unavailable`;
   if (!hasObserved) return `Observed: ${data.stationId} · no recent hours`;
-  return `Observed: ${data.stationId}${data.observedStale ? ' · offline copy' : ''}`;
+  return data.observedStale ? `Observed: ${data.stationId} · offline copy` : null;
 }

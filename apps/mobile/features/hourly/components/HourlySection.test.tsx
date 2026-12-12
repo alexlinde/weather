@@ -37,7 +37,7 @@ describe('HourlySection', () => {
     expect(screen.getByText('NWS hourly')).toBeTruthy();
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Now · 12 PM');
     expect(screen.getByTestId('hourly-source')).toHaveTextContent('NWS REV · updated 3:30 AM');
-    expect(screen.getByTestId('hourly-observed-source')).toHaveTextContent('Observed: KCATRUCK306');
+    expect(screen.queryByTestId('hourly-observed-source')).toBeNull(); // station id is in the dashboard header
     expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/^NWS.*Temp.*Dew pt.*Rain.*Snow/);
   });
 

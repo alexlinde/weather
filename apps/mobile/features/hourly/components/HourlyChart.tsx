@@ -117,9 +117,11 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
       <Text className="mt-1 px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-source">
         {sourceLine(data)}
       </Text>
-      <Text className="px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-observed-source">
-        {observedLine(data, model.hasObserved)}
-      </Text>
+      {observedLine(data, model.hasObserved) !== null && (
+        <Text className="px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-observed-source">
+          {observedLine(data, model.hasObserved)}
+        </Text>
+      )}
     </View>
   );
 }
