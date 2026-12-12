@@ -199,3 +199,16 @@ keyboard shortcuts.
 ### Later (from `docs/GR2Analyst.md`)
 
 Measure tool, county lines and range rings, cross-section.
+
+## Later option: native iOS radar view (recorded 2026-12-12)
+
+If the single-handler gesture rewrite (branch `radar/gesture-controller`) still leaves iOS pinch / rotate unstable,
+laggy, or 3D out-of-memory crashes, consider, in this order:
+1. **Gestures on the UI thread** (Reanimated worklets feeding the camera), keeping the JS / expo-gl renderer: cuts
+   touch-to-frame latency; doesn't help GPU memory.
+2. **Native radar view** (Expo module, Swift + Metal): UIKit gesture recognizers, camera and rendering on the
+   native side, overlays drawn in the same pass, tighter GPU memory control (expo-gl is on deprecated OpenGL ES).
+   Cost: the renderer (camera, tiles, composite / 3D / volume shaders, warnings, basemap) re-implemented natively
+   and maintained beside the web version; weeks, not days.
+Decide on device evidence: stable + bounded memory → stay; correct but laggy → 1; memory crashes or lag 1 can't
+fix → 2.
