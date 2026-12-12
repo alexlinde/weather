@@ -29,7 +29,7 @@ describe('HourlySection', () => {
     useHourlyStore.setState({ byLocation: {} });
   });
 
-  it('fetches and renders the chart with readout, legend and sources', async () => {
+  it('fetches and renders the time line above the chart, the table below it, and the source (no legend)', async () => {
     mockApi.getHourly.mockResolvedValue({ covered: true, data: makeHourly() });
     await render(<HourlySection {...props} />);
     expect(await screen.findByTestId('hourly-chart')).toBeTruthy();
@@ -38,7 +38,7 @@ describe('HourlySection', () => {
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 12 PM · now');
     expect(screen.getByTestId('hourly-source')).toHaveTextContent('NWS REV · updated 3:30 AM');
     expect(screen.queryByTestId('hourly-observed-source')).toBeNull(); // station id is in the dashboard header
-    expect(screen.getByTestId('hourly-legend')).toHaveTextContent(/^Rain.*Snow$/);
+    expect(screen.queryByTestId('hourly-legend')).toBeNull();
   });
 
   it('says when the location is outside NWS coverage', async () => {

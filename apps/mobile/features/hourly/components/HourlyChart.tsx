@@ -58,7 +58,7 @@ function indexAtX(x: number, innerW: number, count: number): number {
  * (web) reads one hour; otherwise the readout shows the current hour.
  */
 export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
-  const { colors, scheme } = useTheme();
+  const { scheme } = useTheme();
   const series = SERIES_COLORS[scheme];
   const model = useMemo(() => buildModel(data, nowMs), [data, nowMs]);
   const [selected, setSelected] = useState<number | null>(null);
@@ -117,7 +117,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
 
   return (
     <View testID={testID}>
-      <Readout info={info} series={series} />
+      <ReadoutTitle info={info} />
       <View style={{ width, height: HOURLY_CHART_HEIGHT }}>
         <ChartSvg model={model} data={data} width={width} x={x} slotW={slotW} selected={index} />
         <View
@@ -135,7 +135,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           {...webProps}
         />
       </View>
-      <Legend colors={{ rain: colors.precip, snow: series.snow }} />
+      <Readout info={info} series={series} />
       <Text className="mt-1 px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-source">
         {sourceLine(data)}
       </Text>
@@ -204,6 +204,26 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
   );
 }
 
+/** The selected hour's day and time, above the chart (fixed height so the chart never moves). */
+function ReadoutTitle({ info }: { info: ReturnType<typeof readout> }) {
+  return (
+    <View className="px-3 pt-2">
+      <View style={{ height: ROW_H, marginBottom: 2, flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLabel={info.a11yTime}>
+        <Text className="flex-1 text-label text-text-2" style={TNUM} numberOfLines={1} testID="hourly-readout-title">
+          <Text className="font-semibold text-text-1">{info.title}</Text>
+          {` · ${info.rel}`}
+        </Text>
+        {info.obsTo ? (
+          <Text className="text-caption text-text-3" style={TNUM} testID="hourly-readout-obs-to">
+            {`obs to ${info.obsTo}`}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** Obs | NWS table and the NWS line, below the chart (fixed height). */
 function Readout({ info, series }: { info: ReturnType<typeof readout>; series: { temp: string; dew: string; snow: string } }) {
   const { colors } = useTheme();
   const swatch = (row: ReadoutRow): ReactNode => {
@@ -219,18 +239,7 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
   const past = info.kind !== 'future';
   const cols = info.showObserved;
   return (
-    <View className="px-3 pb-1 pt-2" style={{ height: 140 }} testID="hourly-readout">
-      <View style={{ height: ROW_H, marginBottom: 2, flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLabel={info.a11yTime}>
-        <Text className="flex-1 text-label text-text-2" style={TNUM} numberOfLines={1} testID="hourly-readout-title">
-          <Text className="font-semibold text-text-1">{info.title}</Text>
-          {` · ${info.rel}`}
-        </Text>
-        {info.obsTo ? (
-          <Text className="text-caption text-text-3" style={TNUM} testID="hourly-readout-obs-to">
-            {`obs to ${info.obsTo}`}
-          </Text>
-        ) : null}
-      </View>
+    <View className="px-3 pb-1 pt-1" style={{ height: 120 }} testID="hourly-readout">
       <View style={{ height: HEAD_H, flexDirection: 'row', alignItems: 'center', columnGap: COL_GAP }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <View style={{ flex: 1 }} />
         {cols && (
@@ -281,23 +290,6 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
           </Text>
         ) : null}
       </View>
-    </View>
-  );
-}
-
-function Legend({ colors }: { colors: { rain: string; snow: string } }) {
-  const item = (key: string, label: string, swatch: ReactNode) => (
-    <View key={key} className="mr-3 flex-row items-center">
-      <Svg width={16} height={10}>
-        {swatch}
-      </Svg>
-      <Text className="ml-1 text-caption text-text-3">{label}</Text>
-    </View>
-  );
-  return (
-    <View className="mt-1 flex-row flex-wrap px-3" testID="hourly-legend">
-      {item('rain', 'Rain', <Rect x={3} y={1} width={10} height={8} fill={colors.rain} />)}
-      {item('snow', 'Snow', <Rect x={3} y={1} width={10} height={8} fill={colors.snow} />)}
     </View>
   );
 }
