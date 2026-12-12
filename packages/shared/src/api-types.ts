@@ -72,6 +72,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/weather/hourly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hourly
+         * @description NWS hourly forecast (gridded data) for a point, plus the station's
+         *     observed hours when ``stationId`` is given. ``covered: false`` outside NWS
+         *     coverage. 502 when api.weather.gov fails and nothing is cached.
+         */
+        get: operations["hourly_api_weather_hourly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/weather/forecastlog/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forecastlog Stats
+         * @description What the forecast / observation log holds (for checking that logging works).
+         */
+        get: operations["forecastlog_stats_api_weather_forecastlog_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/nowcast": {
         parameters: {
             query?: never;
@@ -420,6 +462,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** No Web */
+        get: operations["_no_web__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -435,6 +494,18 @@ export interface components {
              * @default false
              */
             stale: boolean;
+        };
+        /**
+         * AmountPeriod
+         * @description An NWS amount period as issued (QPF is usually 6 h).
+         */
+        AmountPeriod: {
+            /** Start */
+            start: string;
+            /** Hours */
+            hours: number;
+            /** Amount */
+            amount?: number | null;
         };
         /** CurrentObservation */
         CurrentObservation: {
@@ -551,6 +622,43 @@ export interface components {
             /** Moonset */
             moonset?: string | null;
         };
+        /** ForecastLogGrid */
+        ForecastLogGrid: {
+            /** Key */
+            key: string;
+            /** Issuances */
+            issuances: number;
+            /** Bytes */
+            bytes: number;
+            /** Latestupdatetime */
+            latestUpdateTime?: string | null;
+            /** Lastrequested */
+            lastRequested?: string | null;
+        };
+        /** ForecastLogStation */
+        ForecastLogStation: {
+            /** Stationid */
+            stationId: string;
+            /** Hours */
+            hours: number;
+            /** Bytes */
+            bytes: number;
+            /** Latest */
+            latest?: string | null;
+            /** Lastrequested */
+            lastRequested?: string | null;
+        };
+        /** ForecastLogStats */
+        ForecastLogStats: {
+            /** Enabled */
+            enabled: boolean;
+            /** Grids */
+            grids: components["schemas"]["ForecastLogGrid"][];
+            /** Stations */
+            stations: components["schemas"]["ForecastLogStation"][];
+            /** Totalbytes */
+            totalBytes: number;
+        };
         /** ForecastResponse */
         ForecastResponse: {
             /** Data */
@@ -590,6 +698,86 @@ export interface components {
         HistoryResponse: {
             /** Data */
             data: components["schemas"]["HistoryDay"][];
+        };
+        /** HourlyForecast */
+        HourlyForecast: {
+            /**
+             * Source
+             * @default NWS
+             * @constant
+             */
+            source: "NWS";
+            /** Office */
+            office: string;
+            /** Gridx */
+            gridX: number;
+            /** Gridy */
+            gridY: number;
+            /** Updatetime */
+            updateTime?: string | null;
+            /** Fetchedat */
+            fetchedAt: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /** Timezone */
+            timeZone?: string | null;
+            /**
+             * Units
+             * @enum {string}
+             */
+            units: "e" | "m";
+            /** Hours */
+            hours: components["schemas"]["HourlyPoint"][];
+            /** Precipperiods */
+            precipPeriods?: components["schemas"]["AmountPeriod"][];
+            /** Snowperiods */
+            snowPeriods?: components["schemas"]["AmountPeriod"][];
+            /** Stationid */
+            stationId?: string | null;
+            /** Observed */
+            observed?: components["schemas"]["ObservedHour"][] | null;
+            /**
+             * Observedstale
+             * @default false
+             */
+            observedStale: boolean;
+        };
+        /** HourlyForecastResponse */
+        HourlyForecastResponse: {
+            /** Covered */
+            covered: boolean;
+            data?: components["schemas"]["HourlyForecast"] | null;
+        };
+        /**
+         * HourlyPoint
+         * @description One forecast hour (NWS gridded data), in the request units.
+         */
+        HourlyPoint: {
+            /** Time */
+            time: string;
+            /** Temp */
+            temp?: number | null;
+            /** Dewpoint */
+            dewPoint?: number | null;
+            /** Skycover */
+            skyCover?: number | null;
+            /** Windspeed */
+            windSpeed?: number | null;
+            /** Windgust */
+            windGust?: number | null;
+            /** Winddir */
+            windDir?: number | null;
+            /** Pop */
+            pop?: number | null;
+            /** Precip */
+            precip?: number | null;
+            /** Snow */
+            snow?: number | null;
+            /** Weather */
+            weather?: string | null;
         };
         /** LocationResult */
         LocationResult: {
@@ -663,6 +851,32 @@ export interface components {
              * @enum {string}
              */
             intensity: "none" | "light" | "moderate" | "heavy";
+        };
+        /**
+         * ObservedHour
+         * @description The station's aggregate for one clock hour, in the request units.
+         */
+        ObservedHour: {
+            /** Time */
+            time: string;
+            /** Obstime */
+            obsTime: string;
+            /** Temp */
+            temp?: number | null;
+            /** Temphigh */
+            tempHigh?: number | null;
+            /** Templow */
+            tempLow?: number | null;
+            /** Dewpoint */
+            dewPoint?: number | null;
+            /** Windspeed */
+            windSpeed?: number | null;
+            /** Windgust */
+            windGust?: number | null;
+            /** Winddir */
+            windDir?: number | null;
+            /** Precip */
+            precip?: number | null;
         };
         /** PointAlert */
         PointAlert: {
@@ -1156,6 +1370,60 @@ export interface operations {
             };
         };
     };
+    hourly_api_weather_hourly_get: {
+        parameters: {
+            query: {
+                lat: number;
+                lon: number;
+                units?: "e" | "m";
+                stationId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HourlyForecastResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forecastlog_stats_api_weather_forecastlog_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastLogStats"];
+                };
+            };
+        };
+    };
     radar_nowcast_api_radar_nowcast_get: {
         parameters: {
             query: {
@@ -1641,6 +1909,26 @@ export interface operations {
         };
     };
     ready_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    _no_web__get: {
         parameters: {
             query?: never;
             header?: never;

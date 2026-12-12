@@ -134,3 +134,104 @@ class HistoryDay(BaseModel):
 
 class HistoryResponse(BaseModel):
     data: list[HistoryDay]
+
+
+# ── NWS hourly forecast + station observed overlay ──────────────────────────
+
+
+class HourlyPoint(BaseModel):
+    """One forecast hour (NWS gridded data), in the request units."""
+
+    # Hour start at the location ("2026-12-12T13:00:00-08:00"; UTC "Z" without a zone).
+    time: str
+    temp: Optional[float] = None  # °F / °C
+    dewPoint: Optional[float] = None  # °F / °C
+    skyCover: Optional[float] = None  # %
+    windSpeed: Optional[float] = None  # mph / km/h
+    windGust: Optional[float] = None  # mph / km/h
+    windDir: Optional[float] = None  # degrees (from)
+    pop: Optional[float] = None  # probability of precipitation, %
+    # The hour's share of the NWS period amounts, spread evenly over each
+    # period: liquid-equivalent precipitation in in / mm (includes snow's
+    # water), snowfall depth in in / cm.
+    precip: Optional[float] = None
+    snow: Optional[float] = None
+    # NWS weather text, e.g. "Chance light rain"; null when none.
+    weather: Optional[str] = None
+
+
+class AmountPeriod(BaseModel):
+    """An NWS amount period as issued (QPF is usually 6 h)."""
+
+    start: str
+    hours: float
+    amount: Optional[float] = None
+
+
+class ObservedHour(BaseModel):
+    """The station's aggregate for one clock hour, in the request units."""
+
+    # Hour start (same convention as HourlyPoint.time).
+    time: str
+    # Time of the hour's last observation.
+    obsTime: str
+    temp: Optional[float] = None  # hourly average
+    tempHigh: Optional[float] = None
+    tempLow: Optional[float] = None
+    dewPoint: Optional[float] = None  # hourly average
+    windSpeed: Optional[float] = None  # hourly average
+    windGust: Optional[float] = None  # hourly max
+    windDir: Optional[float] = None
+    precip: Optional[float] = None  # precipitation in the hour, in / mm
+
+
+class HourlyForecast(BaseModel):
+    source: Literal["NWS"] = "NWS"
+    office: str
+    gridX: int
+    gridY: int
+    # When NWS issued this grid (ISO 8601 UTC).
+    updateTime: Optional[str] = None
+    # When the backend fetched it from api.weather.gov (ISO 8601 UTC).
+    fetchedAt: str
+    # True when api.weather.gov failed and this is the last good copy.
+    stale: bool = False
+    timeZone: Optional[str] = None
+    units: Units
+    # From up to 24 h ago (as far back as the grid goes) to the end of the grid (~7 days).
+    hours: list[HourlyPoint]
+    precipPeriods: list[AmountPeriod] = Field(default_factory=list)
+    snowPeriods: list[AmountPeriod] = Field(default_factory=list)
+    # Station observed history (past 24 h), when a stationId was given and it loaded.
+    stationId: Optional[str] = None
+    observed: Optional[list[ObservedHour]] = None
+    observedStale: bool = False
+
+
+class HourlyForecastResponse(BaseModel):
+    # False when the point is outside NWS coverage (data is then null).
+    covered: bool
+    data: Optional[HourlyForecast] = None
+
+
+class ForecastLogGrid(BaseModel):
+    key: str
+    issuances: int
+    bytes: int
+    latestUpdateTime: Optional[str] = None
+    lastRequested: Optional[str] = None
+
+
+class ForecastLogStation(BaseModel):
+    stationId: str
+    hours: int
+    bytes: int
+    latest: Optional[str] = None
+    lastRequested: Optional[str] = None
+
+
+class ForecastLogStats(BaseModel):
+    enabled: bool
+    grids: list[ForecastLogGrid]
+    stations: list[ForecastLogStation]
+    totalBytes: int
