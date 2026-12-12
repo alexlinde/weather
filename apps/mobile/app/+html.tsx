@@ -26,7 +26,10 @@ export default function Root({ children }: { children: React.ReactNode }) {
         {/* Apply the saved Appearance (or the OS scheme) before first paint: no flash of the wrong theme. */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <style dangerouslySetInnerHTML={{ __html: responsiveBackground }} />
-        {/* Add any additional <head> elements that you want globally available on web... */}
+        <title>Wx · Weather &amp; Radar</title>
+        <meta name="description" content="Weather, radar and forecasts" />
+        <meta name="apple-mobile-web-app-title" content="Wx" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         {headNodes}
       </head>
       <body {...bodyAttributes}>

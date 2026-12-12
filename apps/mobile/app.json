@@ -12,6 +12,11 @@
       "bundleIdentifier": "com.somefamilies.weather",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "icon": {
+        "light": "./assets/images/icon.png",
+        "dark": "./assets/images/icon-dark.png",
+        "tinted": "./assets/images/icon-tinted.png"
       }
     },
     "android": {
@@ -25,7 +30,10 @@
     "web": {
       "bundler": "metro",
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "Wx",
+      "shortName": "Wx",
+      "description": "Weather, radar and forecasts"
     },
     "plugins": [
       "expo-router",
