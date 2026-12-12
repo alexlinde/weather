@@ -51,6 +51,22 @@ describe('basemapUrlTemplate', () => {
     expect(basemapUrlTemplate(cfg, 'light')).toContain('/maps/streets-v2-light/');
   });
 
+  it('uses the backend proxy when a proxy base is given (native)', () => {
+    const cfg = { maptiler_api_key: 'k', stadia_api_key: '', default_station: 'X' };
+    expect(basemapUrlTemplate(cfg, 'dark', 'https://wx.example/')).toBe(
+      'https://wx.example/api/basemap/streets-v2-dark/{z}/{x}/{y}.png',
+    );
+    expect(basemapUrlTemplate(cfg, 'light', 'http://localhost:8000')).toBe(
+      'http://localhost:8000/api/basemap/streets-v2-light/{z}/{x}/{y}.png',
+    );
+    // The key never appears in a proxy URL.
+    expect(basemapUrlTemplate(cfg, 'dark', 'https://wx.example')).not.toContain('key=');
+  });
+
+  it('keeps Carto direct (no proxy) without a key even when a proxy base is given', () => {
+    expect(basemapUrlTemplate(null, 'dark', 'https://wx.example')).toContain('basemaps.cartocdn.com/dark_all/');
+  });
+
   it('falls back to Carto dark_all / light_all without a key', () => {
     expect(basemapUrlTemplate(null, 'dark')).toContain('/dark_all/');
     expect(basemapUrlTemplate(null, 'light')).toContain('/light_all/');

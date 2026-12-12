@@ -3,6 +3,7 @@
  * exposes imperative gesture operations. Platform GL hosts call `initGL` with a
  * ready renderer; the controller is otherwise platform-agnostic.
  */
+import { Platform } from 'react-native';
 import type * as THREE from 'three';
 
 import type { WarningPolygon } from '../alerts/alerts.utils';
@@ -16,6 +17,11 @@ import { radarGLTheme } from './radarTheme';
 import { defaultPitch } from './radarOrientation.utils';
 import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, ViewMode } from './types';
+
+/** Native loads basemap tiles through the backend proxy (no Origin header there). */
+function nativeProxyBase(apiBase: string): string | undefined {
+  return Platform.OS === 'web' ? undefined : apiBase;
+}
 
 interface CamAnim {
   fromPitch: number;
@@ -70,7 +76,7 @@ export class RadarController {
       camera: this.camera,
       apiBase: opts.apiBase,
       isMobile: opts.isMobile,
-      basemapTemplate: basemapUrlTemplate(opts.config, this._scheme),
+      basemapTemplate: basemapUrlTemplate(opts.config, this._scheme, nativeProxyBase(opts.apiBase)),
       requestRepaint,
       onDataLoaded: () => this._notifyView(),
     });
@@ -184,7 +190,7 @@ export class RadarController {
   /** Backend /api/config (basemap key); re-picks the basemap source. */
   setConfig(config: RadarConfig | null): void {
     this._config = config;
-    this.scene.setBasemapTemplate(basemapUrlTemplate(config, this._scheme));
+    this.scene.setBasemapTemplate(basemapUrlTemplate(config, this._scheme, nativeProxyBase(this._apiBase)));
     this._needsRender = true;
   }
 
@@ -196,7 +202,7 @@ export class RadarController {
     if (scheme === this._scheme) return;
     this._scheme = scheme;
     this.scene.setTheme(radarGLTheme(scheme));
-    this.scene.setBasemapTemplate(basemapUrlTemplate(this._config, scheme));
+    this.scene.setBasemapTemplate(basemapUrlTemplate(this._config, scheme, nativeProxyBase(this._apiBase)));
     this._needsRender = true;
   }
 
