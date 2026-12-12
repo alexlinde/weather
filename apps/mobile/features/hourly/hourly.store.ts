@@ -57,7 +57,7 @@ export function __resetHourlyRequestsForTests(): void {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error && err.message ? err.message : 'NWS hourly forecast unavailable';
+  return err instanceof Error && err.message ? err.message : 'Hourly forecast unavailable';
 }
 
 export const useHourlyStore = create<HourlyState>()((set, get) => {

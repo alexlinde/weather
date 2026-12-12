@@ -34,7 +34,7 @@ describe('HourlySection', () => {
     await render(<HourlySection {...props} />);
     expect(await screen.findByTestId('hourly-chart')).toBeTruthy();
     expect(mockApi.getHourly).toHaveBeenCalledWith({ lat: 39.3655, lon: -120.1571, units: 'e', stationId: 'KCATRUCK306' });
-    expect(screen.getByText('NWS hourly')).toBeTruthy();
+    expect(screen.getByText('Hourly forecast')).toBeTruthy();
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 12 PM · now');
     expect(screen.getByTestId('hourly-source')).toHaveTextContent('NWS REV · updated 3:30 AM');
     expect(screen.queryByTestId('hourly-observed-source')).toBeNull(); // station id is in the dashboard header
@@ -44,13 +44,13 @@ describe('HourlySection', () => {
   it('says when the location is outside NWS coverage', async () => {
     mockApi.getHourly.mockResolvedValue({ covered: false, data: null });
     await render(<HourlySection {...props} lat={51.5} lon={-0.12} />);
-    expect(await screen.findByTestId('hourly-outside')).toHaveTextContent('NWS hourly covers US locations only');
+    expect(await screen.findByTestId('hourly-outside')).toHaveTextContent('Hourly forecast (NWS) covers US locations only');
   });
 
   it('shows one line when NWS is unavailable', async () => {
     mockApi.getHourly.mockRejectedValue(new Error('HTTP 502'));
     await render(<HourlySection {...props} />);
-    expect(await screen.findByTestId('hourly-error')).toHaveTextContent('NWS hourly unavailable');
+    expect(await screen.findByTestId('hourly-error')).toHaveTextContent('Hourly forecast unavailable');
   });
 
   it('is hidden without coordinates', async () => {

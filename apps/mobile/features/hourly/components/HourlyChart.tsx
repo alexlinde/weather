@@ -66,7 +66,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   if (!model) {
     return (
       <Text className="px-4 text-label text-text-2" testID="hourly-no-window">
-        NWS hourly has no hours for now
+        No hourly forecast for now
       </Text>
     );
   }
@@ -124,7 +124,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           style={{ position: 'absolute', left: 0, top: 0, width, height: HOURLY_CHART_HEIGHT }}
           accessible
           accessibilityRole="adjustable"
-          accessibilityLabel="NWS hourly chart"
+          accessibilityLabel="Hourly forecast chart"
           accessibilityValue={{ text: readoutSpeech(info) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(e) => {

@@ -18,7 +18,7 @@ interface HourlySectionProps {
 }
 
 /**
- * "NWS hourly" dashboard section: fetches the NWS hourly forecast with the
+ * "Hourly forecast" dashboard section: fetches the NWS hourly forecast with the
  * station's observed hours and shows the chart, or one line when outside NWS
  * coverage, loading, or unavailable.
  */
@@ -43,7 +43,7 @@ export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, t
   if (covered === false && !loading) {
     body = (
       <Text className="px-4 text-label text-text-2" testID="hourly-outside">
-        NWS hourly covers US locations only
+        Hourly forecast (NWS) covers US locations only
       </Text>
     );
   } else if (data) {
@@ -58,20 +58,20 @@ export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, t
   } else if (loading || (!error && covered === null)) {
     body = (
       <Text className="px-4 text-label text-text-2" testID="hourly-loading">
-        Loading NWS hourly…
+        Loading hourly forecast…
       </Text>
     );
   } else {
     body = (
       <Text className="px-4 text-label text-text-2" testID="hourly-error">
-        NWS hourly unavailable
+        Hourly forecast unavailable
       </Text>
     );
   }
 
   return (
     <View className="mb-4" testID={testID}>
-      <SectionHeader title="NWS hourly" />
+      <SectionHeader title="Hourly forecast" />
       {body}
     </View>
   );

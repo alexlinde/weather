@@ -26,14 +26,14 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
-Below the fold: `HourlySection` (`features/hourly/`, right under the map: "NWS hourly", 12 h past + 48 h ahead;
+Below the fold: `HourlySection` (`features/hourly/`, right under the map: "Hourly forecast" (NWS data), 12 h past + 48 h ahead;
 layout: the selected hour's time line above the chart, the readout table below it (fixed height, never moves while scrubbing; no Rain / Snow legend): time line "Sat 4 AM · 5 h ago" / "· now" (+ "obs to 9:42 AM", the partial-hour note) / "· in 36 h"; column heads Obs (solid sample) | NWS (dashed sample), 104 pt each (no Δ column: owner decision; the difference is only spoken in the accessibility sentence); rows Temp, Dew, Precip, Wind with series swatches; numbers are right-aligned tabular figures, no adjustsFontSizeToFit (iOS shrank nested text to ~5 pt). Precip row compares the observed hour with the NWS hourly share (what the chart bar draws; "<0.01" / "<0.1" when tiny), unit on each value ("1.1mm"). Wind "SSW 12 G 24", "Calm" under 1, gust only when it beats the speed by 5 mph / 8 km/h. Past hours with a missing obs show "—", future hours leave Obs and Δ blank; with no observed overlay (no station / unavailable / no recent hours) the table is label | NWS for the whole session. The NWS line under the table: chance, NWS weather text, and the period amount as issued with its clock range ("0.31 in · 12–6 AM", snow glyph + snowfall when snowy). All formatting and the per-row screen-reader sentences live in `readout()` in `hourly.utils.ts`; the scrub element's `accessibilityValue` speaks the whole readout) over
 `HourlyChart` (react-native-svg: temperature + dew point (NWS dashed, observed solid; series colors are data
 colors in `SERIES_COLORS`), past tinted `surface-2`, now line, precip panel (PoP faint, NWS hourly share of the
 period amount in rain `precip` / snow color, observed as a narrow `text-1` bar), wind arrows every 6 h, wind
 speed / gust panel); tap / drag selects an hour (native: responder; web: pointer events only, x from the element rect: the responder and compatibility mouse events made the web selection jump on lift), default is
 now; legend (Rain and Snow only: the readout's column heads and row swatches key the lines); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
-"NWS hourly covers US locations only". Store keyed by location like the weather store; pull to refresh
+"Hourly forecast (NWS) covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today"), precip % only when ≥ 20 %, then the day's rain and snow totals in their
 own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
