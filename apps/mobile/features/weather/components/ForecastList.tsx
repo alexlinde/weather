@@ -30,6 +30,7 @@ const deg = (n: number | null) => (n !== null ? `${Math.round(n)}°` : '');
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
  * Columns (pt, gap 6): day 38 / icon 22 / precip 40 / rain 36 / snow 32 / low 38 / bar flex (min 16) / high 38.
+ * Number columns (precip %, rain, snow, low) are right-aligned, and so are the rain / snow headers.
  */
 export function ForecastList({ forecast, units = 'e', testID }: ForecastListProps) {
   const scale = rangeScale(forecast);
@@ -41,14 +42,14 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
           <View className="w-[38px]" />
           <View className="w-[22px]" />
           <View className="w-10" />
-          <View className="w-9 flex-row items-center" accessibilityLabel={`Rain, ${RAIN_UNIT[units]}`}>
+          <View className="w-9 flex-row items-center justify-end" accessibilityLabel={`Rain, ${RAIN_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="water" size={12} role="text-3" />
             </View>
             <View className="w-1" />
             <Text className="text-caption leading-4 text-text-3" numberOfLines={1}>{RAIN_UNIT[units]}</Text>
           </View>
-          <View className="w-8 flex-row items-center" accessibilityLabel={`Snow, ${SNOW_UNIT[units]}`}>
+          <View className="w-8 flex-row items-center justify-end" accessibilityLabel={`Snow, ${SNOW_UNIT[units]}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="snowflake" size={12} role="text-3" />
             </View>
@@ -86,13 +87,13 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 {name}
               </Text>
               <View className="w-[22px] items-center">{glyph && <Icon name={glyph} size={22} role="text-1" />}</View>
-              <Text style={TNUM} className="w-10 text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
+              <Text style={TNUM} className="w-10 text-right text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
                 {precip !== null ? `${precip}%` : ''}
               </Text>
-              <Text style={TNUM} className="w-9 text-label text-text-1" numberOfLines={1} testID={`forecast-rain-${day.validDate}`}>
+              <Text style={TNUM} className="w-9 text-right text-label text-text-1" numberOfLines={1} testID={`forecast-rain-${day.validDate}`}>
                 {rain ?? ''}
               </Text>
-              <Text style={TNUM} className="w-8 text-label text-text-1" numberOfLines={1} testID={`forecast-snow-${day.validDate}`}>
+              <Text style={TNUM} className="w-8 text-right text-label text-text-1" numberOfLines={1} testID={`forecast-snow-${day.validDate}`}>
                 {snow ?? ''}
               </Text>
               <Text style={TNUM} className="w-[38px] text-right text-body text-text-2" numberOfLines={1}>{deg(day.tempLow)}</Text>

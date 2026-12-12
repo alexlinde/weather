@@ -87,3 +87,13 @@ describe('ForecastList amounts', () => {
     expect(screen.getByTestId('forecast-snow-d1').props.className).toContain('w-8');
   });
 });
+
+describe('ForecastList alignment', () => {
+  it('right-aligns the precip, rain and snow columns and their headers', async () => {
+    const d = { ...fd('2026-12-11', 'Friday', 40, 30, 60), rain: 0.29, snow: 1.2 };
+    await render(<ForecastList forecast={[d]} units="e" />);
+    for (const id of ['forecast-precip-', 'forecast-rain-', 'forecast-snow-']) {
+      expect(screen.getByTestId(`${id}2026-12-11`).props.className).toMatch(/text-right/);
+    }
+  });
+});
