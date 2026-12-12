@@ -56,6 +56,7 @@ import {
   RotationLock,
 } from './radarOrientation.utils';
 import { TouchSequence } from './touchSequence';
+import type { ViewMode } from './types';
 
 /** Web right-drag: degrees of bearing per px of horizontal movement. */
 const RIGHT_DRAG_BEARING_PER_PX = 0.4;
@@ -299,6 +300,8 @@ export function useRadarGestures(
       .onStart(() => s.seq.markMulti())
       .onUpdate((e) => {
         if (!controller) return;
+        // 2D (composite) stays north-up: rotation is for looking around a storm in 3D / volume.
+        if (!rotationAllowed(controller.engine.viewMode)) return;
         if (!twoFingerStepAllowed(s.twoSuspended, e.numberOfPointers)) return;
         if (s.rotateRebase) {
           s.rotateRebase = false;
@@ -358,7 +361,9 @@ export function useRadarGestures(
         s.lastY = e.y;
         const cam = controller.camera;
         controller.setOrientation({
-          bearing: bearingAfterRotation(cam.bearing, ((-dx * RIGHT_DRAG_BEARING_PER_PX) * Math.PI) / 180),
+          bearing: rotationAllowed(controller.engine.viewMode)
+            ? bearingAfterRotation(cam.bearing, ((-dx * RIGHT_DRAG_BEARING_PER_PX) * Math.PI) / 180)
+            : cam.bearing,
           pitch: pitchAfterDrag(cam.pitch, dy, controller.engine.viewMode),
         });
       })
@@ -393,4 +398,9 @@ export function useRadarGestures(
 /** Pinch / rotate steps apply only with two fingers down and no lift since the gesture began. */
 export function twoFingerStepAllowed(suspended: boolean, numberOfPointers: number | undefined): boolean {
   return !suspended && (numberOfPointers === undefined || numberOfPointers >= 2);
+}
+
+/** Rotation (two-finger twist, web right-drag) only in 3D / volume; 2D radar stays north-up. */
+export function rotationAllowed(viewMode: ViewMode): boolean {
+  return viewMode !== 'composite';
 }

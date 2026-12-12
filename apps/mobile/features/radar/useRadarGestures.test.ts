@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { TouchSequence } from './touchSequence';
-import { panPointers, scrollLockApplies, touchSpan, twoFingerStepAllowed } from './useRadarGestures';
+import { panPointers, rotationAllowed, scrollLockApplies, touchSpan, twoFingerStepAllowed } from './useRadarGestures';
 
 describe('dashboard map gesture modes', () => {
   it('locks the page scroll only for the native dashboard map', () => {
@@ -80,5 +80,13 @@ describe('twoFingerStepAllowed', () => {
     expect(twoFingerStepAllowed(false, undefined)).toBe(true);
     expect(twoFingerStepAllowed(false, 1)).toBe(false);
     expect(twoFingerStepAllowed(true, 2)).toBe(false);
+  });
+});
+
+describe('rotationAllowed', () => {
+  it('keeps 2D north-up and allows rotation in 3D and volume', () => {
+    expect(rotationAllowed('composite')).toBe(false);
+    expect(rotationAllowed('3d')).toBe(true);
+    expect(rotationAllowed('volume')).toBe(true);
   });
 });
