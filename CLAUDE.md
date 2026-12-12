@@ -65,6 +65,9 @@ forecast (`/v3/wx/forecast/daily/5day`), PWS current/daily-summary (`/v2/pws/*`)
 location search/point/near (`/v3/location/*`). 7-day/10-day/hourly forecasts and v3
 observations return 401 — do not try them.
 
+The 5-day forecast also carries precipitation amounts, passed through per day part (`dayRain`/`daySnow`/
+`daySnowRange`, `night…`) and per day (`rain`, `snow`): rain in in / mm, snow depth in in / cm.
+
 Backend endpoints (`/api/weather/*`): `current` takes `stationId` OR `lat`+`lon` (never both);
 by coordinates it picks the nearest QC-passing PWS that reported within 30 min (up to 3
 tried) and returns `distanceMi`. Also `locations/search`, `forecast`, `history`.

@@ -51,3 +51,23 @@ describe('ForecastList', () => {
     expect(screen.getByTestId('forecast-bar-fill-d2')).toHaveStyle({ left: '0%', width: '75%' });
   });
 });
+
+describe('ForecastList amounts', () => {
+  it('splits the day total into rain and snow columns, units in the header, blank when none', async () => {
+    const days = [
+      { ...fd('2026-12-11', 'Friday', 40, 30, null), rain: 0.29, snow: 0 },
+      { ...fd('2026-12-12', 'Saturday', 38, 28, null), rain: 0, snow: 2.3 },
+    ];
+    await render(<ForecastList forecast={days} units="e" />);
+    expect(screen.getByTestId('forecast-rain-2026-12-11')).toHaveTextContent('0.29');
+    expect(screen.getByTestId('forecast-snow-2026-12-11')).toHaveTextContent('');
+    expect(screen.getByTestId('forecast-snow-2026-12-12')).toHaveTextContent('2.3');
+    expect(screen.getByTestId('forecast-amount-header')).toHaveTextContent(/in.*in/);
+  });
+
+  it('labels metric columns mm and cm', async () => {
+    await render(<ForecastList forecast={[{ ...fd('2026-12-11', 'Friday', 5, -1, null), rain: 6.51, snow: 1.9 }]} units="m" />);
+    expect(screen.getByTestId('forecast-rain-2026-12-11')).toHaveTextContent('6.5');
+    expect(screen.getByTestId('forecast-amount-header')).toHaveTextContent(/mm.*cm/);
+  });
+});

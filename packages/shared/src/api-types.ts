@@ -506,6 +506,12 @@ export interface components {
             dayWindSpeed?: number | null;
             /** Daywinddir */
             dayWindDir?: string | null;
+            /** Dayrain */
+            dayRain?: number | null;
+            /** Daysnow */
+            daySnow?: number | null;
+            /** Daysnowrange */
+            daySnowRange?: string | null;
             /** Nighticon */
             nightIcon?: number | null;
             /** Nightphrase */
@@ -520,10 +526,20 @@ export interface components {
             nightWindSpeed?: number | null;
             /** Nightwinddir */
             nightWindDir?: string | null;
+            /** Nightrain */
+            nightRain?: number | null;
+            /** Nightsnow */
+            nightSnow?: number | null;
+            /** Nightsnowrange */
+            nightSnowRange?: string | null;
             /** Temphigh */
             tempHigh?: number | null;
             /** Templow */
             tempLow?: number | null;
+            /** Rain */
+            rain?: number | null;
+            /** Snow */
+            snow?: number | null;
             /** Sunrise */
             sunrise?: string | null;
             /** Sunset */

@@ -20,12 +20,14 @@ AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
    station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
    columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain rate, Total (today's
    precip); null → "—". Wind always shows its label ("—" without a wind sensor).
-4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 32 / H|L 56 / phrase flex): Today (H) + Tonight (L) until
+4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 32 / amount 64 / H|L 56 / phrase flex; amount = drop or snowflake + value,
+   one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
    sunset, Tonight + Tomorrow after; phrases wrap inside their column. Then
    `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`
 
-Below the fold: `ForecastList` (5-day rows, high–low bars on a shared scale, precip % only when ≥ 20 %), `SunMoonSection`
+Below the fold: `ForecastList` (5-day rows: precip % only when ≥ 20 %, then the day's rain and snow totals in their
+own columns with the units in a header row (rain in / mm, snow depth in / cm), high–low bars on a shared scale), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
 a hand at the location's time from the forecast's UTC offset; times listed on the right (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon

@@ -76,6 +76,10 @@ export const ForecastDaySchema = z.object({
   dayHumidity: z.number().nullable(),
   dayWindSpeed: z.number().nullable(),
   dayWindDir: z.string().nullable(),
+  // Forecast amounts for the part: rain in / mm, snow depth in / cm, range as stated ("1-3"). Optional: older backends omit them.
+  dayRain: z.number().nullable().optional(),
+  daySnow: z.number().nullable().optional(),
+  daySnowRange: z.string().nullable().optional(),
   // Night period
   nightIcon: z.number().nullable(),
   nightPhrase: z.string().nullable(),
@@ -84,9 +88,15 @@ export const ForecastDaySchema = z.object({
   nightHumidity: z.number().nullable(),
   nightWindSpeed: z.number().nullable(),
   nightWindDir: z.string().nullable(),
+  nightRain: z.number().nullable().optional(),
+  nightSnow: z.number().nullable().optional(),
+  nightSnowRange: z.string().nullable().optional(),
   // Day-level
   tempHigh: z.number().nullable(),
   tempLow: z.number().nullable(),
+  // Calendar-day totals: rain in / mm, snow depth in / cm.
+  rain: z.number().nullable().optional(),
+  snow: z.number().nullable().optional(),
   sunrise: z.string().nullable(),
   sunset: z.string().nullable(),
   moonPhase: z.string().nullable(),

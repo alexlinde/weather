@@ -63,3 +63,20 @@ describe('TodayBlock', () => {
     expect(screen.queryByText(/Day length|\dh \d+m/)).toBeNull();
   });
 });
+
+describe('TodayBlock amounts', () => {
+  it('shows one amount per row after the precip %: snow (range) over rain, unit in the accessibility label', async () => {
+    const wet: ForecastDay = { ...today, dayRain: 0.27, daySnow: 0, nightRain: 0.1, nightSnow: 1.4, nightSnowRange: '1-3' };
+    await render(<TodayBlock forecast={[wet]} now={NOON} units="e" />);
+    expect(screen.getByTestId('today-row-today-amount')).toHaveTextContent(/0\.27$/);
+    expect(screen.getByTestId('today-row-today-amount-rain', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('today-row-tonight-amount')).toHaveTextContent(/1–3$/);
+    expect(screen.getByTestId('today-row-tonight-amount-snow', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('today-row-tonight-amount').props.accessibilityLabel).toBe('snow 1–3 in');
+  });
+
+  it('leaves the amount blank on a dry part', async () => {
+    await render(<TodayBlock forecast={[today]} now={NOON} />);
+    expect(screen.getByTestId('today-row-today-amount')).toHaveTextContent('');
+  });
+});

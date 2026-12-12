@@ -164,6 +164,7 @@ export default function WeatherScreen() {
         <TodayBlock
           forecast={forecast}
           now={now}
+          units={units}
           nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
           testID="today-block"
         />
@@ -179,7 +180,7 @@ export default function WeatherScreen() {
             testID="radar-map"
           />
         </View>
-        {forecast.length > 0 && <ForecastList forecast={forecast} testID="forecast-list" />}
+        {forecast.length > 0 && <ForecastList forecast={forecast} units={units} testID="forecast-list" />}
         <SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />
         {history.length > 0 && (
           <HistoryChart

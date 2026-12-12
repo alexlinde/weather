@@ -80,6 +80,29 @@ def test_reshape_forecast_moon_times_missing_arrays():
     assert "moonrise" in dumped and "moonset" in dumped
 
 
+def test_reshape_forecast_precip_amounts():
+    raw = {
+        "dayOfWeek": ["Friday", "Saturday"],
+        "validTimeLocal": ["2026-12-11T07:00:00-0800", "2026-12-12T07:00:00-0800"],
+        "qpfRain": [0.11, 0.0],
+        "qpfSnow": [0.0, 2.3],
+        "daypart": [
+            {
+                "qpfRain": [None, 0.11, 0.0, 0.0],
+                "qpfSnow": [None, 0.0, 0.9, 1.4],
+                "snowRange": [None, "", "~ 1", "1-3"],
+            }
+        ],
+    }
+    days = _reshape_forecast(raw)
+    assert (days[0].rain, days[0].snow) == (0.11, 0.0)
+    assert (days[1].rain, days[1].snow) == (0.0, 2.3)
+    assert days[0].dayRain is None and days[0].daySnowRange is None
+    assert (days[0].nightRain, days[0].nightSnow, days[0].nightSnowRange) == (0.11, 0.0, None)
+    assert (days[1].daySnow, days[1].daySnowRange) == (0.9, "~ 1")
+    assert (days[1].nightSnow, days[1].nightSnowRange) == (1.4, "1-3")
+
+
 def test_reshape_forecast_empty():
     assert _reshape_forecast({}) == []
 

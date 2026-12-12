@@ -1310,6 +1310,39 @@
             ],
             "title": "Daywinddir"
           },
+          "dayRain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dayrain"
+          },
+          "daySnow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daysnow"
+          },
+          "daySnowRange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daysnowrange"
+          },
           "nightIcon": {
             "anyOf": [
               {
@@ -1387,6 +1420,39 @@
             ],
             "title": "Nightwinddir"
           },
+          "nightRain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightrain"
+          },
+          "nightSnow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightsnow"
+          },
+          "nightSnowRange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nightsnowrange"
+          },
           "tempHigh": {
             "anyOf": [
               {
@@ -1408,6 +1474,28 @@
               }
             ],
             "title": "Templow"
+          },
+          "rain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rain"
+          },
+          "snow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snow"
           },
           "sunrise": {
             "anyOf": [

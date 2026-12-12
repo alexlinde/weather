@@ -81,6 +81,11 @@ class ForecastDay(BaseModel):
     dayHumidity: Optional[float] = None
     dayWindSpeed: Optional[float] = None
     dayWindDir: Optional[str] = None
+    # Forecast amounts for the day part: rain in in / mm, snow depth in in / cm,
+    # snowRange as the forecast states it ("< 1", "~ 1", "1-3"), null when none given.
+    dayRain: Optional[float] = None
+    daySnow: Optional[float] = None
+    daySnowRange: Optional[str] = None
     # Night period
     nightIcon: Optional[int] = None
     nightPhrase: Optional[str] = None
@@ -89,9 +94,15 @@ class ForecastDay(BaseModel):
     nightHumidity: Optional[float] = None
     nightWindSpeed: Optional[float] = None
     nightWindDir: Optional[str] = None
+    nightRain: Optional[float] = None
+    nightSnow: Optional[float] = None
+    nightSnowRange: Optional[str] = None
     # Day-level
     tempHigh: Optional[float] = None
     tempLow: Optional[float] = None
+    # Calendar-day totals: rain in in / mm, snow depth in in / cm.
+    rain: Optional[float] = None
+    snow: Optional[float] = None
     sunrise: Optional[str] = None
     sunset: Optional[str] = None
     moonPhase: Optional[str] = None

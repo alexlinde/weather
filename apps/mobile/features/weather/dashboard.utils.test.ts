@@ -2,6 +2,10 @@ import { describe, it, expect } from '@jest/globals';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import {
   forecastRows,
+  formatRain,
+  formatSnow,
+  formatSnowRange,
+  partAmount,
   formatSigned,
   formatTemp,
   formatTimeParts,
@@ -167,21 +171,54 @@ describe('forecastRows', () => {
 
   it('Today (H) + Tonight (L) before sunset', () => {
     expect(forecastRows(days, noon)).toEqual([
-      { label: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' } },
-      { label: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' } },
+      { label: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' }, amount: null },
+      { label: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' }, amount: null },
     ]);
   });
 
   it('Tonight (L) + Tomorrow (H) after sunset, with a blank precip at 0', () => {
     const rows = forecastRows(days, evening);
     expect(rows.map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
-    expect(rows[1]).toEqual({ label: 'Tomorrow', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' } });
+    expect(rows[1]).toEqual({ label: 'Tomorrow', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' }, amount: null });
   });
 
   it('switches early once the day part has been dropped; empty without a forecast', () => {
     const dropped = [fd({ ...days[0], dayPhrase: null, dayIcon: null, tempHigh: null }), days[1]];
     expect(forecastRows(dropped, noon).map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
     expect(forecastRows([], noon)).toEqual([]);
+  });
+});
+
+describe('precip amounts', () => {
+  it('formats rain (2 decimals in, 1 mm), snow (1 decimal) and snow ranges; blank for none', () => {
+    expect(formatRain(0.25, 'e')).toBe('0.25');
+    expect(formatRain(6.11, 'm')).toBe('6.1');
+    expect(formatRain(0, 'e')).toBeNull();
+    expect(formatRain(null, 'e')).toBeNull();
+    expect(formatSnow(2.3)).toBe('2.3');
+    expect(formatSnow(0)).toBeNull();
+    expect(formatSnowRange('1-3')).toBe('1–3');
+    expect(formatSnowRange('< 1')).toBe('<1');
+    expect(formatSnowRange('~ 1')).toBe('~1');
+    expect(formatSnowRange('')).toBeNull();
+  });
+
+  it('one amount per part: snow (range when given) wins over rain; rain otherwise; null when dry', () => {
+    expect(partAmount(0.2, 0.9, '~ 1', 'e')).toEqual({ kind: 'snow', value: '~1', unit: 'in' });
+    expect(partAmount(0, 0.3, '', 'e')).toEqual({ kind: 'snow', value: '0.3', unit: 'in' });
+    expect(partAmount(7, 2.3, '2-3', 'm')).toEqual({ kind: 'snow', value: '2–3', unit: 'cm' });
+    expect(partAmount(0.11, 0, null, 'e')).toEqual({ kind: 'rain', value: '0.11', unit: 'in' });
+    expect(partAmount(6.11, 0, null, 'm')).toEqual({ kind: 'rain', value: '6.1', unit: 'mm' });
+    expect(partAmount(0, 0, '', 'e')).toBeNull();
+  });
+
+  it('forecast rows carry the part amounts', () => {
+    const wet = [fd({ dayPhrase: 'Rain', dayIcon: 12, dayRain: 0.27, nightPhrase: 'Snow', nightIcon: 16, nightRain: 0.1, nightSnow: 1.4, nightSnowRange: '1-3' })];
+    const rows = forecastRows(wet, Date.parse('2026-12-11T12:00:00-08:00'), 'e');
+    expect(rows.map((r) => r.amount)).toEqual([
+      { kind: 'rain', value: '0.27', unit: 'in' },
+      { kind: 'snow', value: '1–3', unit: 'in' },
+    ]);
   });
 });
 

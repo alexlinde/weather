@@ -368,6 +368,54 @@ export interface ForecastRow {
   /** Precip chance (%), null when 0 or unknown (the cell stays, blank). */
   precip: number | null;
   temp: { kind: 'H' | 'L'; value: string } | null;
+  /** Forecast amount for the part: snow when any is forecast (range as given), else rain; null when none. */
+  amount: PrecipAmount | null;
+}
+
+export interface PrecipAmount {
+  kind: 'rain' | 'snow';
+  /** "0.25", "1–3", "<1", "~1" */
+  value: string;
+  /** "in" / "mm" for rain, "in" / "cm" for snow. */
+  unit: string;
+}
+
+/** Rain amount text: 2 decimals in inches, 1 in mm; null for none. */
+export function formatRain(v: number | null | undefined, units: Units): string | null {
+  if (v === null || v === undefined || !(v > 0)) return null;
+  return v.toFixed(units === 'e' ? 2 : 1);
+}
+
+/** Snow depth text (in / cm, 1 decimal); null for none. */
+export function formatSnow(v: number | null | undefined): string | null {
+  if (v === null || v === undefined || !(v > 0)) return null;
+  return v.toFixed(1);
+}
+
+/** The forecast's snow range compacted: "< 1" → "<1", "~ 1" → "~1", "1-3" → "1–3"; null when blank. */
+export function formatSnowRange(r: string | null | undefined): string | null {
+  const t = (r ?? '').trim();
+  if (!t) return null;
+  return t.replace(/\s+/g, '').replace(/(\d)-(\d)/, '$1–$2');
+}
+
+export const RAIN_UNIT: Record<Units, string> = { e: 'in', m: 'mm' };
+export const SNOW_UNIT: Record<Units, string> = { e: 'in', m: 'cm' };
+
+/**
+ * One amount for a day part: snow when any is forecast (the range when the
+ * forecast gives one, else the depth), otherwise rain; null when neither.
+ */
+export function partAmount(
+  rain: number | null | undefined,
+  snow: number | null | undefined,
+  snowRange: string | null | undefined,
+  units: Units,
+): PrecipAmount | null {
+  const sn = formatSnow(snow);
+  if (sn !== null) return { kind: 'snow', value: formatSnowRange(snowRange) ?? sn, unit: SNOW_UNIT[units] };
+  const rn = formatRain(rain, units);
+  return rn !== null ? { kind: 'rain', value: rn, unit: RAIN_UNIT[units] } : null;
 }
 
 const pct = (p: number | null | undefined) => (p !== null && p !== undefined && p > 0 ? Math.round(p) : null);
@@ -377,7 +425,7 @@ const pct = (p: number | null | undefined) => (p !== null && p !== undefined && 
  * (night part, low) until sunset; after sunset (or once the day part has been
  * dropped) Tonight + Tomorrow (`forecast[1]` day part, its high).
  */
-export function forecastRows(forecast: readonly ForecastDay[], nowMs: number): ForecastRow[] {
+export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, units: Units = 'e'): ForecastRow[] {
   const today = forecast[0];
   if (!today) return [];
   const sunsetMs = parseIsoMs(today.sunset);
@@ -389,6 +437,7 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number): F
     phrase: today.nightPhrase,
     precip: pct(today.nightPrecipChance),
     temp: today.tempLow !== null ? { kind: 'L', value: formatTemp(today.tempLow) } : null,
+    amount: partAmount(today.nightRain, today.nightSnow, today.nightSnowRange, units),
   };
   const hasNight = tonight.icon !== null || tonight.phrase !== null;
   if (!afterSunset && hasDay) {
@@ -398,6 +447,7 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number): F
       phrase: today.dayPhrase,
       precip: pct(today.dayPrecipChance),
       temp: today.tempHigh !== null ? { kind: 'H', value: formatTemp(today.tempHigh) } : null,
+      amount: partAmount(today.dayRain, today.daySnow, today.daySnowRange, units),
     };
     return hasNight ? [day, tonight] : [day];
   }
@@ -410,6 +460,7 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number): F
       phrase: next.dayPhrase,
       precip: pct(next.dayPrecipChance),
       temp: next.tempHigh !== null ? { kind: 'H', value: formatTemp(next.tempHigh) } : null,
+      amount: partAmount(next.dayRain, next.daySnow, next.daySnowRange, units),
     });
   }
   return rows;
