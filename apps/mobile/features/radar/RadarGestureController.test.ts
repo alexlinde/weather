@@ -16,7 +16,9 @@ const H = 800;
 const DEG = Math.PI / 180;
 
 /** A controller wired to a real camera, fake timers and a manual frame clock. */
-function harness(opts: { mode?: 'map' | 'page'; os?: string; viewMode?: ViewMode; pitch?: number; autoFlush?: boolean } = {}) {
+function harness(
+  opts: { mode?: 'map' | 'page'; os?: string; viewMode?: ViewMode; pitch?: number; autoFlush?: boolean; cancelOnFinish?: boolean } = {},
+) {
   const cam = new RadarCamera();
   cam.setViewport(W, H, 1);
   cam.jumpTo({ center: { lng: -97.5, lat: 35.5 }, zoom: 7, pitch: opts.pitch ?? 0, bearing: 0 });
@@ -44,7 +46,11 @@ function harness(opts: { mode?: 'map' | 'page'; os?: string; viewMode?: ViewMode
     claim: () => {
       log.claims += 1;
     },
-    finish: (claimed) => log.finishes.push(claimed),
+    finish: (claimed) => {
+      log.finishes.push(claimed);
+      // RNGH web: failing / ending the gesture delivers onTouchesCancelled synchronously.
+      if (opts.cancelOnFinish) gc.cancel();
+    },
     requestFlush: () => {
       log.flushRequests += 1;
       if (opts.autoFlush !== false) gc.flush();
@@ -368,6 +374,20 @@ describe('RadarGestureController: taps and the pin', () => {
     h.advance(DOUBLE_TAP_MS);
     expect(h.log.pins).toEqual([{ x: 120, y: 220, drop: true }]);
     expect(h.log.steps).toHaveLength(0);
+  });
+
+  it('the cancel RNGH delivers after the gesture is failed on lift keeps the tap and the double tap', () => {
+    const h = harness({ cancelOnFinish: true });
+    h.down(1, 120, 220);
+    h.up(1);
+    h.advance(DOUBLE_TAP_MS + 1);
+    expect(h.log.pins).toHaveLength(1);
+    h.down(1, 120, 220);
+    h.up(1);
+    h.advance(100);
+    h.down(1, 121, 221);
+    h.up(1);
+    expect(h.log.zooms).toHaveLength(1);
   });
 
   it('a tap drops the pin at once on the dashboard (no double tap there)', () => {

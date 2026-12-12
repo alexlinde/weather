@@ -227,6 +227,9 @@ export class RadarGestureController {
   /** The system cancelled the touches (or the gesture was cancelled): forget everything, apply nothing. */
   cancel(): void {
     this._guard(() => {
+      // No sequence in progress: nothing to cancel. (Failing the RNGH gesture after the last finger
+      // lifted delivers a cancel; it must not drop the tap's pending pin / double-tap window.)
+      if (this._touches.size === 0 && !this._interacting && !this._pinDrag) return;
       this._pending = false;
       this._touches.clear();
       this._ref = null;
@@ -239,9 +242,11 @@ export class RadarGestureController {
     });
   }
 
-  /** Release everything (unmount, controller change, suspend). */
+  /** Release everything (unmount, controller change): also drops a pending tap. */
   reset(): void {
     this.cancel();
+    this._clearPinTimer();
+    this._lastTap = null;
   }
 
   // ── Coalesced camera step ─────────────────────────────────────────────
