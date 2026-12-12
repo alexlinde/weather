@@ -78,9 +78,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
   ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
-- Gestures (`useRadarGestures`, `map` mode): one finger pans (only while exactly one finger is down: iOS keeps a pan
-  that began with one finger running on the two-finger centroid, which fought the pinch; `panStepAllowed`), pinch zooms
-  and pans with its focal point, two-finger rotate turns the bearing (3D / volume
+- Gestures (`useRadarGestures`, `map` mode): one finger pans, pinch zooms, two-finger rotate turns the bearing (3D / volume
   only: 2D stays north-up, owner decision 2026-12-12, `rotationAllowed`; rotation lock `RotationLock`: a twist rotates past 30° (more when the fingers are close: 25 px of finger travel, as
   MapLibre); once a pinch has zoomed ~10 % it latches to 45° for the rest of the gesture; pinch / rotate steps apply
   only while two fingers are down (iOS re-bases scale / rotation when one lifts) and a single step > 30° is dropped), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap

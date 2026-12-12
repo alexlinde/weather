@@ -70,8 +70,6 @@ export const PIN_LONG_PRESS_MS = 350;
  * radarOrientation.utils.ts).
  */
 export const MAX_ZOOM_STEP_LOG2 = 1;
-/** Largest believable two-finger vertical move between tilt updates (px). */
-export const MAX_TILT_STEP_PX = 80;
 
 export type RadarGestureMode = 'map' | 'page';
 
@@ -107,11 +105,6 @@ export function useRadarGestures(
     /** A finger came back: the next pinch / rotate update only re-bases. */
     pinchRebase: false,
     rotateRebase: false,
-    /** The pan's finger count changed: the next pan update only re-bases. */
-    panRebase: false,
-    /** Last pinch focal point (null until the pinch's first update). */
-    focalX: null as number | null,
-    focalY: null as number | null,
     seq: new TouchSequence(),
     lastTiltY: 0,
     twoScale: 1,
@@ -201,19 +194,6 @@ export function useRadarGestures(
       })
       .onUpdate((e) => {
         if (!controller) return;
-        // iOS keeps a pan that began with one finger running when a second lands, tracking the two-finger
-        // centroid: it then fought the pinch, and jumped when a finger lifted. Move only with the pan's own
-        // finger count; re-base (no move) when it returns to that count.
-        if (!panStepAllowed(e.numberOfPointers, pointers)) {
-          s.panRebase = true;
-          return;
-        }
-        if (s.panRebase) {
-          s.panRebase = false;
-          s.lastX = e.x;
-          s.lastY = e.y;
-          return;
-        }
         controller.panBy(s.lastX, s.lastY, e.x, e.y);
         s.lastX = e.x;
         s.lastY = e.y;
@@ -236,8 +216,6 @@ export function useRadarGestures(
         s.twoSuspended = false;
         s.pinchRebase = false;
         s.rotateRebase = false;
-        s.focalX = null;
-        s.focalY = null;
       })
       .onStart(() => {
         pinchTracking = true;
@@ -251,26 +229,17 @@ export function useRadarGestures(
       .onUpdate((e) => {
         if (!controller || e.scale <= 0) return;
         if (!twoFingerStepAllowed(s.twoSuspended, e.numberOfPointers)) return;
-        if (s.pinchRebase || s.focalX === null || Math.abs(Math.log2(e.scale / s.lastScale)) > MAX_ZOOM_STEP_LOG2) {
+        if (s.pinchRebase || Math.abs(Math.log2(e.scale / s.lastScale)) > MAX_ZOOM_STEP_LOG2) {
           s.pinchRebase = false;
           s.lastScale = e.scale;
-          s.focalX = e.focalX;
-          s.focalY = e.focalY;
           return;
         }
-        const fx0 = s.focalX;
-        const fy0 = s.focalY ?? e.focalY;
-        s.focalX = e.focalX;
-        s.focalY = e.focalY;
         s.twoScale = e.scale;
         s.rotationLock.noteScale(e.scale);
         if (orient && s.twoMode === 'tilt') {
           s.lastScale = e.scale;
           return;
         }
-        // Radar screen: the pinch also pans with its focal point (the one-finger pan is idle with two fingers
-        // down). The dashboard map's two-finger pan already does this, so only in map mode.
-        if (orient) controller.panBy(fx0, fy0, e.focalX, e.focalY);
         const dZoom = Math.log2(e.scale / s.lastScale);
         if (dZoom !== 0) s.seq.markMoved();
         controller.zoomAround(e.focalX, e.focalY, dZoom);
@@ -362,17 +331,10 @@ export function useRadarGestures(
       })
       .onUpdate((e) => {
         if (!controller) return;
-        // Same finger-lift guard as pinch / rotate: the translation jumps when one finger lifts.
-        if (!twoFingerStepAllowed(s.twoSuspended, e.numberOfPointers)) {
-          s.lastTiltY = e.translationY;
-          return;
-        }
         if (s.twoMode === null) s.twoMode = classifyTwoFinger(e.translationX, e.translationY, s.twoScale, s.twoRotation);
         const dy = e.translationY - s.lastTiltY;
         s.lastTiltY = e.translationY;
         if (s.twoMode !== 'tilt') return;
-        // A finger returning re-bases the translation: a jump this large in one update is not a drag.
-        if (Math.abs(dy) > MAX_TILT_STEP_PX) return;
         s.seq.markMulti();
         if (dy !== 0) s.seq.markMoved();
         const mode3 = controller.engine.viewMode;
@@ -441,9 +403,4 @@ export function twoFingerStepAllowed(suspended: boolean, numberOfPointers: numbe
 /** Rotation (two-finger twist, web right-drag) only in 3D / volume; 2D radar stays north-up. */
 export function rotationAllowed(viewMode: ViewMode): boolean {
   return viewMode !== 'composite';
-}
-
-/** The pan moves the map only with its own finger count (1 on the radar screen, 2 on the dashboard map, native). */
-export function panStepAllowed(numberOfPointers: number | undefined, pointers: number): boolean {
-  return numberOfPointers === undefined || numberOfPointers === pointers;
 }
