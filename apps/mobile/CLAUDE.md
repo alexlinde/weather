@@ -79,8 +79,9 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
   ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
 - Gestures (`useRadarGestures`, `map` mode): one finger pans, pinch zooms, two-finger rotate turns the bearing (all
-  modes; rotation lock `RotationLock`: a twist rotates past 20° (more when the fingers are close: 25 px of finger travel, as
-  MapLibre); once a pinch has zoomed ~15 % it latches to 45° for the rest of the gesture), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
+  modes; rotation lock `RotationLock`: a twist rotates past 30° (more when the fingers are close: 25 px of finger travel, as
+  MapLibre); once a pinch has zoomed ~10 % it latches to 45° for the rest of the gesture; pinch / rotate steps apply
+  only while two fingers are down (iOS re-bases scale / rotation when one lifts) and a single step > 30° is dropped), two-finger vertical drag tilts (3D/volume only; composite stays flat), double-tap zooms in, two-finger tap
   zooms out, web right-drag rotates/tilts, wheel zooms. Haptics (`haptics.native.ts`, `expo-haptics`; web no-op):
   light impact on pin drop, selection tick on frame step. Pin drop / long-press drag / double-tap act only when no second
   finger touched in that touch sequence (`touchSequence.ts`; iOS otherwise dropped a pin during a twist: the tap and
@@ -88,7 +89,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   the fingers did not pinch, rotate or tilt.
 - Overlays (location markers, pin) on native follow the GL frame, not gesture events: `RadarController` notifies view
   listeners once per render-loop tick, after `endFrameEXP`, and `lngLatToScreen` projects with the camera of the frame
-  on screen (`frameLag.ts`, `NATIVE_OVERLAY_LAG_FRAMES` = 1 for expo-gl's present delay). Web is synchronous.
+  on screen (`frameLag.ts`, `NATIVE_OVERLAY_LAG_FRAMES` = 0: 1 made the markers trail the tiles on device). Web is synchronous.
 - Basemap zoom: while a new zoom level's tiles load, the nearest loaded ancestor (≤ 4 levels up) or the loaded children
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
