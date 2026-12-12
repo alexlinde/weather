@@ -8,15 +8,15 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667; budgets
 must include the iOS safe area: at 390×844, inset 47 + home indicator 34, the radar stays fully visible with 2 alert rows
 and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
-between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Mono only in data positions (units,
-AM/PM and prose are sans); negatives use U+2212 (`formatTemp` / `formatSigned`).
+between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Numbers use tabular figures (`TNUM`,
+`fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
 1. `LocationHeader` — the location name is the switcher (opens `/locations`), alert count pill, settings gear. The pill
    toggles the full alert list (`pointAlerts.store` `rowsExpanded`, reset on location change) when more than 2 alerts;
    otherwise it is a plain badge.
 2. `AlertRows` (`features/alerts/`) — ≤ 2 rows of 36 pt (all when expanded): event, right-aligned until-time; tap opens
    the alert detail (`/alert?id=`). No "N more" row.
 3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
-   icon + phrase (`todayCondition`, kept by owner decision), Wind (mono value, sans unit), Feels (when ≥ 1° off), and the
+   icon + phrase (`todayCondition`, kept by owner decision), Wind (label cell is a View with a real 8 pt gutter), Feels (when ≥ 1° off), and the
    station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
    columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain rate, Total (today's
    precip); null → "—". Wind always shows its label ("—" without a wind sensor).
@@ -129,7 +129,7 @@ Light and dark themes. Tokens are defined once in `shared/theme/tokens.js` (Comm
 and the type scale `text-display/title/headline/body/label/caption` (min 12 pt). Role classes
 (`bg-surface`, `text-text-2`) resolve through CSS variables emitted for `:root` and `.dark:root`, so
 components never use `dark:` variants or hex values. SVG/StyleSheet/GL code uses `useTheme()`
-(`shared/theme/theme.ts`). Text is the system sans; Space Mono (`font-mono`) only for numbers.
+(`shared/theme/theme.ts`). Text is the system sans everywhere (no monospace); numbers that align in columns use tabular figures via `style={TNUM}` from `shared/theme/theme.ts` (a style prop, not the `tabular-nums` class: NativeWind does not reliably map that class on native). Radar StyleSheet code uses `MONO` (misnamed: tabular-nums only).
 Icons: `shared/ui/Icon.tsx` (MaterialCommunityIcons, theme-tinted); weather codes map to glyphs in
 `weather.utils.ts`. Radar chrome (`features/radar/**`) uses StyleSheet built per scheme from the
 roles (`components/radarChrome.ts`: `useThemedStyles`, `typeStyle`, `scrimPanel`): `scrim` for

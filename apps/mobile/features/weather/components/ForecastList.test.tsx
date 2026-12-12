@@ -70,4 +70,19 @@ describe('ForecastList amounts', () => {
     expect(screen.getByTestId('forecast-rain-2026-12-11')).toHaveTextContent('6.5');
     expect(screen.getByTestId('forecast-amount-header')).toHaveTextContent(/mm.*cm/);
   });
+
+  it('keeps negative temps on one line with tabular figures', async () => {
+    await render(<ForecastList forecast={[fd('n0', 'Monday', -5, -12, 10)]} />);
+    const low = screen.getByText('-12\u00b0');
+    expect(low.props.numberOfLines).toBe(1);
+    expect(JSON.stringify(low.props.style)).toContain('tabular-nums');
+  });
+
+  it('keeps the rain/snow header cells in the same columns as their values', async () => {
+    await render(<ForecastList forecast={[fd('d1', 'Saturday', 50, 30, 40)]} />);
+    expect(screen.getByLabelText('Rain, in').props.className).toContain('w-9');
+    expect(screen.getByLabelText('Snow, in').props.className).toContain('w-8');
+    expect(screen.getByTestId('forecast-rain-d1').props.className).toContain('w-9');
+    expect(screen.getByTestId('forecast-snow-d1').props.className).toContain('w-8');
+  });
 });

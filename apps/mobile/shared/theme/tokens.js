@@ -50,9 +50,9 @@ const typeScale = {
   caption: [12, 16],
 };
 
-/** Font family names. Text uses the platform system sans (no family set). */
+/** Font settings. Text uses the platform system sans (no family set); numbers use tabular figures. */
 const fonts = {
-  mono: 'SpaceMono',
+  tabularNums: ['tabular-nums'],
 };
 
 /** "#rrggbb" -> "r g b" (for `rgb(var(--x) / <alpha-value>)`); other values pass through. */

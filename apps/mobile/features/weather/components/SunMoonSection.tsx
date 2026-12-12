@@ -4,7 +4,7 @@ import type { ForecastDay } from '@weather-cloud/shared';
 
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import { Icon } from '../../../shared/ui/Icon';
-import { useTheme, withAlpha } from '../../../shared/theme/theme';
+import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
 import {
   civilTwilight,
   dialAngle,
@@ -94,11 +94,11 @@ function TimeRow({
       <Text className="ml-2 w-20 text-label text-text-2">{label}</Text>
       {time ? (
         <Text className="text-label text-text-1">
-          <Text className="font-mono">{time.time}</Text>
+          <Text style={TNUM} >{time.time}</Text>
           <Text className="text-caption text-text-2">{` ${time.period}`}</Text>
         </Text>
       ) : (
-        <Text className="font-mono text-label text-text-3">—</Text>
+        <Text style={TNUM} className="text-label text-text-3">—</Text>
       )}
     </View>
   );

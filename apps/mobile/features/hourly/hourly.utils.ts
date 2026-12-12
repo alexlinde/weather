@@ -250,7 +250,7 @@ function findPeriod(periods: readonly AmountPeriod[], ms: number): AmountPeriod 
 /** A run of readout text: numbers are mono, words and units sans. */
 export interface ReadoutPart {
   text: string;
-  mono: boolean;
+  num: boolean;
 }
 
 export interface ReadoutLine {
@@ -266,8 +266,8 @@ export interface Readout {
   lines: ReadoutLine[];
 }
 
-const sans = (text: string): ReadoutPart => ({ text, mono: false });
-const mono = (text: string): ReadoutPart => ({ text, mono: true });
+const sans = (text: string): ReadoutPart => ({ text, num: false });
+const mono = (text: string): ReadoutPart => ({ text, num: true });
 
 /** Plain text of a readout line (tests, accessibility). */
 export function lineText(line: ReadoutLine): string {

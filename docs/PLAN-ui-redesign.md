@@ -72,13 +72,13 @@ conditions and today rows must not).
 
 ## Visual system
 
-**Typography.** System sans (SF Pro on iOS; Inter or system-ui on web) for all text. Space Mono only for
-numeric values and coordinates. Minimum 12 pt anywhere; body 15; sentence-case section labels without
+**Typography.** System sans (SF Pro on iOS; Inter or system-ui on web) for all text. No monospace face: numeric values and coordinates use
+tabular figures (`fontVariant: tabular-nums`). Minimum 12 pt anywhere; body 15; sentence-case section labels without
 letter-spacing.
 
 | Role | Size/line | Weight |
 |---|---|---|
-| Display (hero temperature) | 56/60 | 600, mono |
+| Display (hero temperature) | 56/60 | 600, tabular |
 | Title | 20/26 | 600 |
 | Headline | 17/22 | 600 |
 | Body | 15/20 | 400 |
@@ -138,7 +138,7 @@ darker low bins), warning polygon halos inverted, GL clear color from the theme.
 - Theme tokens for both modes (`tailwind.config.js` with NativeWind `dark:` variants, keeping
   `darkMode: 'class'`; plus `shared/theme.ts` for StyleSheet and GL code).
 - Appearance setting (System / Light / Dark), persisted; follows the OS by default.
-- Type scale; sans for text, mono for numbers; legible gray text.
+- Type scale; sans for text, tabular figures for numbers; legible gray text.
 - Apply to the dashboard, alerts, nowcast, locations and forecast components.
 - Hero: real condition icon and phrase, high/low, wind summary; feels-like hidden when equal (D-1).
 - Hide null sensors; no wind needle pointing north on missing data (D-3).

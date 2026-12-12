@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { Icon } from '../../../shared/ui/Icon';
-import { useTheme } from '../../../shared/theme/theme';
+import { useTheme, TNUM } from '../../../shared/theme/theme';
 import { API_BASE_URL } from '../../../shared/lib/constants';
 import { useSelectedLocationWeather } from '../../weather/useSelectedLocationWeather';
 import { radarHref } from '../../radar/radarRoute.utils';
@@ -99,7 +99,7 @@ function TimeRow({ label, iso, testID }: { label: string; iso: string | null | u
   return (
     <View className="flex-row gap-3" testID={testID}>
       <Text className="w-20 text-label text-text-2">{label}</Text>
-      <Text className="font-mono text-label text-text-1">{t}</Text>
+      <Text style={TNUM} className="text-label text-text-1">{t}</Text>
     </View>
   );
 }

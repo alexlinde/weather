@@ -127,8 +127,8 @@ describe('readout', () => {
     expect(lineText(temp)).toBe('obs 25° · NWS 28° (−3°)');
     expect(lineText(dew)).toBe('obs 8° · NWS 10° (−2°)');
     expect(lineText(precip)).toBe('60% · 0.12 in / 6 h · obs 0.01 in');
-    expect(precip.parts.find((p) => p.text === '0.12')?.mono).toBe(true);
-    expect(precip.parts.find((p) => p.text.includes(' in'))?.mono).toBe(false);
+    expect(precip.parts.find((p) => p.text === '0.12')?.num).toBe(true);
+    expect(precip.parts.find((p) => p.text.includes(' in'))?.num).toBe(false);
     expect(lineText(wind)).toBe('obs SSW 5 G 11 · NWS SW 8 G 15 mph');
   });
 

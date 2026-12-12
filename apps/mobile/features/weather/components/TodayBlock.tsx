@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { TNUM } from '../../../shared/theme/theme';
 import { Text, View } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
@@ -32,7 +33,7 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
       <View className="h-5 w-6 justify-center">
         {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
       </View>
-      <Text className="w-8 text-right font-mono text-label leading-5 text-precip" testID={`${id}-precip`}>
+      <Text style={TNUM} className="w-8 text-right text-label leading-5 text-precip" testID={`${id}-precip`}>
         {row.precip !== null ? `${row.precip}%` : ''}
       </Text>
       <View
@@ -49,7 +50,7 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
               role="text-2"
               testID={`${id}-amount-${row.amount.kind}`}
             />
-            <Text className="ml-0.5 font-mono text-label text-text-1" numberOfLines={1}>
+            <Text style={TNUM} className="ml-0.5 text-label text-text-1" numberOfLines={1}>
               {row.amount.value}
             </Text>
           </>
@@ -59,7 +60,7 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
         {row.temp ? (
           <>
             {`${row.temp.kind} `}
-            <Text className="font-mono text-text-1">{row.temp.value}</Text>
+            <Text style={TNUM} className="text-text-1">{row.temp.value}</Text>
           </>
         ) : null}
       </Text>
