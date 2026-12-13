@@ -549,7 +549,7 @@ export interface components {
              * Units
              * @enum {string}
              */
-            units: "e" | "m";
+            units: "e" | "m" | "h";
             /** Distancemi */
             distanceMi?: number | null;
         };
@@ -728,7 +728,7 @@ export interface components {
              * Units
              * @enum {string}
              */
-            units: "e" | "m";
+            units: "e" | "m" | "h";
             /** Hours */
             hours: components["schemas"]["HourlyPoint"][];
             /** Precipperiods */
@@ -1246,7 +1246,7 @@ export interface operations {
                 stationId?: string | null;
                 lat?: number | null;
                 lon?: number | null;
-                units?: "e" | "m";
+                units?: "e" | "m" | "h";
             };
             header?: never;
             path?: never;
@@ -1310,7 +1310,7 @@ export interface operations {
             query: {
                 lat: number;
                 lon: number;
-                units?: "e" | "m";
+                units?: "e" | "m" | "h";
             };
             header?: never;
             path?: never;
@@ -1342,7 +1342,7 @@ export interface operations {
         parameters: {
             query: {
                 stationId: string;
-                units?: "e" | "m";
+                units?: "e" | "m" | "h";
             };
             header?: never;
             path?: never;
@@ -1375,7 +1375,7 @@ export interface operations {
             query: {
                 lat: number;
                 lon: number;
-                units?: "e" | "m";
+                units?: "e" | "m" | "h";
                 stationId?: string | null;
             };
             header?: never;

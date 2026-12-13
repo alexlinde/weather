@@ -2,6 +2,11 @@
 
 Port of the original ``weather.service.ts``. Flattens TWC's unit-specific
 sub-objects (imperial/metric) into the flat shapes defined in ``schemas.py``.
+
+British units (``"h"``: mph and miles for speed and distance, metric for the
+rest) are not requested from upstream (no reliance on TWC's ``uk_hybrid``
+payloads): the data is fetched in metric and the speed fields are converted
+here (km/h -> mph). None of the fields we return is a distance.
 """
 
 from __future__ import annotations
@@ -24,6 +29,22 @@ from .schemas import (
 BASE_URL = "https://api.weather.com"
 
 _UNIT_KEY_MAP: dict[str, str] = {"e": "imperial", "m": "metric"}
+# Sub-objects a PWS payload may carry (dropped before flattening).
+_PWS_UNIT_KEYS = ("imperial", "metric", "uk_hybrid", "metric_si")
+
+KMH_PER_MPH = 1.609344
+
+
+def upstream_units(units: Units) -> str:
+    """The units to request from the Weather Company: British comes from metric."""
+    return "m" if units == "h" else units
+
+
+def speed_out(v: Any, units: Units) -> Optional[float]:
+    """An upstream speed (in ``upstream_units``) in the request units: km/h -> mph for "h"."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    return round(v / KMH_PER_MPH, 1) if units == "h" else v
 
 # Shared client (connection pooling). gzip is requested for the large payloads.
 _client = httpx.AsyncClient(
@@ -60,7 +81,12 @@ async def fetch_current_pws(
 ) -> CurrentObservation:
     data = await _weather_fetch(
         f"{BASE_URL}/v2/pws/observations/current",
-        {"stationId": station_id, "format": "json", "units": units, "apiKey": api_key},
+        {
+            "stationId": station_id,
+            "format": "json",
+            "units": upstream_units(units),
+            "apiKey": api_key,
+        },
     )
 
     observations = data.get("observations") if isinstance(data, dict) else None
@@ -70,11 +96,11 @@ async def fetch_current_pws(
         )
 
     obs: dict[str, Any] = dict(observations[0])
-    unit_key = _UNIT_KEY_MAP[units]
+    unit_key = _UNIT_KEY_MAP[upstream_units(units)]
     unit_data = obs.get(unit_key) or {}
 
     # Drop all unit sub-objects, then merge the relevant one flat.
-    for key in _UNIT_KEY_MAP.values():
+    for key in _PWS_UNIT_KEYS:
         obs.pop(key, None)
     flat: dict[str, Any] = {**obs, **unit_data}
 
@@ -97,9 +123,9 @@ async def fetch_current_pws(
         pressure=flat.get("pressure"),
         precipRate=flat.get("precipRate"),
         precipTotal=flat.get("precipTotal"),
-        windSpeed=flat.get("windSpeed"),
+        windSpeed=speed_out(flat.get("windSpeed"), units),
         windDir=flat.get("winddir"),
-        windGust=flat.get("windGust"),
+        windGust=speed_out(flat.get("windGust"), units),
         uv=flat.get("uv"),
         solarRadiation=flat.get("solarRadiation"),
         units=units,
@@ -275,15 +301,16 @@ async def fetch_forecast(
         {
             "geocode": f"{lat},{lon}",
             "format": "json",
-            "units": units,
+            "units": upstream_units(units),
             "language": "en-US",
             "apiKey": api_key,
         },
     )
-    return _reshape_forecast(raw if isinstance(raw, dict) else {})
+    return _reshape_forecast(raw if isinstance(raw, dict) else {}, units)
 
 
-def _reshape_forecast(raw: dict[str, Any]) -> list[ForecastDay]:
+def _reshape_forecast(raw: dict[str, Any], units: Units = "e") -> list[ForecastDay]:
+    """``raw`` is in ``upstream_units(units)``; speeds come out in *units*."""
     day_of_week = raw.get("dayOfWeek") or []
     num_days = len(day_of_week)
     if num_days == 0:
@@ -318,7 +345,7 @@ def _reshape_forecast(raw: dict[str, Any]) -> list[ForecastDay]:
                 dayPrecipChance=get_dp("precipChance", day_idx),
                 dayTemp=get_dp("temperature", day_idx),
                 dayHumidity=get_dp("relativeHumidity", day_idx),
-                dayWindSpeed=get_dp("windSpeed", day_idx),
+                dayWindSpeed=speed_out(get_dp("windSpeed", day_idx), units),
                 dayWindDir=get_dp("windDirectionCardinal", day_idx),
                 dayRain=get_dp("qpfRain", day_idx),
                 daySnow=get_dp("qpfSnow", day_idx),
@@ -328,7 +355,7 @@ def _reshape_forecast(raw: dict[str, Any]) -> list[ForecastDay]:
                 nightPrecipChance=get_dp("precipChance", night_idx),
                 nightTemp=get_dp("temperature", night_idx),
                 nightHumidity=get_dp("relativeHumidity", night_idx),
-                nightWindSpeed=get_dp("windSpeed", night_idx),
+                nightWindSpeed=speed_out(get_dp("windSpeed", night_idx), units),
                 nightWindDir=get_dp("windDirectionCardinal", night_idx),
                 nightRain=get_dp("qpfRain", night_idx),
                 nightSnow=get_dp("qpfSnow", night_idx),
@@ -356,17 +383,22 @@ async def fetch_history(
 ) -> list[HistoryDay]:
     data = await _weather_fetch(
         f"{BASE_URL}/v2/pws/dailysummary/7day",
-        {"stationId": station_id, "format": "json", "units": units, "apiKey": api_key},
+        {
+            "stationId": station_id,
+            "format": "json",
+            "units": upstream_units(units),
+            "apiKey": api_key,
+        },
     )
 
     summaries = data.get("summaries") or [] if isinstance(data, dict) else []
-    unit_key = _UNIT_KEY_MAP[units]
+    unit_key = _UNIT_KEY_MAP[upstream_units(units)]
 
     out: list[HistoryDay] = []
     for s in summaries:
         obs: dict[str, Any] = dict(s)
         unit_data = obs.get(unit_key) or {}
-        for key in _UNIT_KEY_MAP.values():
+        for key in _PWS_UNIT_KEYS:
             obs.pop(key, None)
         flat: dict[str, Any] = {**obs, **unit_data}
 
@@ -389,8 +421,8 @@ async def fetch_history(
                 precipTotal=flat.get("precipTotal"),
                 humidityHigh=flat.get("humidityHigh"),
                 humidityLow=flat.get("humidityLow"),
-                windSpeedAvg=flat.get("windspeedAvg"),
-                windSpeedHigh=flat.get("windspeedHigh"),
+                windSpeedAvg=speed_out(flat.get("windspeedAvg"), units),
+                windSpeedHigh=speed_out(flat.get("windspeedHigh"), units),
                 pressureMax=flat.get("pressureMax"),
                 pressureMin=flat.get("pressureMin"),
             )

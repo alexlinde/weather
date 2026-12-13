@@ -126,6 +126,9 @@ describe('legend strip', () => {
     expect(productForUnits(byId('qpe1h'), 'e')).toBe(byId('qpe1h'));
     expect(productForUnits(byId('vil'), 'm')).toBe(byId('vil'));
     expect(productForUnits(null, 'm')).toBeNull();
+    // British: metric for amounts, so QPE and MESH read in mm too.
+    expect(productForUnits(byId('qpe1h'), 'h').display_units).toBe('mm');
+    expect(productForUnits(byId('mesh'), 'h').display_units).toBe('mm');
   });
 });
 

@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/**
+ * Display units: "e" imperial (°F, mph, in, inHg), "m" metric (°C, km/h, mm / cm, hPa),
+ * "h" British (mph and miles for speed and distance, metric for everything else).
+ */
+export const UnitsSchema = z.enum(['e', 'm', 'h']);
+export type Units = z.infer<typeof UnitsSchema>;
+
 // ---------------------------------------------------------------------------
 // Current PWS Observation
 // ---------------------------------------------------------------------------
@@ -29,7 +36,7 @@ export const CurrentObservationSchema = z.object({
   uv: z.number().nullable(),
   solarRadiation: z.number().nullable(),
   // Units indicator
-  units: z.enum(['e', 'm']),
+  units: UnitsSchema,
   // Set only when resolved from lat/lon (distance to the chosen station)
   distanceMi: z.number().nullable().optional(),
 });
@@ -142,16 +149,16 @@ export const HistoryResponseSchema = z.object({
 
 export const CurrentQuerySchema = z.object({
   stationId: z.string().min(1),
-  units: z.enum(['e', 'm']).default('e'),
+  units: UnitsSchema.default('e'),
 });
 
 export const ForecastQuerySchema = z.object({
   lat: z.coerce.number(),
   lon: z.coerce.number(),
-  units: z.enum(['e', 'm']).default('e'),
+  units: UnitsSchema.default('e'),
 });
 
 export const HistoryQuerySchema = z.object({
   stationId: z.string().min(1),
-  units: z.enum(['e', 'm']).default('e'),
+  units: UnitsSchema.default('e'),
 });

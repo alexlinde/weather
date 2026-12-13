@@ -10,7 +10,7 @@ must include the iOS safe area: at 390×844, inset 47 + home indicator 34, the r
 and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
 between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
-1. `LocationHeader` — the location name is the switcher (opens `/locations`), alert count pill, settings gear. The pill
+1. `LocationHeader` — the location name is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
    toggles the full alert list (`pointAlerts.store` `rowsExpanded`, reset on location change) when more than 2 alerts;
    otherwise it is a plain badge.
 2. `AlertRows` (`features/alerts/`) — ≤ 2 rows of 36 pt (all when expanded): event, right-aligned until-time; tap opens
@@ -49,7 +49,7 @@ Station section was removed: the top section shows every station value.)
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
-`app/help.tsx` (modal; `features/help/components/HelpScreen`: plain-language guide for family; opened by the radar "i" button as `/help?section=map` and by "Help" in the settings on the Locations screen as `/help`; `app/radar-help.tsx` is a redirect to `/help?section=map` for old links; see Help) and
+`app/help.tsx` (modal; `features/help/components/HelpScreen`: plain-language guide for family; opened by the radar "i" button as `/help?section=map` and by "Help in Settings" (gear on the dashboard) as `/help`; `app/radar-help.tsx` is a redirect to `/help?section=map` for old links; see Help) and
 `app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
 which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
 Push taps open `/alert?id=`.
@@ -79,7 +79,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   over `RadarTimeline` (step back / play / step forward, then a responder-based scrubber filling the rest of the row:
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
-  `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric units, readout included).
+  `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric and British units, readout included).
 - Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (dew point and humidity, pressure trend; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
@@ -113,13 +113,13 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
 
-`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: search, add, rename, delete). `app/+html.tsx` is the web root HTML (web-only).
+`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: saved list with a check on the selected one, rename, delete, "+ Add location" switches to search). `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Alerts (`PushSettings`), Help row). Both close via `shared/lib/closeModal.ts`. `app/+html.tsx` is the web root HTML (web-only).
 
 ## Key files
 
-- `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`), persisted global `units`, `hasHydrated`
+- `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`), persisted global `units` (`'e' | 'm' | 'h'` = Imperial / Metric / British, picked in Settings via `setUnits`; unknown persisted values load as `'e'`), `hasHydrated`
 - `features/weather/useSelectedLocationWeather.ts` — selected location + its weather + render units
-- `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, unit labels, formatting
+- `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
 - `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
@@ -175,7 +175,7 @@ Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.stor
 toggles the `dark` class on `<html>`. `app/+html.tsx` has a pre-paint script doing the same from
 localStorage, so the static export does not flash. `useTheme` reads `scheme.store.ts`, not
 NativeWind's `useColorScheme` (that hook subscribes during render and triggers React warnings).
-The settings (Appearance, Units) are on the Locations screen (gear button in the dashboard header).
+The settings (Appearance, Units, push alerts, Help) are on the Settings screen (gear button in the dashboard header).
 
 ## Testing
 

@@ -6,7 +6,7 @@
  */
 import { getLegendBands } from './colors';
 import { rampColorAt, REFLECTIVITY, type RadarProduct } from './radarProducts.utils';
-import type { Units } from '../weather/weather.utils';
+import { imperialMeasures, type Units } from '../weather/weather.utils';
 
 export interface LegendStrip {
   /** CSS colors of equal-width blocks, left to right. */
@@ -26,14 +26,14 @@ const METRIC: Record<string, { decimals: number; ticks: number[] }> = {
 };
 
 /**
- * The product as shown in these units: in metric, QPE and MESH read in mm
- * (codec values are mm, so display scale 1) with metric legend ticks. Other
- * products and imperial units pass through unchanged.
+ * The product as shown in these units: in metric and British, QPE and MESH
+ * read in mm (codec values are mm, so display scale 1) with metric legend
+ * ticks. Other products and imperial units pass through unchanged.
  */
 export function productForUnits(product: RadarProduct, units: Units): RadarProduct;
 export function productForUnits(product: RadarProduct | null, units: Units): RadarProduct | null;
 export function productForUnits(product: RadarProduct | null, units: Units): RadarProduct | null {
-  if (!product || units !== 'm') return product;
+  if (!product || imperialMeasures(units)) return product;
   const m = METRIC[product.id];
   if (!m) return product;
   return {

@@ -366,14 +366,14 @@ describe('weather store', () => {
     });
   });
 
-  describe('toggleUnits', () => {
-    it('flips units, marks every location stale and force-refetches only the selected one', async () => {
+  describe('setUnits: switching', () => {
+    it('switches units, marks every location stale and force-refetches only the selected one', async () => {
       await useWeatherStore.getState().fetchLocation(home());
       await useWeatherStore.getState().fetchLocation(reno);
       jest.clearAllMocks();
       setDefaultMocks('m');
 
-      useWeatherStore.getState().toggleUnits();
+      useWeatherStore.getState().setUnits('m');
       expect(useWeatherStore.getState().units).toBe('m');
       expect(weatherOf('reno').lastUpdated).toBeNull();
       expect(weatherOf(HOME_ID).lastUpdated).toBeNull();
@@ -402,12 +402,57 @@ describe('weather store', () => {
       const d = deferred<CurrentObservation>();
       mockApi.getCurrentObservation.mockReturnValueOnce(d.promise);
       const p = useWeatherStore.getState().fetchLocation(reno);
-      useWeatherStore.getState().toggleUnits(); // refetches home (selected)
+      useWeatherStore.getState().setUnits('m'); // refetches home (selected)
       await useWeatherStore.getState().fetchLocation(reno); // not blocked by the 'e' request
       expect(mockApi.getCurrentObservation).toHaveBeenLastCalledWith({ lat: 39.53, lon: -119.81 }, 'm');
       d.resolve(obs());
       await p;
       expect(weatherOf('reno').units).toBe('m');
+    });
+  });
+
+  describe('setUnits', () => {
+    it('sets British, marks every location stale and force-refetches the selected one in h', async () => {
+      await useWeatherStore.getState().fetchLocation(home());
+      await useWeatherStore.getState().fetchLocation(reno);
+      jest.clearAllMocks();
+      setDefaultMocks('h');
+
+      useWeatherStore.getState().setUnits('h');
+      expect(useWeatherStore.getState().units).toBe('h');
+      expect(weatherOf('reno').lastUpdated).toBeNull();
+      expect(weatherOf(HOME_ID).lastUpdated).toBeNull();
+      await flush();
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(1);
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith({ stationId: 'KCATRUCK306' }, 'h');
+      expect(weatherOf(HOME_ID)).toMatchObject({ units: 'h', loading: false, lastUpdated: now });
+    });
+
+    it('does nothing when the units are unchanged', async () => {
+      await useWeatherStore.getState().fetchLocation(home());
+      jest.clearAllMocks();
+      const before = weatherOf(HOME_ID).lastUpdated;
+      useWeatherStore.getState().setUnits('e');
+      await flush();
+      expect(mockApi.getCurrentObservation).not.toHaveBeenCalled();
+      expect(weatherOf(HOME_ID).lastUpdated).toBe(before);
+    });
+  });
+
+  describe('persisted units', () => {
+    const merge = (persisted: unknown) => {
+      const opts = useWeatherStore.persist.getOptions();
+      return opts.merge!(persisted, useWeatherStore.getState()).units;
+    };
+
+    it('loads e, m and h, and falls back to the current default for anything else', () => {
+      useWeatherStore.setState({ units: 'e' });
+      expect(merge({ units: 'm' })).toBe('m');
+      expect(merge({ units: 'e' })).toBe('e');
+      expect(merge({ units: 'h' })).toBe('h');
+      expect(merge({ units: 'uk_hybrid' })).toBe('e');
+      expect(merge({ units: 42 })).toBe('e');
+      expect(merge(undefined)).toBe('e');
     });
   });
 

@@ -1,7 +1,7 @@
 import { View, Text, useWindowDimensions } from 'react-native';
 import Svg, { Rect, Line, Circle, Text as SvgText, G } from 'react-native-svg';
 import type { HistoryDay } from '@weather-cloud/shared';
-import { UNIT_LABELS, type Units } from '../weather.utils';
+import { rainDecimals, rainUnit, type Units } from '../weather.utils';
 import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 
@@ -19,7 +19,6 @@ const BAR_GAP = 6;
 export function HistoryChart({ history, currentTemp, units, testID }: HistoryChartProps) {
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
-  const labels = UNIT_LABELS[units];
 
   // Filter out days with no data
   const validDays = history.filter((d) => d.tempHigh !== null || d.tempLow !== null);
@@ -147,12 +146,12 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
               {validDays.map((d) => (
                 <View key={d.date} className="items-center" style={{ width: barW }}>
                   <Text style={TNUM} className="text-caption text-precip">
-                    {d.precipTotal !== null && d.precipTotal > 0 ? d.precipTotal.toFixed(units === 'e' ? 2 : 1) : ''}
+                    {d.precipTotal !== null && d.precipTotal > 0 ? d.precipTotal.toFixed(rainDecimals(units)) : ''}
                   </Text>
                 </View>
               ))}
             </View>
-            <Text className="mt-1 text-caption text-text-3">Precipitation ({labels.precip})</Text>
+            <Text className="mt-1 text-caption text-text-3">Precipitation ({rainUnit(units)})</Text>
           </View>
         )}
       </View>

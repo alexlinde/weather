@@ -16,7 +16,7 @@ weather/
     grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
     weather/               # Weather Company proxy (routes, service, cache, schemas); nws.py (NWS hourly), forecast_log.py
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
-    app/                   # expo-router: index.tsx (dashboard), locations.tsx (modal), radar.tsx, alert.tsx, +html.tsx
+    app/                   # expo-router: index.tsx (dashboard), locations.tsx + settings.tsx (modals), radar.tsx, alert.tsx, +html.tsx
     features/weather/      # dashboard + per-location weather store
     features/locations/    # saved locations, search, switcher
     features/radar/        # GL radar map (three.js + expo-gl), WarningsLayer
@@ -74,11 +74,20 @@ by coordinates it picks the nearest QC-passing PWS that reported within 30 min (
 tried) and returns `distanceMi`. Also `locations/search`, `forecast`, `history`.
 Home station is `KCATRUCK306` (`WU_DEFAULT_STATION`).
 
+Units (`units` param, `Units` in `backend/weather/schemas.py` / `UnitsSchema` in packages/shared): `e` imperial,
+`m` metric, `h` British (mph and miles for speed and distance, metric for everything else: °C, mm, cm, hPa).
+`h` is never sent upstream (TWC's `uk_hybrid` payloads are not used): the service fetches `m` and converts the
+speed fields to mph itself (`upstream_units` / `speed_out` in `service.py`); NWS hourly converts per quantity
+(`nws.py`). App: never branch on `units === 'e'`; use the per-quantity helpers in `features/weather/weather.utils.ts`
+(`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` /
+`imperialSpeed`).
+
 ## Multi-location
 
 `features/locations/` holds the persisted store (home + added locations, selection), search
 API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
-`app/locations.tsx` modal). The weather store is keyed per location (`byLocation`);
+`app/locations.tsx` modal: saved list, check on the selected one, "+ Add location" search). Settings
+(appearance, units, push alerts, help) are a separate sheet: `features/settings/` `SettingsScreen`, `app/settings.tsx`, opened by the header gear. The weather store is keyed per location (`byLocation`);
 components read the selected one through `useSelectedLocationWeather`.
 
 ## Radar GL component
@@ -138,7 +147,7 @@ observations. Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
 
 ## NWS hourly + forecast log
 
-`GET /api/weather/hourly?lat=&lon=&units=e|m[&stationId=]` (`backend/weather/nws.py`): api.weather.gov
+`GET /api/weather/hourly?lat=&lon=&units=e|m|h[&stationId=]` (`backend/weather/nws.py`): api.weather.gov
 `/points` (cached 3 days, misses 1 day) → `/gridpoints/{office}/{x},{y}` (10 min cache, shared in-flight
 fetch, stale fallback, never replaced by an older `updateTime`), expanded to one entry per hour from 24 h
 ago to the grid's end (~7 days). State fields take the value of the period containing the hour; QPF and
@@ -161,7 +170,7 @@ compares NWS alerts to registered devices' locations and sends via Expo push (re
 `DeviceNotRegistered` removes the device). Per-IP rate limits and caps (50 devices, 25
 locations each); state in `DATA_DIR/push/{devices,sent}.json`. `backend/push_rules.py` holds the
 filter list and escalation rules (an update re-notifies only on escalation). Client:
-`features/push/` (switch on the Locations screen, platform-split device module, hidden on web;
+`features/push/` (switch on the Settings screen, platform-split device module, hidden on web;
 tap routing in `app/_layout.tsx`). Push needs a device dev build, not Expo Go, and `eas init`
 first. Setup: `eas init`, `eas device:create`, `eas build --profile development-device --platform ios`
 (accept push credential setup), install, enable the switch, Send test notification.

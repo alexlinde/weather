@@ -4,15 +4,12 @@ import type { LocationResult } from '@weather-cloud/shared';
 import { LocationsScreen } from './LocationsScreen';
 import { useLocationsStore, makeHomeLocation } from '../locations.store';
 import { searchLocations } from '../locations.api';
-import { useAppearanceStore } from '../../../shared/theme/appearance.store';
-import { useWeatherStore } from '../../weather/weather.store';
 
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
-const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack, push: (h: string) => mockPush(h), replace: mockReplace, canGoBack: () => mockCanGoBack }),
+  useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -46,6 +43,7 @@ afterEach(() => {
 });
 
 async function type(text: string) {
+  if (!screen.queryByTestId('location-search-input')) await fireEvent.press(screen.getByTestId('add-location'));
   await fireEvent.changeText(screen.getByTestId('location-search-input'), text);
   await act(async () => {
     jest.advanceTimersByTime(300);
@@ -53,18 +51,41 @@ async function type(text: string) {
 }
 
 describe('LocationsScreen', () => {
-  it('links to the help page from the settings', async () => {
-    await render(<LocationsScreen />);
-    await fireEvent.press(screen.getByTestId('settings-help'));
-    expect(mockPush).toHaveBeenCalledWith('/help');
-  });
-
   it('lists saved locations; no delete for home', async () => {
     await render(<LocationsScreen />);
     expect(screen.getByTestId('saved-location-home')).toBeTruthy();
     expect(screen.getByText('Your station · KCATRUCK306')).toBeTruthy();
     expect(screen.queryByTestId('delete-location-home')).toBeNull();
     expect(screen.getByTestId('delete-location-a')).toBeTruthy();
+  });
+
+  it('checks the selected row, not the others, and keeps stored order', async () => {
+    await render(<LocationsScreen />);
+    expect(screen.getByTestId('selected-check-home')).toBeTruthy();
+    expect(screen.queryByTestId('selected-check-a')).toBeNull();
+    await act(async () => useLocationsStore.getState().selectLocation('a'));
+    expect(screen.getByTestId('selected-check-a')).toBeTruthy();
+    expect(screen.queryByTestId('selected-check-home')).toBeNull();
+    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home', 'a']);
+  });
+
+  it('has no settings content', async () => {
+    await render(<LocationsScreen />);
+    expect(screen.queryByTestId('display-settings')).toBeNull();
+    expect(screen.queryByTestId('push-settings')).toBeNull();
+    expect(screen.queryByTestId('settings-help')).toBeNull();
+    expect(screen.queryByTestId('location-search-input')).toBeNull();
+  });
+
+  it('add location opens search; cancel returns to the list', async () => {
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('add-location'));
+    expect(screen.getByTestId('location-search-input').props.placeholder).toBe('City, ZIP or address');
+    expect(screen.queryByTestId('saved-location-home')).toBeNull();
+    await fireEvent.press(screen.getByTestId('add-location-cancel'));
+    expect(screen.queryByTestId('location-search-input')).toBeNull();
+    expect(screen.getByTestId('saved-location-home')).toBeTruthy();
+    expect(screen.getByTestId('add-location')).toBeTruthy();
   });
 
   it('deletes a saved location', async () => {
@@ -162,23 +183,5 @@ describe('LocationsScreen', () => {
     await render(<LocationsScreen />);
     await fireEvent.press(screen.getByTestId('locations-done'));
     expect(mockBack).toHaveBeenCalled();
-  });
-
-  it('sets the appearance mode', async () => {
-    await render(<LocationsScreen />);
-    await fireEvent.press(screen.getByTestId('appearance-dark'));
-    expect(useAppearanceStore.getState().mode).toBe('dark');
-    await fireEvent.press(screen.getByTestId('appearance-system'));
-    expect(useAppearanceStore.getState().mode).toBe('system');
-  });
-
-  it('switches units only when a different unit is picked', async () => {
-    const toggleUnits = jest.fn();
-    useWeatherStore.setState({ units: 'e', toggleUnits });
-    await render(<LocationsScreen />);
-    await fireEvent.press(screen.getByTestId('units-e'));
-    expect(toggleUnits).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId('units-m'));
-    expect(toggleUnits).toHaveBeenCalledTimes(1);
   });
 });

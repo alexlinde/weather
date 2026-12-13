@@ -21,7 +21,7 @@ interface LocationHeaderProps {
 
 /**
  * Dashboard header: the location name is the switcher (opens the Locations
- * screen), an alert count pill and settings (also on the Locations screen).
+ * sheet), an alert count pill and the settings gear (opens the Settings sheet).
  * The pill toggles the expanded alert list when rows are hidden; with every
  * alert already shown it is a plain badge.
  */
@@ -83,7 +83,7 @@ export function LocationHeader({
           </View>
         ))}
       <TouchableOpacity
-        onPress={() => router.push('/locations')}
+        onPress={() => router.push('/settings')}
         className="h-11 w-11 items-center justify-center"
         accessibilityRole="button"
         accessibilityLabel="Settings"

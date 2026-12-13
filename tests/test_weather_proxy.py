@@ -343,3 +343,135 @@ def test_select_candidates_age_filter_can_be_disabled():
         ("C", 0.7),
         ("D", 0.8),
     ]
+
+
+# ── British units ("h"): fetched in metric, speeds converted to mph ────────
+
+
+def _fake_fetch(monkeypatch, payload):
+    calls = []
+
+    async def fake(url, params):
+        calls.append((url, dict(params)))
+        return payload
+
+    monkeypatch.setattr(service, "_weather_fetch", fake)
+    return calls
+
+
+PWS_METRIC = {
+    "observations": [
+        {
+            "stationID": "KX1",
+            "obsTimeLocal": "2026-12-12 10:00:00",
+            "epoch": 1_800_000_000,
+            "lat": 51.5,
+            "lon": -0.1,
+            "humidity": 80,
+            "winddir": 225,
+            "metric": {
+                "temp": 10,
+                "heatIndex": 10,
+                "dewpt": 7,
+                "windChill": 8,
+                "windSpeed": 16,
+                "windGust": 32,
+                "pressure": 1013.2,
+                "precipRate": 1.2,
+                "precipTotal": 3.4,
+                "elev": 20,
+            },
+        }
+    ]
+}
+
+
+def test_fetch_current_pws_british(monkeypatch):
+    calls = _fake_fetch(monkeypatch, PWS_METRIC)
+    obs = asyncio.run(service.fetch_current_pws("KX1", "h", "k"))
+    assert calls[0][1]["units"] == "m"
+    assert obs.units == "h"
+    assert obs.temp == 10 and obs.dewPoint == 7  # °C
+    assert obs.pressure == 1013.2  # hPa
+    assert obs.precipRate == 1.2 and obs.precipTotal == 3.4  # mm
+    assert obs.windSpeed == 9.9 and obs.windGust == 19.9  # km/h -> mph
+
+
+def test_fetch_current_pws_metric_unchanged(monkeypatch):
+    calls = _fake_fetch(monkeypatch, PWS_METRIC)
+    obs = asyncio.run(service.fetch_current_pws("KX1", "m", "k"))
+    assert calls[0][1]["units"] == "m"
+    assert obs.units == "m" and obs.windSpeed == 16 and obs.windGust == 32
+
+
+def test_fetch_forecast_british(monkeypatch):
+    raw = {
+        "dayOfWeek": ["Monday"],
+        "validTimeLocal": ["2026-05-30T07:00:00+0100"],
+        "calendarDayTemperatureMax": [20],
+        "calendarDayTemperatureMin": [9],
+        "qpfRain": [5.1],
+        "qpfSnow": [0],
+        "daypart": [
+            {
+                "temperature": [20, 9],
+                "windSpeed": [16, 8],
+                "windDirectionCardinal": ["SW", "W"],
+                "qpfRain": [3.0, 2.1],
+                "qpfSnow": [0, 0],
+            }
+        ],
+    }
+    calls = _fake_fetch(monkeypatch, raw)
+    days = asyncio.run(service.fetch_forecast(51.5, -0.1, "h", "k"))
+    assert calls[0][1]["units"] == "m"
+    d = days[0]
+    assert d.tempHigh == 20 and d.dayTemp == 20 and d.nightTemp == 9  # °C
+    assert d.dayRain == 3.0 and d.rain == 5.1  # mm
+    assert d.dayWindSpeed == 9.9 and d.nightWindSpeed == 5.0  # mph
+    assert d.dayWindDir == "SW"
+
+
+def test_fetch_history_british(monkeypatch):
+    payload = {
+        "summaries": [
+            {
+                "obsTimeLocal": "2026-12-11 23:59:00",
+                "humidityHigh": 95,
+                "humidityLow": 60,
+                "metric": {
+                    "tempHigh": 12,
+                    "tempLow": 4,
+                    "tempAvg": 8,
+                    "windspeedAvg": 10,
+                    "windspeedHigh": 40,
+                    "pressureMax": 1020.1,
+                    "pressureMin": 1008.4,
+                    "precipTotal": 7.6,
+                },
+            }
+        ]
+    }
+    calls = _fake_fetch(monkeypatch, payload)
+    days = asyncio.run(service.fetch_history("KX1", "h", "k"))
+    assert calls[0][1]["units"] == "m"
+    d = days[0]
+    assert d.date == "2026-12-11"
+    assert d.tempHigh == 12 and d.precipTotal == 7.6 and d.pressureMax == 1020.1
+    assert d.windSpeedAvg == 6.2 and d.windSpeedHigh == 24.9  # mph
+
+
+def test_current_route_british(monkeypatch):
+    cache.clear()
+    monkeypatch.setenv("WU_API_KEY", "test")
+    calls = _fake_fetch(monkeypatch, PWS_METRIC)
+    r = _client().get("/api/weather/current?stationId=KX1&units=h")
+    assert r.status_code == 200
+    d = r.json()["data"]
+    assert d["units"] == "h" and d["temp"] == 10 and d["windSpeed"] == 9.9
+    assert calls[0][1]["units"] == "m"
+    # Cached per units: an "m" request is a separate entry with km/h.
+    r = _client().get("/api/weather/current?stationId=KX1&units=m")
+    assert r.json()["data"]["windSpeed"] == 16
+    assert _client().get("/api/weather/current?stationId=KX1&units=x").status_code == 422
+    cache.clear()

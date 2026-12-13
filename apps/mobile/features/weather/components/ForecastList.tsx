@@ -5,14 +5,14 @@ import type { ForecastDay } from '@weather-cloud/shared';
 import { Icon } from '../../../shared/ui/Icon';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import {
-  RAIN_UNIT,
-  SNOW_UNIT,
   formatRain,
   formatSnow,
   getWeatherIcon,
+  rainUnit,
   rangeBar,
   rangeScale,
   significantPrecip,
+  snowUnit,
   type Units,
 } from '../weather.utils';
 
@@ -41,7 +41,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
         title="5-day forecast"
         right={
           <Text className="text-caption text-text-3" testID="forecast-amount-units">
-            {`rain ${RAIN_UNIT[units]} · snow ${SNOW_UNIT[units]}`}
+            {`rain ${rainUnit(units)} · snow ${snowUnit(units)}`}
           </Text>
         }
       />
@@ -51,12 +51,12 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
           <View className="w-[22px]" />
           <View className="w-10" />
           {/* Icon-only column marks, right-aligned over the last digit; the units are in the section header. */}
-          <View className="w-9 flex-row items-center justify-end" accessibilityLabel={`Rain, ${RAIN_UNIT[units]}`}>
+          <View className="w-9 flex-row items-center justify-end" accessibilityLabel={`Rain, ${rainUnit(units)}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="water" size={12} role="text-3" testID="forecast-header-rain" />
             </View>
           </View>
-          <View className="w-8 flex-row items-center justify-end" accessibilityLabel={`Snow, ${SNOW_UNIT[units]}`}>
+          <View className="w-8 flex-row items-center justify-end" accessibilityLabel={`Snow, ${snowUnit(units)}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="snowflake" size={12} role="text-3" testID="forecast-header-snow" />
             </View>
@@ -79,8 +79,8 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 spokenName,
                 day.dayPhrase ?? day.nightPhrase,
                 precip !== null ? `${precip} percent precipitation` : null,
-                rain !== null ? `rain ${rain} ${RAIN_UNIT[units]}` : null,
-                snow !== null ? `snow ${snow} ${SNOW_UNIT[units]}` : null,
+                rain !== null ? `rain ${rain} ${rainUnit(units)}` : null,
+                snow !== null ? `snow ${snow} ${snowUnit(units)}` : null,
                 day.tempHigh !== null ? `high ${Math.round(day.tempHigh)}` : null,
                 day.tempLow !== null ? `low ${Math.round(day.tempLow)}` : null,
               ]

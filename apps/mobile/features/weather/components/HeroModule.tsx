@@ -6,7 +6,7 @@ import {
   formatSigned,
   obsLines,
   stripCells,
-  UNIT_LABELS,
+  tempUnit,
   type PressureTrend,
   type StripCell,
   type TodayCondition,
@@ -93,7 +93,7 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
  * strip: Dew / RH / Baro / Rain rate / Total (today) in fixed columns.
  */
 export function HeroModule({ current, units, condition, trend, now, topGap = 4, testID }: HeroModuleProps) {
-  const labels = UNIT_LABELS[units];
+  const temperatureUnit = tempUnit(units);
   const obs = obsLines(current, units, now ?? Date.now());
   const cells = stripCells(current, units, { trend });
   const station = [obs.station.distance, obs.station.age].filter(Boolean).join(' · ');
@@ -106,14 +106,14 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
             className="text-display text-text-1"
             style={[TNUM, { letterSpacing: -2 }]}
             accessibilityLabel={
-              current.temp !== null ? `${Math.round(current.temp)} ${labels.temp}` : 'Temperature unavailable'
+              current.temp !== null ? `${Math.round(current.temp)} ${temperatureUnit}` : 'Temperature unavailable'
             }
             testID="hero-temp"
           >
             {formatSigned(current.temp)}
           </Text>
           <Text style={TNUM} className="ml-0.5 mt-1.5 text-headline text-text-2" testID="hero-unit">
-            {labels.temp}
+            {temperatureUnit}
           </Text>
         </View>
 

@@ -1,7 +1,7 @@
 /**
  * Help (`/help`; `/radar-help` redirects to `/help?section=map`). Opened by the
- * "i" button on the radar screen (`?section=map`) and by "Help" in the settings
- * (top of the page). A plain-language guide for family members in three groups:
+ * "i" button on the radar screen (`?section=map`) and by "Help" in the Settings
+ * sheet (gear on the home screen). A plain-language guide for family members in three groups:
  * the radar map, home screen readings, staying safe. A contents block at the
  * top scrolls to each group or subsection. Explains the radar, every
  * product chip (with the real color legends from the product registry),
@@ -93,7 +93,7 @@ const PRODUCTS: {
     chip: 'Hail',
     title: 'Hail (MESH)',
     what: 'The biggest hail the radar thinks a storm has made, as the width of the stones. MESH stands for Maximum Estimated Size of Hail.',
-    scale: 'Inches (millimeters if your app is set to metric). Blue is under an inch. Green is 1 to 2 inches (already severe), yellow and orange are 2 to 3 inches, and red, magenta and white are the very largest, 3 inches and up. A quarter is 1 inch, a golf ball is about 1.75.',
+    scale: 'Inches (millimeters if your app is set to Metric or British). Blue is under an inch. Green is 1 to 2 inches (already severe), yellow and orange are 2 to 3 inches, and red, magenta and white are the very largest, 3 inches and up. A quarter is 1 inch, a golf ball is about 1.75.',
     use: 'Color on your area means the radar thinks hail may be falling there. Hail of 1 inch or more counts as severe. This is an estimate, so it can run big or small.',
   },
   {
@@ -125,7 +125,7 @@ const PRODUCTS: {
     chip: 'Rain',
     title: 'Rain (past hour)',
     what: 'How much rain the radar estimates has fallen in the last hour. It is the radar alone, with no rain gauges.',
-    scale: 'Inches (millimeters if metric). Gray is under a quarter inch, cyan and green are a quarter inch to about an inch, purple and blue are 1 to 2 inches, and yellow, orange and red are 2½ inches or more.',
+    scale: 'Inches (millimeters if Metric or British). Gray is under a quarter inch, cyan and green are a quarter inch to about an inch, purple and blue are 1 to 2 inches, and yellow, orange and red are 2½ inches or more.',
     use: 'Good for judging flooding risk: a lot of rain in an hour on the same spot is what causes flash floods. A real rain gauge beats the radar when you have one, and the estimate is weaker for snow and hail.',
   },
 ];
@@ -484,7 +484,7 @@ export function HelpScreen() {
           </P>
           <P>
             The crosshair button on the right edge recenters the map on your selected location. Add, remove or switch
-            locations from the home screen.
+            locations by tapping the location name at the top of the home screen.
           </P>
         </Section>
 

@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { getPersistStorage } from '../../shared/lib/persist-storage';
 import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
 import { getCurrentObservation, getForecast, getHistory, type CurrentQuery } from './weather.api';
-import type { Units } from './weather.utils';
+import { isUnits, type Units } from './weather.utils';
 import {
   useLocationsStore,
   selectSelectedLocation,
@@ -53,8 +53,8 @@ export interface WeatherState {
   fetchLocation: (location: SavedLocation, opts?: FetchLocationOptions) => Promise<void>;
   /** Force-refetch the currently selected location. */
   refreshSelected: () => Promise<void>;
-  /** Flip units, mark every location stale, and force-refetch the selected one. */
-  toggleUnits: () => void;
+  /** Set units; when they change, mark every location stale and force-refetch the selected one. */
+  setUnits: (units: Units) => void;
 }
 
 // Per-location request bookkeeping (not state: never rendered).
@@ -196,13 +196,14 @@ export const useWeatherStore = create<WeatherState>()(
           if (location) await get().fetchLocation(location, { force: true });
         },
 
-        toggleUnits: () => {
+        setUnits: (units) => {
+          if (!isUnits(units) || units === get().units) return;
           set((s) => {
             const byLocation: Record<string, LocationWeather> = {};
             for (const [id, w] of Object.entries(s.byLocation)) {
               byLocation[id] = { ...w, lastUpdated: null };
             }
-            return { units: s.units === 'e' ? 'm' : 'e', byLocation };
+            return { units, byLocation };
           });
           void get().refreshSelected();
         },
@@ -215,7 +216,8 @@ export const useWeatherStore = create<WeatherState>()(
       partialize: (s) => ({ units: s.units }),
       merge: (persisted, current) => {
         const u = (persisted as { units?: unknown } | undefined)?.units;
-        return { ...current, units: u === 'm' || u === 'e' ? u : current.units };
+        // Unknown persisted values fall back to the default ('e').
+        return { ...current, units: isUnits(u) ? u : current.units };
       },
       onRehydrateStorage: () => () => {
         useWeatherStore.setState({ hasHydrated: true });

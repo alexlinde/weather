@@ -1,4 +1,6 @@
-import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
+import type { CurrentObservation, ForecastDay, Units } from '@weather-cloud/shared';
+
+export type { Units } from '@weather-cloud/shared';
 
 /** A MaterialCommunityIcons glyph name (`@expo/vector-icons`). */
 export type ConditionIconName =
@@ -151,7 +153,7 @@ export function formatWindSummary(
   if (wind.windDir !== null) parts.push(degToCardinal(wind.windDir));
   parts.push(String(s));
   if (gust !== null && gust > s) parts.push(`G ${gust}`);
-  parts.push(UNIT_LABELS[units].speed);
+  parts.push(speedUnit(units));
   return parts.join(' ');
 }
 
@@ -186,12 +188,79 @@ export function formatDate(isoString: string | null): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-export const UNIT_LABELS = {
-  e: { temp: '°F', speed: 'mph', pressure: 'inHg', precip: 'in', precipRate: 'in/hr' },
-  m: { temp: '°C', speed: 'km/h', pressure: 'hPa', precip: 'mm', precipRate: 'mm/hr' },
-} as const;
+// ── Units ───────────────────────────────────────────────────────────────────
+//
+// 'e' imperial, 'm' metric, 'h' British: mph and miles for speed and distance,
+// metric for everything else (°C, mm rain, cm snow, hPa). Never branch on
+// `units === 'e'` directly: ask per quantity with the helpers below.
 
-export type Units = 'e' | 'm';
+/** Every units setting, in the order the settings control lists them. */
+export const ALL_UNITS: readonly Units[] = ['e', 'm', 'h'];
+
+/** True for a known units value (persisted state may hold anything). */
+export function isUnits(v: unknown): v is Units {
+  return v === 'e' || v === 'm' || v === 'h';
+}
+
+/** Temperature, rain, snow and pressure are imperial only in 'e'. */
+export function imperialMeasures(units: Units): boolean {
+  return units === 'e';
+}
+
+/** Speed and distance are imperial in 'e' and 'h' (British). */
+export function imperialSpeed(units: Units): boolean {
+  return units !== 'm';
+}
+
+export const tempUnit = (u: Units): '°F' | '°C' => (imperialMeasures(u) ? '°F' : '°C');
+export const speedUnit = (u: Units): 'mph' | 'km/h' => (imperialSpeed(u) ? 'mph' : 'km/h');
+export const distanceUnit = (u: Units): 'mi' | 'km' => (imperialSpeed(u) ? 'mi' : 'km');
+export const rainUnit = (u: Units): 'in' | 'mm' => (imperialMeasures(u) ? 'in' : 'mm');
+export const rainRateUnit = (u: Units): 'in/hr' | 'mm/hr' => (imperialMeasures(u) ? 'in/hr' : 'mm/hr');
+export const snowUnit = (u: Units): 'in' | 'cm' => (imperialMeasures(u) ? 'in' : 'cm');
+export const pressureUnit = (u: Units): 'inHg' | 'hPa' => (imperialMeasures(u) ? 'inHg' : 'hPa');
+
+/** Spoken (screen reader) unit names. */
+export const spokenTempUnit = (u: Units): string => (imperialMeasures(u) ? 'degrees Fahrenheit' : 'degrees Celsius');
+export const spokenSpeedUnit = (u: Units): string => (imperialSpeed(u) ? 'miles per hour' : 'kilometers per hour');
+export const spokenDistanceUnit = (u: Units): string => (imperialSpeed(u) ? 'miles' : 'kilometers');
+export const spokenRainUnit = (u: Units): string => (imperialMeasures(u) ? 'inches' : 'millimeters');
+export const spokenSnowUnit = (u: Units): string => (imperialMeasures(u) ? 'inches' : 'centimeters');
+
+/** Decimals for rain amounts and rates (2 in inches, 1 in mm). */
+export const rainDecimals = (u: Units): number => (imperialMeasures(u) ? 2 : 1);
+/** Decimals for pressure (2 in inHg, 1 in hPa). */
+export const pressureDecimals = (u: Units): number => (imperialMeasures(u) ? 2 : 1);
+
+export interface UnitLabels {
+  temp: '°F' | '°C';
+  speed: 'mph' | 'km/h';
+  distance: 'mi' | 'km';
+  pressure: 'inHg' | 'hPa';
+  precip: 'in' | 'mm';
+  precipRate: 'in/hr' | 'mm/hr';
+  snow: 'in' | 'cm';
+}
+
+/** All display unit labels for a units setting. */
+export function unitLabels(u: Units): UnitLabels {
+  return {
+    temp: tempUnit(u),
+    speed: speedUnit(u),
+    distance: distanceUnit(u),
+    pressure: pressureUnit(u),
+    precip: rainUnit(u),
+    precipRate: rainRateUnit(u),
+    snow: snowUnit(u),
+  };
+}
+
+/** Unit labels per setting (prefer `unitLabels(u)` / the per-quantity helpers). */
+export const UNIT_LABELS: Readonly<Record<Units, UnitLabels>> = {
+  e: unitLabels('e'),
+  m: unitLabels('m'),
+  h: unitLabels('h'),
+};
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
@@ -248,7 +317,7 @@ export function obsLines(
   nowMs: number,
 ): ObsLines {
   const summary = formatWindSummary(current, units);
-  const unit = UNIT_LABELS[units].speed;
+  const unit = speedUnit(units);
   let wind: ObsLines['wind'] = null;
   if (summary === 'Calm') wind = { value: 'Calm', unit: null };
   else if (summary) wind = { value: summary.slice(0, -(unit.length + 1)), unit };
@@ -287,25 +356,26 @@ export function stripCells(
   units: Units,
   opts: { trend?: PressureTrend | null } = {},
 ): StripCell[] {
-  const l = UNIT_LABELS[units];
+  const l = unitLabels(units);
+  const rd = rainDecimals(units);
   const cells: StripCell[] = [
     { key: 'dew', label: 'Dew', value: current.dewPoint !== null ? formatTemp(current.dewPoint) : null },
     { key: 'rh', label: 'RH', value: current.humidity !== null ? `${Math.round(current.humidity)}%` : null },
     {
       key: 'pressure',
       label: `Baro ${l.pressure}`,
-      value: current.pressure !== null ? current.pressure.toFixed(units === 'e' ? 2 : 1) : null,
+      value: current.pressure !== null ? current.pressure.toFixed(pressureDecimals(units)) : null,
       trend: current.pressure !== null ? (opts.trend ?? null) : null,
     },
     {
       key: 'rain',
       label: `Rain ${l.precipRate}`,
-      value: current.precipRate !== null ? Math.max(0, current.precipRate).toFixed(units === 'e' ? 2 : 1) : null,
+      value: current.precipRate !== null ? Math.max(0, current.precipRate).toFixed(rd) : null,
     },
     {
       key: 'total',
       label: `Total ${l.precip}`,
-      value: current.precipTotal !== null ? Math.max(0, current.precipTotal).toFixed(units === 'e' ? 2 : 1) : null,
+      value: current.precipTotal !== null ? Math.max(0, current.precipTotal).toFixed(rd) : null,
     },
   ];
   return cells;
@@ -383,7 +453,7 @@ export interface PrecipAmount {
 /** Rain amount text: 2 decimals in inches, 1 in mm; null for none. */
 export function formatRain(v: number | null | undefined, units: Units): string | null {
   if (v === null || v === undefined || !(v > 0)) return null;
-  return v.toFixed(units === 'e' ? 2 : 1);
+  return v.toFixed(rainDecimals(units));
 }
 
 /** Snow depth text (in / cm, 1 decimal); null for none. */
@@ -399,8 +469,9 @@ export function formatSnowRange(r: string | null | undefined): string | null {
   return t.replace(/\s+/g, '').replace(/(\d)-(\d)/, '$1–$2');
 }
 
-export const RAIN_UNIT: Record<Units, string> = { e: 'in', m: 'mm' };
-export const SNOW_UNIT: Record<Units, string> = { e: 'in', m: 'cm' };
+/** Prefer `rainUnit(u)` / `snowUnit(u)`. */
+export const RAIN_UNIT: Readonly<Record<Units, string>> = { e: 'in', m: 'mm', h: 'mm' };
+export const SNOW_UNIT: Readonly<Record<Units, string>> = { e: 'in', m: 'cm', h: 'cm' };
 
 /**
  * One amount for a day part: snow when any is forecast (the range when the
@@ -413,9 +484,9 @@ export function partAmount(
   units: Units,
 ): PrecipAmount | null {
   const sn = formatSnow(snow);
-  if (sn !== null) return { kind: 'snow', value: formatSnowRange(snowRange) ?? sn, unit: SNOW_UNIT[units] };
+  if (sn !== null) return { kind: 'snow', value: formatSnowRange(snowRange) ?? sn, unit: snowUnit(units) };
   const rn = formatRain(rain, units);
-  return rn !== null ? { kind: 'rain', value: rn, unit: RAIN_UNIT[units] } : null;
+  return rn !== null ? { kind: 'rain', value: rn, unit: rainUnit(units) } : null;
 }
 
 const pct = (p: number | null | undefined) => (p !== null && p !== undefined && p > 0 ? Math.round(p) : null);

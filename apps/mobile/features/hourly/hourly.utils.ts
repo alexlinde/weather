@@ -2,14 +2,19 @@ import type { AmountPeriod, HourlyForecast, HourlyPoint, ObservedHour } from '@w
 import type { ColorScheme } from '../../shared/theme/theme';
 import {
   MINUS,
-  RAIN_UNIT,
-  SNOW_UNIT,
-  UNIT_LABELS,
   degToCardinal,
   formatTemp,
+  imperialMeasures,
+  imperialSpeed,
   isoOffsetMinutes,
   localMinutesAt,
   minutesToTimeParts,
+  rainUnit,
+  snowUnit,
+  speedUnit,
+  spokenRainUnit,
+  spokenSnowUnit,
+  spokenSpeedUnit,
   type Units,
 } from '../weather/weather.utils';
 
@@ -183,7 +188,7 @@ export function tempScale(model: HourlyModel): Scale | null {
 
 /** Top of the precipitation amount axis (per hour): at least a light-rain rate. */
 export function precipMax(model: HourlyModel, units: Units): number {
-  const floor = units === 'e' ? 0.04 : 1;
+  const floor = imperialMeasures(units) ? 0.04 : 1;
   let max = floor;
   for (const s of model.slots) {
     for (const v of [s.fc?.precip, s.obs?.precip]) if (num(v) && v > max) max = v;
@@ -193,7 +198,7 @@ export function precipMax(model: HourlyModel, units: Units): number {
 
 /** Top of the wind axis: max of speed and gust (NWS and observed), at least 10 mph / 15 km/h. */
 export function windMax(model: HourlyModel, units: Units): number {
-  let max = units === 'e' ? 10 : 15;
+  let max = imperialSpeed(units) ? 10 : 15;
   for (const s of model.slots) {
     for (const v of [s.fc?.windSpeed, s.fc?.windGust, s.obs?.windSpeed, s.obs?.windGust]) if (num(v) && v > max) max = v;
   }
@@ -239,18 +244,23 @@ export function formatDelta(d: number): string {
 
 /** Δ is flagged (weight 600, text-1) from 5 °F / 3 °C. */
 export function deltaIsStrong(d: number, units: Units): boolean {
-  return Math.abs(d) >= (units === 'e' ? 5 : 3);
+  return Math.abs(d) >= (imperialMeasures(units) ? 5 : 3);
 }
 
 /** Observed hourly amount or NWS hourly share: 2 decimals (in) / 1 (mm); "0"; "<0.01" / "<0.1" when tiny. */
 export function formatPrecip(v: number, units: Units): string {
   if (v <= 0) return '0';
-  if (units === 'e') return v < 0.005 ? '<0.01' : v.toFixed(2);
+  if (imperialMeasures(units)) return v < 0.005 ? '<0.01' : v.toFixed(2);
   return v < 0.05 ? '<0.1' : v.toFixed(1);
 }
 
-/** A gust is only worth showing when it beats the speed by this much (mph / km/h). */
-export const GUST_MARGIN: Record<Units, number> = { e: 5, m: 8 };
+/** A gust is only worth showing when it beats the speed by this much (5 mph / 8 km/h). */
+export function gustMargin(units: Units): number {
+  return imperialSpeed(units) ? 5 : 8;
+}
+
+/** Prefer `gustMargin(units)`. */
+export const GUST_MARGIN: Readonly<Record<Units, number>> = { e: gustMargin('e'), m: gustMargin('m'), h: gustMargin('h') };
 
 /** A table cell: the text, plus wind parts that are styled apart; `zero` renders in text-2. */
 export interface Cell {
@@ -274,7 +284,7 @@ export function windCell(
   const s = Math.round(speed);
   const cell: Cell = { text: String(s) };
   if (num(dir)) cell.dir = degToCardinal(dir);
-  if (num(gust) && Math.round(gust) - s >= GUST_MARGIN[units]) cell.gust = String(Math.round(gust));
+  if (num(gust) && Math.round(gust) - s >= gustMargin(units)) cell.gust = String(Math.round(gust));
   return cell;
 }
 
@@ -284,7 +294,7 @@ export function cellText(c: Cell): string {
 }
 
 const precipCell = (v: number | null | undefined, units: Units): Cell | null =>
-  num(v) ? { text: formatPrecip(v, units), zero: v <= 0, unit: RAIN_UNIT[units] } : null;
+  num(v) ? { text: formatPrecip(v, units), zero: v <= 0, unit: rainUnit(units) } : null;
 
 const tempCell = (v: number | null | undefined): Cell | null => (num(v) ? { text: formatTemp(v) } : null);
 
@@ -384,7 +394,7 @@ function spokenTemp(v: number): string {
 function spokenWind(c: Cell, units: Units): string {
   if (c.zero) return 'calm';
   const dir = c.dir ? `${LONG_DIR[c.dir] ?? c.dir} ` : '';
-  const unit = units === 'e' ? 'miles per hour' : 'kilometers per hour';
+  const unit = spokenSpeedUnit(units);
   return `${dir}${c.text} ${unit}${c.gust ? ` gusting ${c.gust}` : ''}`;
 }
 
@@ -456,9 +466,8 @@ export function readout(model: HourlyModel, index: number, data: HourlyForecast)
   const pNws = precipCell(fc?.precip, units);
   const wObs = windCell(obs?.windSpeed, obs?.windGust, obs?.windDir, units);
   const wNws = windCell(fc?.windSpeed, fc?.windGust, fc?.windDir, units);
-  const rainUnit = RAIN_UNIT[units];
-  const spokenPrecip = (c: Cell | null) =>
-    c ? `${c.text.replace('<', 'under ')} ${units === 'e' ? 'inches' : 'millimeters'}` : null;
+  const rainU = rainUnit(units);
+  const spokenPrecip = (c: Cell | null) => (c ? `${c.text.replace('<', 'under ')} ${spokenRainUnit(units)}` : null);
   const rows: ReadoutRow[] = [
     diffRow('temp', 'Temperature', obs?.temp, fc?.temp, 'cooler', 'warmer'),
     diffRow('dew', 'Dew point', obs?.dewPoint, fc?.dewPoint, 'lower', 'higher'),
@@ -476,7 +485,7 @@ export function readout(model: HourlyModel, index: number, data: HourlyForecast)
     {
       key: 'wind',
       label: 'Wind',
-      unit: UNIT_LABELS[units].speed,
+      unit: speedUnit(units),
       obs: wObs,
       nws: wNws,
       delta: null,
@@ -501,10 +510,10 @@ export function readout(model: HourlyModel, index: number, data: HourlyForecast)
   };
   if (snowP && num(snowP.amount) && snowP.amount > 0) {
     const range = periodWord(snowP);
-    if (range) period = { amount: snowP.amount.toFixed(1), unit: SNOW_UNIT[units], range, snow: true };
+    if (range) period = { amount: snowP.amount.toFixed(1), unit: snowUnit(units), range, snow: true };
   } else if (rainP && num(rainP.amount) && rainP.amount > 0) {
     const range = periodWord(rainP);
-    if (range) period = { amount: formatPrecip(rainP.amount, units), unit: rainUnit, range, snow: false };
+    if (range) period = { amount: formatPrecip(rainP.amount, units), unit: rainU, range, snow: false };
   }
   const popN = num(fc?.pop) ? Math.round(fc.pop) : null;
   const weather = fc?.weather ?? 'No precipitation';
@@ -516,7 +525,7 @@ export function readout(model: HourlyModel, index: number, data: HourlyForecast)
     a11y: [
       `NWS: ${popN !== null ? `${popN} percent chance` : 'chance not available'}, ${weather.toLowerCase()}.`,
       period
-        ? ` ${period.amount} ${period.snow ? (units === 'e' ? 'inches of snow' : 'centimeters of snow') : units === 'e' ? 'inches' : 'millimeters'}, ${period.range.replace('–', ' to ')}.`
+        ? ` ${period.amount} ${period.snow ? `${spokenSnowUnit(units)} of snow` : spokenRainUnit(units)}, ${period.range.replace('–', ' to ')}.`
         : '',
     ].join(''),
   };

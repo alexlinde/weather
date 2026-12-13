@@ -69,7 +69,8 @@
             "schema": {
               "enum": [
                 "e",
-                "m"
+                "m",
+                "h"
               ],
               "type": "string",
               "default": "e",
@@ -177,7 +178,8 @@
             "schema": {
               "enum": [
                 "e",
-                "m"
+                "m",
+                "h"
               ],
               "type": "string",
               "default": "e",
@@ -234,7 +236,8 @@
             "schema": {
               "enum": [
                 "e",
-                "m"
+                "m",
+                "h"
               ],
               "type": "string",
               "default": "e",
@@ -304,7 +307,8 @@
             "schema": {
               "enum": [
                 "e",
-                "m"
+                "m",
+                "h"
               ],
               "type": "string",
               "default": "e",
@@ -1341,7 +1345,8 @@
             "type": "string",
             "enum": [
               "e",
-              "m"
+              "m",
+              "h"
             ],
             "title": "Units"
           },
@@ -2063,7 +2068,8 @@
             "type": "string",
             "enum": [
               "e",
-              "m"
+              "m",
+              "h"
             ],
             "title": "Units"
           },

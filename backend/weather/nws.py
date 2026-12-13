@@ -19,7 +19,8 @@
 - Station observed history: Weather Company ``/v2/pws/observations/hourly/7day``
   (a ``/v2/pws/*`` call, inside the key's authorization), always fetched in
   imperial units (whole °F is finer than the whole °C of the metric feed) and
-  converted for metric requests. Records are keyed by clock hour (the record
+  converted for metric and British requests (British "h": wind stays mph,
+  temperature and precipitation go metric). Records are keyed by clock hour (the record
   is the hour's aggregate, stamped with the hour's last observation time), the
   same hour the NWS value is valid for.
 
@@ -300,6 +301,14 @@ def weather_text(value: Any) -> Optional[str]:
 # ── Unit conversion ─────────────────────────────────────────────────────────
 
 
+# Temperature, precipitation and snow are imperial only for "e"; speed is
+# imperial for "e" and "h" (British: mph with metric everything else).
+
+
+def imperial_speed(units: Units) -> bool:
+    return units != "m"
+
+
 def _r(v: Optional[float], digits: int) -> Optional[float]:
     return None if v is None else round(float(v), digits)
 
@@ -313,7 +322,7 @@ def c_to(v: Optional[float], units: Units) -> Optional[float]:
 def kmh_to(v: Optional[float], units: Units) -> Optional[float]:
     if v is None:
         return None
-    return _r(v / 1.609344 if units == "e" else v, 1)
+    return _r(v / 1.609344 if imperial_speed(units) else v, 1)
 
 
 def rain_mm_to(v: Optional[float], units: Units) -> Optional[float]:
@@ -339,7 +348,7 @@ def f_to(v: Optional[float], units: Units) -> Optional[float]:
 def mph_to(v: Optional[float], units: Units) -> Optional[float]:
     if v is None:
         return None
-    return _r(v if units == "e" else v * 1.609344, 1)
+    return _r(v if imperial_speed(units) else v * 1.609344, 1)
 
 
 def in_to(v: Optional[float], units: Units) -> Optional[float]:

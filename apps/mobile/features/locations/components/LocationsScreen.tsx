@@ -5,80 +5,18 @@ import { useRouter } from 'expo-router';
 import type { LocationResult } from '@weather-cloud/shared';
 import { useLocationsStore, type SavedLocation } from '../locations.store';
 import { searchLocations, MIN_SEARCH_QUERY_LENGTH } from '../locations.api';
-import { PushSettings } from '../../push/components/PushSettings';
-import { useWeatherStore } from '../../weather/weather.store';
-import { useAppearanceStore, type AppearanceMode } from '../../../shared/theme/appearance.store';
 import { useTheme } from '../../../shared/theme/theme';
-import { Segmented } from '../../../shared/ui/Segmented';
 import { Icon } from '../../../shared/ui/Icon';
-import type { Units } from '../../weather/weather.utils';
+import { closeModal, SHEET_ACTION as ACTION } from '../../../shared/lib/closeModal';
 
 export const SEARCH_DEBOUNCE_MS = 300;
-
-/** Leave the modal; opened by deep link (no history) it goes to the dashboard. */
-function close(router: ReturnType<typeof useRouter>) {
-  if (router.canGoBack?.() === false) router.replace('/');
-  else router.back();
-}
-
-/** Text-button hit area: >= 44 pt tall. */
-const ACTION = 'min-h-[44px] justify-center px-2';
-
-const APPEARANCE_OPTIONS = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-] as const satisfies readonly { value: AppearanceMode; label: string }[];
-
-const UNIT_OPTIONS = [
-  { value: 'e', label: '°F, mph, in' },
-  { value: 'm', label: '°C, km/h, mm' },
-] as const satisfies readonly { value: Units; label: string }[];
-
-/** Appearance (System / Light / Dark) and units. */
-export function DisplaySettings() {
-  const router = useRouter();
-  const mode = useAppearanceStore((s) => s.mode);
-  const setMode = useAppearanceStore((s) => s.setMode);
-  const units = useWeatherStore((s) => s.units);
-  const toggleUnits = useWeatherStore((s) => s.toggleUnits);
-  return (
-    <View className="mx-4 mb-3 gap-3 rounded-lg bg-surface p-3" testID="display-settings">
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <Text className="text-body text-text-1">Appearance</Text>
-        <Segmented options={APPEARANCE_OPTIONS} value={mode} onChange={setMode} label="Appearance" testID="appearance" />
-      </View>
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <Text className="text-body text-text-1">Units</Text>
-        <Segmented
-          options={UNIT_OPTIONS}
-          value={units}
-          onChange={(u) => {
-            if (u !== units) toggleUnits();
-          }}
-          label="Units"
-          testID="units"
-        />
-      </View>
-      <TouchableOpacity
-        className="min-h-[44px] flex-row items-center justify-between"
-        onPress={() => router.push('/help')}
-        accessibilityRole="button"
-        accessibilityLabel="Help: the radar map and the pressure arrow"
-        testID="settings-help"
-      >
-        <Text className="text-body text-text-1">Help</Text>
-        <Icon name="chevron-right" size={20} role="text-3" />
-      </TouchableOpacity>
-    </View>
-  );
-}
 
 function SavedLocationRow({ location }: { location: SavedLocation }) {
   const router = useRouter();
   const selectLocation = useLocationsStore((s) => s.selectLocation);
   const removeLocation = useLocationsStore((s) => s.removeLocation);
   const renameLocation = useLocationsStore((s) => s.renameLocation);
+  const selected = useLocationsStore((s) => s.selectedId === location.id);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(location.name);
 
@@ -129,11 +67,19 @@ function SavedLocationRow({ location }: { location: SavedLocation }) {
         accessibilityRole="button"
         onPress={() => {
           selectLocation(location.id);
-          close(router);
+          closeModal(router);
         }}
+        accessibilityState={{ selected }}
         testID={`saved-location-${location.id}`}
       >
-        <Text className="text-body font-medium text-text-1">{location.name}</Text>
+        <View className="flex-row items-center gap-2">
+          <Text className="shrink text-body font-medium text-text-1">{location.name}</Text>
+          {selected && (
+            <View testID={`selected-check-${location.id}`}>
+              <Icon name="check" size={20} role="accent" />
+            </View>
+          )}
+        </View>
         {!!subtitle && <Text className="text-label text-text-2">{subtitle}</Text>}
       </TouchableOpacity>
       <TouchableOpacity
@@ -166,6 +112,7 @@ export function LocationsScreen() {
   const { colors } = useTheme();
   const locations = useLocationsStore((s) => s.locations);
   const addLocation = useLocationsStore((s) => s.addLocation);
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<LocationResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -173,7 +120,12 @@ export function LocationsScreen() {
   const latest = useRef(0);
 
   const trimmed = query.trim();
-  const active = trimmed.length >= MIN_SEARCH_QUERY_LENGTH;
+  const active = adding && trimmed.length >= MIN_SEARCH_QUERY_LENGTH;
+
+  const cancelAdd = () => {
+    setAdding(false);
+    setQuery('');
+  };
 
   useEffect(() => {
     const seq = ++latest.current;
@@ -203,7 +155,7 @@ export function LocationsScreen() {
 
   const onPick = (r: LocationResult) => {
     addLocation(r);
-    close(router);
+    closeModal(router);
   };
 
   return (
@@ -212,22 +164,28 @@ export function LocationsScreen() {
         <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
           Locations
         </Text>
-        <TouchableOpacity onPress={() => close(router)} className={ACTION} accessibilityRole="button" testID="locations-done">
+        <TouchableOpacity onPress={() => closeModal(router)} className={ACTION} accessibilityRole="button" testID="locations-done">
           <Text className="text-body font-semibold text-accent">Done</Text>
         </TouchableOpacity>
       </View>
-      <View className="px-4 pb-3">
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search city, ZIP or address"
-          placeholderTextColor={colors['text-3']}
-          autoCorrect={false}
-          autoCapitalize="none"
-          className="rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-1"
-          testID="location-search-input"
-        />
-      </View>
+      {adding && (
+        <View className="flex-row items-center gap-1 px-4 pb-3">
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="City, ZIP or address"
+            placeholderTextColor={colors['text-3']}
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoFocus
+            className="flex-1 rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-1"
+            testID="location-search-input"
+          />
+          <TouchableOpacity onPress={cancelAdd} className={ACTION} accessibilityRole="button" testID="add-location-cancel">
+            <Text className="text-body text-accent">Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {active ? (
         <View className="flex-1">
@@ -265,18 +223,22 @@ export function LocationsScreen() {
             />
           )}
         </View>
-      ) : (
+      ) : adding ? null : (
         <FlatList
           data={locations}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(l) => l.id}
           renderItem={({ item }) => <SavedLocationRow location={item} />}
-          ListHeaderComponent={
-            <>
-              <DisplaySettings />
-              <PushSettings />
-              <Text className="px-4 pb-1 pt-3 text-label font-medium text-text-2">Saved locations</Text>
-            </>
+          ListFooterComponent={
+            <TouchableOpacity
+              className="min-h-[52px] flex-row items-center gap-2 px-4"
+              accessibilityRole="button"
+              onPress={() => setAdding(true)}
+              testID="add-location"
+            >
+              <Icon name="plus" size={20} role="accent" />
+              <Text className="text-body font-medium text-accent">Add location</Text>
+            </TouchableOpacity>
           }
           testID="saved-locations-list"
         />

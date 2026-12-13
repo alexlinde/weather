@@ -39,6 +39,26 @@ describe('HeroModule', () => {
     expect(screen.getByText('68')).toBeTruthy();
   });
 
+  it('renders British units: °C temperature, mph wind, hPa and mm in the strip', async () => {
+    const uk: CurrentObservation = {
+      ...mockCurrent,
+      units: 'h',
+      temp: 9,
+      dewPoint: 5,
+      pressure: 1012.4,
+      precipRate: 0.6,
+      precipTotal: 2.2,
+      windSpeed: 14,
+      windGust: 25,
+    };
+    await render(<HeroModule current={uk} units="h" />);
+    expect(screen.getByTestId('hero-unit')).toHaveTextContent('°C');
+    expect(screen.getByTestId('hero-wind-value')).toHaveTextContent(/NW 14 G 25.*mph/);
+    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro hPa1012\.4/);
+    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain mm/hr0.6');
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent('Total mm2.2');
+  });
+
   it('leaves the location name to the header', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.queryByText('Denver Tech Center')).toBeNull();

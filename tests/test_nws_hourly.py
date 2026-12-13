@@ -185,6 +185,26 @@ def test_unit_conversion():
     assert nws.c_to(None, "e") is None
 
 
+def test_unit_conversion_british():
+    # British: speed in mph, everything else metric.
+    assert nws.c_to(-5.555555555555555, "h") == -5.6
+    assert nws.kmh_to(16.09344, "h") == 10.0
+    assert nws.rain_mm_to(1.234, "h") == 1.23
+    assert nws.snow_mm_to(254, "h") == 25.4  # cm
+    assert nws.f_to(32, "h") == 0.0
+    assert nws.mph_to(10, "h") == 10
+    assert nws.in_to(0.1, "h") == 2.5
+
+
+def test_expand_british():
+    h = nws.expand_hourly(make_grid(), "h")[6]
+    assert h.temp == 10.0 and h.dewPoint == -10.0
+    assert h.windSpeed == 10.0 and h.windGust is None
+    assert h.precip == 1.0  # mm
+    assert h.snow == 1.0  # cm
+    assert nws.expand_hourly(make_grid(), "h")[0].windGust == 20.0  # mph
+
+
 def test_expand_imperial():
     hours = nws.expand_hourly(make_grid(), "e")
     h = hours[6]
@@ -243,6 +263,17 @@ def test_observed_hours_units_and_window():
     assert out[0].windDir == 200
     late = nws.observed_hours(records, "e", None, since=datetime(2026, 12, 12, 7, tzinfo=timezone.utc).timestamp())
     assert len(late) == 1 and late[0].temp == 50
+
+
+def test_observed_hours_british():
+    records = [
+        obs("2026-12-11 22:45:00", "2026-12-12T06:45:00Z", 32, 0.0, windspeedAvg=10, windgustHigh=20),
+        obs("2026-12-11 23:45:00", "2026-12-12T07:45:00Z", 50, 0.1),
+    ]
+    out = nws.observed_hours(records, "h", None, since=0)
+    assert out[0].temp == 0.0 and out[0].dewPoint == -2.8  # 27 °F
+    assert out[0].windSpeed == 10 and out[0].windGust == 20  # mph kept
+    assert out[1].temp == 10.0 and out[1].precip == 2.5  # mm
 
 
 def test_valid_station():
@@ -486,6 +517,31 @@ def test_route_metric(client, monkeypatch):
     patch_upstream(monkeypatch, grid=recent_grid())
     d = client.get("/api/weather/hourly", params={"lat": 39.3, "lon": -120.1, "units": "m"}).json()["data"]
     assert d["hours"][0]["temp"] == 0.0 and d["hours"][0]["precip"] == 1.0
+
+
+def test_route_british(client, monkeypatch):
+    now = time.time()
+    hour = (now // 3600) * 3600
+    utc = lambda e: datetime.fromtimestamp(e, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    records = [
+        {"obsTimeUtc": utc(hour - 2 * H + 2700), "obsTimeLocal": "2026-12-12 10:45:00", "epoch": int(hour - 2 * H + 2700), "imperial": {"tempAvg": 50, "dewptAvg": 41, "windspeedAvg": 12, "precipTotal": 0}},
+        {"obsTimeUtc": utc(hour - H + 2700), "obsTimeLocal": "2026-12-12 11:45:00", "epoch": int(hour - H + 2700), "imperial": {"tempAvg": 50, "dewptAvg": 41, "windspeedAvg": 12, "precipTotal": 0.1}},
+    ]
+    grid = recent_grid()
+    start = grid["validTimes"].split("/")[0]
+    grid["windSpeed"] = {"uom": "wmoUnit:km_h-1", "values": [{"validTime": f"{start}/PT48H", "value": 16.09344}]}
+    patch_upstream(monkeypatch, grid=grid, records=records)
+    d = client.get(
+        "/api/weather/hourly", params={"lat": 39.3, "lon": -120.1, "units": "h", "stationId": "KTEST1"}
+    ).json()["data"]
+    assert d["units"] == "h"
+    h0 = d["hours"][0]
+    assert h0["temp"] == 0.0 and h0["precip"] == 1.0  # °C, mm
+    assert h0["windSpeed"] == 10.0  # 16.09 km/h -> mph
+    assert d["precipPeriods"][0]["amount"] == 6.0  # mm
+    assert [o["temp"] for o in d["observed"]] == [10.0, 10.0]
+    assert [o["windSpeed"] for o in d["observed"]] == [12, 12]
+    assert d["observed"][1]["precip"] == 2.5
 
 
 def test_route_stale_and_errors(client, monkeypatch):

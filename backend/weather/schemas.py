@@ -11,7 +11,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-Units = Literal["e", "m"]
+# "e" imperial, "m" metric, "h" British: mph and miles for speed and distance,
+# metric for everything else (computed by the backend from metric upstream data).
+Units = Literal["e", "m", "h"]
 
 
 # ── Current PWS observation ──────────────────────────────────────────────────
@@ -147,8 +149,8 @@ class HourlyPoint(BaseModel):
     temp: Optional[float] = None  # °F / °C
     dewPoint: Optional[float] = None  # °F / °C
     skyCover: Optional[float] = None  # %
-    windSpeed: Optional[float] = None  # mph / km/h
-    windGust: Optional[float] = None  # mph / km/h
+    windSpeed: Optional[float] = None  # mph (e, h) / km/h (m)
+    windGust: Optional[float] = None  # mph (e, h) / km/h (m)
     windDir: Optional[float] = None  # degrees (from)
     pop: Optional[float] = None  # probability of precipitation, %
     # The hour's share of the NWS period amounts, spread evenly over each

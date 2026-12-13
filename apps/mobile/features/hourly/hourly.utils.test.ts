@@ -146,7 +146,8 @@ describe('readout formatting', () => {
   });
 
   it('formats wind: direction, Calm, gust only when it beats the speed by 5 mph / 8 km/h', () => {
-    expect(GUST_MARGIN).toEqual({ e: 5, m: 8 });
+    expect(GUST_MARGIN).toEqual({ e: 5, m: 8, h: 5 });
+    expect(windCell(8, 13, 90, 'h')?.gust).toBe('13'); // British: +5 mph
     expect(windCell(12, 24, 205, 'e')).toEqual({ text: '12', dir: 'SSW', gust: '24' });
     expect(cellText(windCell(12, 24, 205, 'e')!)).toBe('SSW 12 G 24');
     expect(windCell(0.4, 2, 90, 'e')).toEqual({ text: 'Calm', zero: true });
@@ -266,6 +267,24 @@ describe('readout', () => {
     expect(r.nws.period?.unit).toBe('mm');
     const { m: m2, i } = at(data, '2026-12-13T01:00:00Z');
     expect(readout(m2, i, data).nws.period).toMatchObject({ unit: 'cm', snow: true });
+  });
+
+  it('British units: mm and cm amounts, mph wind with the mph gust threshold, °C deltas', () => {
+    const data = makeHourly({ units: 'h' });
+    const m = buildModel(data, FIXTURE_NOW)!;
+    const r = readout(m, m.nowIndex, data);
+    expect(r.rows[2]).toMatchObject({ obs: { unit: 'mm' }, nws: { unit: 'mm' } });
+    expect(r.rows[3].unit).toBe('mph');
+    expect(r.rows[3].a11y).toMatch(/miles per hour/);
+    expect(r.rows[2].a11y).toMatch(/millimeters/);
+    expect(r.nws.period?.unit).toBe('mm');
+    const { m: m2, i } = at(data, '2026-12-13T01:00:00Z');
+    expect(readout(m2, i, data).nws.period).toMatchObject({ unit: 'cm', snow: true });
+    expect(readout(m2, i, data).nws.a11y).toMatch(/centimeters of snow/);
+    expect(deltaIsStrong(3, 'h')).toBe(true);
+    expect(deltaIsStrong(4, 'e')).toBe(false);
+    expect(formatPrecip(0.04, 'h')).toBe('<0.1');
+    expect(precipMax(buildModel(makeHourly({ units: 'h' }), FIXTURE_NOW)!, 'h')).toBeGreaterThanOrEqual(1);
   });
 
   it('speech carries the time line, every row and the NWS line', () => {

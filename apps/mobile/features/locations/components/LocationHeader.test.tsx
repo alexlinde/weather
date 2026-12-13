@@ -18,10 +18,10 @@ describe('LocationHeader', () => {
     expect(mockPush).toHaveBeenCalledWith('/locations');
   });
 
-  it('keeps the settings button', async () => {
+  it('the gear opens the Settings screen', async () => {
     await render(<LocationHeader name="Home" />);
     await fireEvent.press(screen.getByTestId('settings-button'));
-    expect(mockPush).toHaveBeenCalledWith('/locations');
+    expect(mockPush).toHaveBeenCalledWith('/settings');
   });
 
   it('shows the alert pill only with alerts; with ≤ 2 it is a badge', async () => {

@@ -32,7 +32,7 @@ function statusText(status: PushStatus, count: number, error: string | null): st
 }
 
 /**
- * Locations screen: the push alerts switch, its state, and a test button.
+ * Settings screen: the push alerts switch, its state, and a test button.
  * Hidden on web (push is native only).
  */
 export function PushSettings({ testID = 'push-settings' }: { testID?: string }) {

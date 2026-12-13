@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UnitsSchema } from './weather.schema';
 
 // ---------------------------------------------------------------------------
 // NWS hourly forecast + station observed overlay (GET /api/weather/hourly)
@@ -63,7 +64,7 @@ export const HourlyForecastSchema = z.object({
   /** api.weather.gov failed; this is the last good copy. */
   stale: z.boolean(),
   timeZone: z.string().nullable(),
-  units: z.enum(['e', 'm']),
+  units: UnitsSchema,
   hours: z.array(HourlyPointSchema),
   precipPeriods: z.array(AmountPeriodSchema),
   snowPeriods: z.array(AmountPeriodSchema),

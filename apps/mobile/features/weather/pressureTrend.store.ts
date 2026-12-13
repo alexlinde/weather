@@ -9,7 +9,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { getPersistStorage } from '../../shared/lib/persist-storage';
-import type { Units } from './weather.utils';
+import { imperialMeasures, type Units } from './weather.utils';
 
 export const PRESSURE_TREND_STORAGE_KEY = 'weather.pressureLog';
 /** Samples older than this are dropped. */
@@ -36,7 +36,7 @@ export interface PressureTrend {
 }
 
 export function toHPa(value: number, units: Units): number {
-  return units === 'e' ? value * IN_HG_TO_HPA : value;
+  return imperialMeasures(units) ? value * IN_HG_TO_HPA : value;
 }
 
 /** Add a sample (deduped by time, sorted, trimmed to the max age). */

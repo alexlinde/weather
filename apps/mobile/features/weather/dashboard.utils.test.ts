@@ -17,6 +17,27 @@ import {
   rangeScale,
   significantPrecip,
   stripCells,
+  ALL_UNITS,
+  distanceUnit,
+  formatWindSummary,
+  imperialMeasures,
+  imperialSpeed,
+  isUnits,
+  pressureDecimals,
+  pressureUnit,
+  rainDecimals,
+  rainRateUnit,
+  rainUnit,
+  snowUnit,
+  speedUnit,
+  spokenDistanceUnit,
+  spokenRainUnit,
+  spokenSnowUnit,
+  spokenSpeedUnit,
+  spokenTempUnit,
+  tempUnit,
+  unitLabels,
+  UNIT_LABELS,
 } from './weather.utils';
 
 const current: CurrentObservation = {
@@ -64,6 +85,64 @@ describe('formatting', () => {
     expect(observationAge(0, 7 * 60_000)).toBe('7 min ago');
     expect(observationAge(0, 125 * 60_000)).toBe('2 h ago');
     expect(observationAge(null, 0)).toBeNull();
+  });
+});
+
+describe('unit helpers', () => {
+  it('answers per quantity: British is mph and miles with metric everything else', () => {
+    const row = (u: 'e' | 'm' | 'h') => [
+      tempUnit(u),
+      speedUnit(u),
+      distanceUnit(u),
+      rainUnit(u),
+      rainRateUnit(u),
+      snowUnit(u),
+      pressureUnit(u),
+    ];
+    expect(row('e')).toEqual(['°F', 'mph', 'mi', 'in', 'in/hr', 'in', 'inHg']);
+    expect(row('m')).toEqual(['°C', 'km/h', 'km', 'mm', 'mm/hr', 'cm', 'hPa']);
+    expect(row('h')).toEqual(['°C', 'mph', 'mi', 'mm', 'mm/hr', 'cm', 'hPa']);
+    expect([imperialMeasures('h'), imperialSpeed('h')]).toEqual([false, true]);
+    expect([rainDecimals('h'), pressureDecimals('h'), rainDecimals('e'), pressureDecimals('e')]).toEqual([1, 1, 2, 2]);
+  });
+
+  it('has spoken forms per quantity', () => {
+    expect([spokenTempUnit('h'), spokenSpeedUnit('h'), spokenDistanceUnit('h'), spokenRainUnit('h'), spokenSnowUnit('h')]).toEqual([
+      'degrees Celsius',
+      'miles per hour',
+      'miles',
+      'millimeters',
+      'centimeters',
+    ]);
+    expect([spokenSpeedUnit('m'), spokenDistanceUnit('m'), spokenRainUnit('e'), spokenSnowUnit('e')]).toEqual([
+      'kilometers per hour',
+      'kilometers',
+      'inches',
+      'inches',
+    ]);
+  });
+
+  it('validates units values and keeps the label table in step', () => {
+    expect(ALL_UNITS).toEqual(['e', 'm', 'h']);
+    expect(ALL_UNITS.every(isUnits)).toBe(true);
+    expect([isUnits('x'), isUnits(undefined), isUnits(null), isUnits('E')]).toEqual([false, false, false, false]);
+    for (const u of ALL_UNITS) expect(UNIT_LABELS[u]).toEqual(unitLabels(u));
+  });
+
+  it('formats British observations: mph wind, hPa and mm in the strip', () => {
+    const uk: CurrentObservation = { ...current, units: 'h', temp: 8, dewPoint: 4, pressure: 1013.25, precipRate: 1.24, precipTotal: 3.3, windSpeed: 12, windGust: 20 };
+    expect(formatWindSummary(uk, 'h')).toBe('SW 12 G 20 mph');
+    expect(obsLines(uk, 'h', NOW).wind).toEqual({ value: 'SW 12 G 20', unit: 'mph' });
+    expect(stripCells(uk, 'h').map((c) => [c.label, c.value])).toEqual([
+      ['Dew', '4°'],
+      ['RH', '56%'],
+      ['Baro hPa', '1013.3'],
+      ['Rain mm/hr', '1.2'],
+      ['Total mm', '3.3'],
+    ]);
+    expect(partAmount(2.5, 0, null, 'h')).toEqual({ kind: 'rain', value: '2.5', unit: 'mm' });
+    expect(partAmount(0, 3, '2-4', 'h')).toEqual({ kind: 'snow', value: '2–4', unit: 'cm' });
+    expect(formatRain(2.46, 'h')).toBe('2.5');
   });
 });
 
