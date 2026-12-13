@@ -1,7 +1,8 @@
 /**
  * RadarMap — the live radar on the dashboard: a GL radar view (no WebView, no
- * iframe) with a status chip, an expand button and a compact play / timeline
- * bar floating over the map. The full radar is the `/radar` route
+ * iframe) with a status chip (product, frame time and age, warnings), an expand
+ * button and the play / step / scrubber timeline (the same `RadarTimeline` as
+ * the radar screen) floating over the map. The full radar is the `/radar` route
  * (`RadarScreen`); both views share their view state (`radarView.store.ts`),
  * so expanding and returning keeps center, zoom, frame, product, mode and pin.
  *
@@ -12,10 +13,14 @@ import { View, Text, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
-import { RadarControls } from './components/RadarControls';
+import { RadarTimeline } from './components/RadarTimeline';
 import { RadarSurface } from './RadarSurface';
 import { useRadarController } from './useRadarController';
 import { useRadarViewStore } from './radarView.store';
+import { useRadarStep } from './useRadarStep';
+import { useNow } from './useNow';
+import { formatFrameAge } from './radar.utils';
+import { frameTimeLabel } from './radarTimeline.utils';
 import { productChipLabel } from './radarProducts.utils';
 import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
@@ -83,6 +88,8 @@ export function RadarMap({
   };
   const styles = useThemedStyles(makeStyles);
   const [controlsHeight, setControlsHeight] = useState(0);
+  const step = useRadarStep(radar.frame, radar.playing, radar.actions.seek);
+  const now = useNow();
 
   // Switching location recenters the map (zoom kept). The location is usually
   // changed on the Locations screen while this map is suspended, and on return
@@ -124,6 +131,13 @@ export function RadarMap({
             {productLabel}
             {radar.viewMode !== 'composite' ? ` · ${radar.viewMode === '3d' ? '3D' : 'Volume'}` : ''}
           </Text>
+          {radar.frame.timestamp ? (
+            <Text style={styles.statusMono} numberOfLines={1}>
+              <Text testID="radar-timestamp">{frameTimeLabel(radar.frame)}</Text>
+              {' · '}
+              <Text testID="radar-frame-age">{formatFrameAge(radar.frame.timestamp, now)}</Text>
+            </Text>
+          ) : null}
           {radar.warningsEnabled && radar.warningCount > 0 ? (
             <View style={styles.warnRow} testID="radar-status-warnings">
               <Icon name="alert" size={13} role="text-2" />
@@ -155,21 +169,13 @@ export function RadarMap({
         </TouchableOpacity>
 
         <View style={styles.controls} onLayout={onControlsLayout} testID="radar-inline-controls">
-          <RadarControls
-            variant="inline"
+          <RadarTimeline
             frame={radar.frame}
+            timestamps={radar.timestamps}
             playing={radar.playing}
-            viewMode={radar.viewMode}
-            product={radar.product}
-            products={radar.products}
-            preset={radar.preset}
-            opacity={radar.opacity}
-            verticalExaggeration={radar.verticalExaggeration}
-            warningsEnabled={radar.warningsEnabled}
-            warningCount={radar.warningCount}
-            dbzMin={radar.dbzMin}
-            dbzMax={radar.dbzMax}
-            actions={radar.actions}
+            onTogglePlay={radar.actions.togglePlay}
+            onSeek={radar.actions.seek}
+            onStep={step}
           />
         </View>
       </GestureHandlerRootView>
@@ -191,7 +197,7 @@ function makeStyles(c: Palette) {
       position: 'absolute',
       top: 8,
       left: 8,
-      maxWidth: '70%',
+      maxWidth: '75%',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
@@ -232,7 +238,7 @@ function makeStyles(c: Palette) {
       bottom: 6,
       borderRadius: 10,
       paddingHorizontal: 6,
-      paddingVertical: 2,
+      paddingVertical: 0,
     },
   });
 }

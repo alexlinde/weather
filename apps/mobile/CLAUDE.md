@@ -122,7 +122,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, unit labels, formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
-- `features/radar/` — `RadarMap.tsx` (dashboard; inline `RadarControls`) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
+- `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
 - `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
 - `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarLayersPanel`, warning lines in `RadarReadout`
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`

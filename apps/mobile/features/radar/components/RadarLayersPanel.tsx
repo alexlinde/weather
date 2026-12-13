@@ -11,7 +11,7 @@ import Slider from '@react-native-community/slider';
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
-import type { RadarControlsActions } from './RadarControls';
+import type { RadarControlsActions } from '../types';
 import type { Style3d } from '../radarScreenUi.store';
 import type { PresetKey, ViewMode } from '../types';
 

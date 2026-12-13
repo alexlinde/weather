@@ -14,7 +14,8 @@ const mockController = { jumpTo: mockJumpTo, camera: { getZoom: () => 7 } };
 jest.mock('./useRadarController', () => ({
   useRadarController: (opts: Record<string, unknown>) => (mockControllerOpts.push(opts), {
     controller: mockController,
-    frame: { index: 0, total: 0 },
+    frame: { index: 0, total: 3, timestamp: '2026-01-01T12:00:00Z', isGap: false, gapMinutes: 0 },
+    timestamps: [],
     playing: false,
     viewMode: 'composite',
     product: 'reflectivity',
@@ -27,12 +28,11 @@ jest.mock('./useRadarController', () => ({
     warningCount: 0,
     dbzMin: 5,
     dbzMax: 75,
-    actions: { resetView: mockResetView },
+    actions: { resetView: mockResetView, seek: jest.fn(), togglePlay: jest.fn() },
     status: { state: 'ok' },
   }),
 }));
 jest.mock('./RadarSurface', () => ({ RadarSurface: () => null }));
-jest.mock('./components/RadarControls', () => ({ RadarControls: () => null }));
 
 import { RadarMap } from './RadarMap';
 
@@ -56,6 +56,18 @@ describe('RadarMap reset and return from the full screen', () => {
   it('asks the controller to stop playback when the dashboard map becomes active again', async () => {
     await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
     expect(mockControllerOpts[0]).toMatchObject({ pauseOnResume: true });
+  });
+});
+
+describe('RadarMap timeline', () => {
+  it('renders the shared timeline bar with step buttons and the frame time in the status chip', async () => {
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
+    expect(screen.getByTestId('radar-timeline-bar')).toBeTruthy();
+    expect(screen.getByTestId('radar-step-back')).toBeTruthy();
+    expect(screen.getByTestId('radar-step-forward')).toBeTruthy();
+    expect(screen.getByTestId('radar-play-pause')).toBeTruthy();
+    expect(screen.getByTestId('radar-timestamp')).toBeTruthy();
+    expect(screen.getByTestId('radar-frame-age')).toBeTruthy();
   });
 });
 

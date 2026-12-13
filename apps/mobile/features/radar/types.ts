@@ -5,6 +5,21 @@
 export type ViewMode = 'composite' | '3d' | 'volume';
 export type PresetKey = 'all' | 'precip' | 'severe' | 'custom';
 
+import type { ProductId } from './radarProducts.utils';
+
+/** Controller actions the radar chrome calls (from `useRadarController`). */
+export interface RadarControlsActions {
+  togglePlay: () => void;
+  seek: (idx: number) => void;
+  setMode: (mode: ViewMode) => void;
+  setPreset: (key: PresetKey) => void;
+  setOpacity: (val: number) => void;
+  setVerticalExaggeration: (val: number) => void;
+  setDbzRange: (min: number, max: number) => void;
+  setProduct?: (id: ProductId) => void;
+  toggleWarnings?: () => void;
+}
+
 export interface GeoBounds {
   north: number;
   south: number;

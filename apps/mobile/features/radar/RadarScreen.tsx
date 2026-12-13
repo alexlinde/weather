@@ -42,7 +42,7 @@ import { RadarTopBar } from './components/RadarTopBar';
 import { scrimPanel, useThemedStyles } from './components/radarChrome';
 import { RadarSurface } from './RadarSurface';
 import { DASHBOARD_RADAR_ZOOM } from './RadarMap';
-import { hapticTick } from './haptics';
+import { useRadarStep } from './useRadarStep';
 import { useRadarController } from './useRadarController';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
@@ -51,7 +51,6 @@ import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
 import { isDefaultOrientation } from './radarOrientation.utils';
 import { escapeTarget, toggled3dMode, useRadarScreenUiStore, type Style3d } from './radarScreenUi.store';
-import { stepFrameIndex } from './radarTimeline.utils';
 import {
   ALERT_POINT_ZOOM,
   parseRadarParams,
@@ -214,13 +213,7 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
-  const step = (delta: -1 | 1) => {
-    const f = radar.frame;
-    const next = stepFrameIndex(f.index, delta, f.total);
-    if (next === f.index && !radar.playing) return;
-    actions.seek(next);
-    hapticTick();
-  };
+  const step = useRadarStep(radar.frame, radar.playing, actions.seek);
   const toggle3d = () => actions.setMode(toggled3dMode(radar.viewMode, style3d));
   const selectStyle3d = (s: Style3d) => {
     ui().setStyle3d(s);

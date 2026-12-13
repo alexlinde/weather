@@ -1,9 +1,9 @@
 /**
- * Radar screen timeline: step back, play / pause, step forward, then a
+ * Radar timeline (radar screen and dashboard map): step back, play / pause, step forward, then a
  * scrubber filling the rest of the row: a tick per frame (per 10 min for long
  * loops; gap frames taller, in `danger`), the loop's start time left-aligned
- * under its left end and "now" right-aligned under the newest end. The frame
- * time is in the top bar.
+ * under its left end and "now" right-aligned under the newest end.  The frame
+ * time is not shown here (the top bar / the dashboard status chip carry it).
  *
  * The scrubber uses the responder system (no slider): children ignore
  * pointers, so `locationX` is relative to the track on web and native.
