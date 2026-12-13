@@ -23,12 +23,20 @@ import { frameTimeLabel, makeRadarStep } from './radarTimeline.utils';
 import { productChipLabel } from './radarProducts.utils';
 import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
+import type { DashboardLayout } from '../weather/useDashboardLayout';
 import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
 
 export const DASHBOARD_RADAR_ZOOM = 7;
 
-/** Dashboard radar height: ~40 % of the window, 300–440 px. */
-export function dashboardRadarHeight(windowHeight: number): number {
+/** Dashboard timeline bar max width: anchored left like the radar screen's bars (phones are narrower). */
+export const DASHBOARD_CONTROLS_MAX_W = 560;
+
+/**
+ * Dashboard radar height: phone layout ~40 % of the window, 300–440 px;
+ * desktop layout (web ≥ 1024, full-width map) ~55 %, 420–640 px.
+ */
+export function dashboardRadarHeight(windowHeight: number, layout: DashboardLayout = 'phone'): number {
+  if (layout === 'desktop') return Math.round(Math.max(420, Math.min(640, windowHeight * 0.55)));
   return Math.round(Math.max(300, Math.min(440, windowHeight * 0.4)));
 }
 
@@ -235,6 +243,7 @@ function makeStyles(c: Palette) {
       position: 'absolute',
       left: 6,
       right: 6,
+      maxWidth: DASHBOARD_CONTROLS_MAX_W,
       bottom: 6,
       borderRadius: 10,
       paddingHorizontal: 6,

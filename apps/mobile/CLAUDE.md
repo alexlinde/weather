@@ -24,7 +24,7 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
    sunset, Tonight + Tomorrow after; phrases wrap inside their column. Then
    `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart when wet. No day length anywhere.
-5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`; a reset button
+5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440; desktop 420–640), expand → `/radar`; a reset button
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
    echo filter / opacity / vertical scale, no pin, paused on the latest frame; the Warnings toggle is kept). The
    dashboard map never carries playback over from the radar screen (`pauseOnResume`: on regaining focus, and on
@@ -46,6 +46,18 @@ a hand at the location's time from the forecast's UTC offset; times listed on th
 glyph + phase under the dial; helpers `sunMoonDial` / `dialAngle`). First / last light are civil twilight (sun 6° below the
 horizon), computed on the client (`civilTwilight` / `solarCrossings` in `weather.utils.ts`): the forecast has no twilight times) and `HistoryChart`. Sun and moon times are not in the top section. (The
 Station section was removed: the top section shows every station value.)
+
+Desktop (web ≥ 1024, `useDashboardLayout` in `features/weather/`, `DESKTOP_LAYOUT_PX`; separate from the radar screen's
+768 `WIDE_LAYOUT_PX`): `DashboardGrid` lays the same modules out in rows, content capped at 1280 and centered (the phone
+layout caps at 720, centered; phones are unchanged). Rows: header, alert rows, error banner (full width); hero + today
+block (with nowcast) | `ForecastList` (1:1 columns, top-aligned); `RadarMap` full width (`dashboardRadarHeight(h, 'desktop')`:
+55 % of the window, 420–640; the map's timeline bar is capped at 560, anchored left); `HourlySection`; `SunMoonSection` |
+`HistoryChart`. Modules keep their own 16 px margins (32 px gutter). Charts size to their measured container
+(`onLayout`; the window width is only a first-frame fallback, clipped). Stable tree rule: both layouts render the same children at the same positions (rows only
+switch flexDirection), so crossing 1024 never remounts the map (a remount disposes its GL context and forces context
+loss on web); only the stateless `ForecastList` moves (top row's right column on desktop, start of the bottom row on
+phone, which keeps the phone order). iPad gets the phone layout by design: drop the `Platform.OS === 'web'` test in
+`dashboardLayoutFor` to give it the grid.
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
@@ -179,4 +191,4 @@ The settings (Appearance, Units, push alerts, Help) are on the Settings screen (
 
 ## Testing
 
-Co-locate tests (`Name.test.tsx`, `x.store.test.ts`) for new components and stores, and use `testID` on interactive/assertable elements. Not every existing component has a test yet (e.g. `HistoryChart`, radar components).
+Co-locate tests (`Name.test.tsx`, `x.store.test.ts`) for new components and stores, and use `testID` on interactive/assertable elements. Not every existing component has a test yet (e.g. radar components).

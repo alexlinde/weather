@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { useRadarViewStore } from './radarView.store';
 
@@ -34,7 +35,7 @@ jest.mock('./useRadarController', () => ({
 }));
 jest.mock('./RadarSurface', () => ({ RadarSurface: () => null }));
 
-import { RadarMap } from './RadarMap';
+import { DASHBOARD_CONTROLS_MAX_W, dashboardRadarHeight, RadarMap } from './RadarMap';
 
 beforeEach(() => {
   useRadarViewStore.getState().reset();
@@ -108,5 +109,31 @@ describe('RadarMap mounting for another location', () => {
     useRadarViewStore.getState().centerOnLocation('home', { lng: -119, lat: 39 }, 9);
     await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
     expect(useRadarViewStore.getState()).toMatchObject({ center: { lng: -119, lat: 39 }, zoom: 9 });
+  });
+});
+
+describe('dashboardRadarHeight', () => {
+  it('phone layout: 40 % of the window, 300–440 (default)', () => {
+    expect(dashboardRadarHeight(667)).toBe(300);
+    expect(dashboardRadarHeight(844)).toBe(338);
+    expect(dashboardRadarHeight(932)).toBe(373);
+    expect(dashboardRadarHeight(1400)).toBe(440);
+    expect(dashboardRadarHeight(844, 'phone')).toBe(338);
+  });
+
+  it('desktop layout: 55 % of the window, 420–640', () => {
+    expect(dashboardRadarHeight(700, 'desktop')).toBe(420);
+    expect(dashboardRadarHeight(900, 'desktop')).toBe(495);
+    expect(dashboardRadarHeight(1080, 'desktop')).toBe(594);
+    expect(dashboardRadarHeight(1440, 'desktop')).toBe(640);
+  });
+});
+
+describe('RadarMap controls width', () => {
+  it('caps the timeline bar at 560 px, anchored left', async () => {
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" />);
+    const style = StyleSheet.flatten(screen.getByTestId('radar-inline-controls').props.style);
+    expect(DASHBOARD_CONTROLS_MAX_W).toBe(560);
+    expect(style).toMatchObject({ position: 'absolute', left: 6, right: 6, maxWidth: 560 });
   });
 });

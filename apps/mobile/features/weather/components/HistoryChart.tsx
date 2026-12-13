@@ -1,4 +1,5 @@
-import { View, Text, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { View, Text, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Line, Circle, Text as SvgText, G } from 'react-native-svg';
 import type { HistoryDay } from '@weather-cloud/shared';
 import { rainDecimals, rainUnit, type Units } from '../weather.utils';
@@ -17,14 +18,17 @@ const PADDING = { top: 12, bottom: 24, left: 40, right: 12 };
 const BAR_GAP = 6;
 
 export function HistoryChart({ history, currentTemp, units, testID }: HistoryChartProps) {
-  const { width } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  // The chart's own width (it sits in a column on the desktop layout); the
+  // window minus margins until the first layout.
+  const [measured, setMeasured] = useState(0);
   const { colors } = useTheme();
 
   // Filter out days with no data
   const validDays = history.filter((d) => d.tempHigh !== null || d.tempLow !== null);
   if (validDays.length === 0) return null;
 
-  const chartW = width - 32; // mx-4 = 16px each side
+  const chartW = measured > 0 ? measured : windowWidth - 32; // mx-4 = 16px each side
   const innerW = chartW - PADDING.left - PADDING.right;
   const innerH = CHART_HEIGHT - PADDING.top - PADDING.bottom;
   const barW = Math.floor((innerW - BAR_GAP * (validDays.length - 1)) / validDays.length);
@@ -51,8 +55,12 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
   return (
     <View className="mb-4" testID={testID}>
       <SectionHeader title="7-day temperature history" />
-      <View className="mx-4 overflow-hidden rounded-lg bg-surface">
-        <Svg width={chartW} height={CHART_HEIGHT + 4} viewBox={`0 0 ${chartW} ${CHART_HEIGHT + 4}`}>
+      <View
+        className="mx-4 overflow-hidden rounded-lg bg-surface"
+        onLayout={(e: LayoutChangeEvent) => setMeasured(e.nativeEvent.layout.width)}
+        testID="history-chart-box"
+      >
+        <Svg testID="history-svg" width={chartW} height={CHART_HEIGHT + 4} viewBox={`0 0 ${chartW} ${CHART_HEIGHT + 4}`}>
           <G x={PADDING.left} y={PADDING.top}>
             {/* Y-axis grid lines and labels */}
             {ticks.map((t) => {

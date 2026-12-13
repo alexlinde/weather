@@ -1,0 +1,141 @@
+/**
+ * Light render of the dashboard route (`app/index.tsx`) with its modules
+ * stubbed: the layout follows the window, and the GL map survives a resize
+ * across the desktop breakpoint (a remount would dispose its GL context).
+ */
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import { render, screen, within } from '@testing-library/react-native';
+import { Platform } from 'react-native';
+import type { ForecastDay } from '@weather-cloud/shared';
+
+import { EMPTY_LOCATION_WEATHER, useWeatherStore } from './weather.store';
+import { useLocationsStore } from '../locations/locations.store';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+const mockWindow = { width: 1280, height: 900 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWindow.width, height: mockWindow.height, scale: 2, fontScale: 1 }),
+}));
+
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
+
+const mockMap = { mounts: 0, unmounts: 0, heights: [] as number[] };
+jest.mock('../radar/RadarMap', () => {
+  const { useEffect: useMountEffect } = require('react');
+  const { View: MockView } = require('react-native');
+  return {
+    dashboardRadarHeight: (_h: number, layout?: string) => (layout === 'desktop' ? 600 : 300),
+    RadarMap: ({ height, testID }: { height: number; testID?: string }) => {
+      mockMap.heights.push(height);
+      useMountEffect(() => {
+        mockMap.mounts += 1;
+        return () => {
+          mockMap.unmounts += 1;
+        };
+      }, []);
+      return <MockView testID={testID} />;
+    },
+  };
+});
+
+function mockStub(name: string) {
+  const { View: MockView } = require('react-native');
+  return { [name]: ({ testID }: { testID?: string }) => <MockView testID={testID} /> };
+}
+jest.mock('./components/HeroModule', () => mockStub('HeroModule'));
+jest.mock('./components/TodayBlock', () => mockStub('TodayBlock'));
+jest.mock('./components/ForecastList', () => mockStub('ForecastList'));
+jest.mock('./components/HistoryChart', () => mockStub('HistoryChart'));
+jest.mock('./components/SunMoonSection', () => mockStub('SunMoonSection'));
+jest.mock('../locations/components/LocationHeader', () => mockStub('LocationHeader'));
+jest.mock('../alerts/components/AlertRows', () => mockStub('AlertRows'));
+jest.mock('../nowcast/components/NowcastCard', () => mockStub('NowcastCard'));
+jest.mock('../hourly/components/HourlySection', () => mockStub('HourlySection'));
+jest.mock('../alerts/usePointAlerts', () => ({ usePointAlerts: () => [] }));
+
+import WeatherScreen from '../../app/index';
+
+const day: ForecastDay = {
+  dayOfWeek: 'Saturday',
+  validDate: '2026-12-12',
+  dayIcon: 32,
+  dayPhrase: 'Sunny',
+  dayPrecipChance: 0,
+  dayTemp: 45,
+  dayHumidity: null,
+  dayWindSpeed: null,
+  dayWindDir: null,
+  nightIcon: 31,
+  nightPhrase: 'Clear',
+  nightPrecipChance: 0,
+  nightTemp: 22,
+  nightHumidity: null,
+  nightWindSpeed: null,
+  nightWindDir: null,
+  tempHigh: 45,
+  tempLow: 22,
+  sunrise: null,
+  sunset: null,
+  moonPhase: null,
+};
+
+beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'web');
+  mockWindow.width = 1280;
+  mockMap.mounts = 0;
+  mockMap.unmounts = 0;
+  mockMap.heights.length = 0;
+  useLocationsStore.setState({ hasHydrated: true });
+  useWeatherStore.setState({
+    hasHydrated: true,
+    fetchLocation: async () => {},
+    byLocation: { home: { ...EMPTY_LOCATION_WEATHER, forecast: [day], units: 'e', lastUpdated: Date.now() } },
+  });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+/** Stubbed module ids in document order. */
+function order(): string[] {
+  const ids = ['location-header', 'alert-rows', 'today-block', 'forecast-list', 'radar-map', 'hourly-section', 'sun-moon'];
+  return screen
+    .getAllByTestId(new RegExp(`^(${ids.join('|')})$`))
+    .map((el) => String(el.props.testID));
+}
+
+describe('dashboard layout', () => {
+  it('desktop (web, 1280): forecast beside the top section, map below at the desktop height', async () => {
+    await render(<WeatherScreen />);
+    expect(within(screen.getByTestId('dashboard-top-right')).getByTestId('forecast-list')).toBeTruthy();
+    expect(within(screen.getByTestId('dashboard-top-left')).getByTestId('today-block')).toBeTruthy();
+    expect(order()).toEqual(['location-header', 'alert-rows', 'today-block', 'forecast-list', 'radar-map', 'hourly-section', 'sun-moon']);
+    expect(mockMap.heights.at(-1)).toBe(600);
+  });
+
+  it('phone (web, 800): today’s single-column order', async () => {
+    mockWindow.width = 800;
+    await render(<WeatherScreen />);
+    expect(screen.queryByTestId('dashboard-top-right')).toBeNull();
+    expect(order()).toEqual(['location-header', 'alert-rows', 'today-block', 'radar-map', 'hourly-section', 'forecast-list', 'sun-moon']);
+    expect(mockMap.heights.at(-1)).toBe(300);
+  });
+
+  it('keeps the same map instance when the window shrinks from 1280 to 800 and back', async () => {
+    const { rerender } = await render(<WeatherScreen />);
+    expect(screen.getByTestId('dashboard-top-right')).toBeTruthy();
+    mockWindow.width = 800;
+    await rerender(<WeatherScreen />);
+    expect(screen.queryByTestId('dashboard-top-right')).toBeNull();
+    mockWindow.width = 1280;
+    await rerender(<WeatherScreen />);
+    expect(screen.getByTestId('dashboard-top-right')).toBeTruthy();
+    expect(mockMap.mounts).toBe(1);
+    expect(mockMap.unmounts).toBe(0);
+  });
+});

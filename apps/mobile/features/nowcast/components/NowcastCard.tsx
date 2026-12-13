@@ -146,7 +146,7 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
         )}
       </View>
       {data && wet && (
-        <View className="ml-6 mt-1" onLayout={onLayout}>
+        <View className="ml-6 mt-1 overflow-hidden" onLayout={onLayout}>
           <NowcastChart
             data={data}
             width={width > 0 ? width : Math.max(120, windowWidth - 56)}

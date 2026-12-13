@@ -9,6 +9,8 @@ import { HeroModule } from '../features/weather/components/HeroModule';
 import { TodayBlock } from '../features/weather/components/TodayBlock';
 import { ForecastList } from '../features/weather/components/ForecastList';
 import { HistoryChart } from '../features/weather/components/HistoryChart';
+import { DashboardGrid } from '../features/weather/components/DashboardGrid';
+import { useDashboardLayout } from '../features/weather/useDashboardLayout';
 import { SunMoonSection } from '../features/weather/components/SunMoonSection';
 import { todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
@@ -45,6 +47,8 @@ export default function WeatherScreen() {
   const { height: windowHeight } = useWindowDimensions();
   // Locked while a map gesture (two-finger pan, pinch, pin drag) is active.
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  const onMapInteraction = useCallback((active: boolean) => setScrollEnabled(!active), []);
+  const layout = useDashboardLayout();
 
   const lat = location.lat ?? current?.lat ?? null;
   const lon = location.lon ?? current?.lon ?? null;
@@ -122,7 +126,7 @@ export default function WeatherScreen() {
     <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="pb-8"
+        contentContainerClassName="items-center pb-8"
         scrollEnabled={scrollEnabled}
         refreshControl={
           <RefreshControl
@@ -135,72 +139,79 @@ export default function WeatherScreen() {
         }
         testID="weather-scroll"
       >
-        <LocationHeader
-          name={location.name}
-          alertCount={alerts.length}
-          alertColor={alerts[0] ? alertColor(alerts[0].event, alerts[0].severity) : undefined}
-          alertsExpanded={alertsExpanded}
-          onToggleAlerts={() => setAlertsExpanded(!alertsExpanded)}
-          testID="location-header"
+        <DashboardGrid
+          layout={layout}
+          header={
+            <LocationHeader
+              name={location.name}
+              alertCount={alerts.length}
+              alertColor={alerts[0] ? alertColor(alerts[0].event, alerts[0].severity) : undefined}
+              alertsExpanded={alertsExpanded}
+              onToggleAlerts={() => setAlertsExpanded(!alertsExpanded)}
+              testID="location-header"
+            />
+          }
+          alerts={<AlertRows alerts={alerts} expanded={alertsExpanded} testID="alert-rows" />}
+          error={
+            error ? (
+              <View className="mx-4 mt-1 rounded-lg border border-danger px-3 py-2" testID="location-error-banner">
+                <Text className="text-label text-danger">{error}</Text>
+              </View>
+            ) : null
+          }
+          hero={
+            current ? (
+              <HeroModule
+                current={current}
+                units={units}
+                condition={todayCondition(forecast[0], now)}
+                trend={trend?.dir ?? null}
+                now={now}
+                topGap={alerts.length > 0 || error ? 8 : 4}
+                testID="hero-module"
+              />
+            ) : null
+          }
+          today={
+            <TodayBlock
+              forecast={forecast}
+              now={now}
+              units={units}
+              nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
+              testID="today-block"
+            />
+          }
+          forecast={forecast.length > 0 ? <ForecastList forecast={forecast} units={units} testID="forecast-list" /> : null}
+          map={
+            <RadarMap
+              lat={lat ?? 39.7}
+              lon={lon ?? -104.9}
+              locationKey={location.id}
+              height={dashboardRadarHeight(windowHeight, layout)}
+              active={focused}
+              onExpand={openRadar}
+              onInteraction={onMapInteraction}
+              testID="radar-map"
+            />
+          }
+          hourly={
+            <HourlySection
+              locationId={location.id}
+              lat={lat}
+              lon={lon}
+              units={units}
+              stationId={current?.stationId ?? null}
+              nowMs={now}
+              testID="hourly-section"
+            />
+          }
+          sunMoon={<SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />}
+          history={
+            history.length > 0 ? (
+              <HistoryChart history={history} currentTemp={current?.temp ?? null} units={units} testID="history-chart" />
+            ) : null
+          }
         />
-        <AlertRows alerts={alerts} expanded={alertsExpanded} testID="alert-rows" />
-        {error && (
-          <View
-            className="mx-4 mt-1 rounded-lg border border-danger px-3 py-2"
-            testID="location-error-banner"
-          >
-            <Text className="text-label text-danger">{error}</Text>
-          </View>
-        )}
-        {current && (
-          <HeroModule
-            current={current}
-            units={units}
-            condition={todayCondition(forecast[0], now)}
-            trend={trend?.dir ?? null}
-            now={now}
-            topGap={alerts.length > 0 || error ? 8 : 4}
-            testID="hero-module"
-          />
-        )}
-        <TodayBlock
-          forecast={forecast}
-          now={now}
-          units={units}
-          nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
-          testID="today-block"
-        />
-        <View className="mt-3 mb-4">
-          <RadarMap
-            lat={lat ?? 39.7}
-            lon={lon ?? -104.9}
-            locationKey={location.id}
-            height={dashboardRadarHeight(windowHeight)}
-            active={focused}
-            onExpand={openRadar}
-            onInteraction={(active) => setScrollEnabled(!active)}
-            testID="radar-map"
-          />
-        </View>
-        <HourlySection
-          locationId={location.id}
-          lat={lat}
-          lon={lon}
-          units={units}
-          stationId={current?.stationId ?? null}
-          nowMs={now}
-          testID="hourly-section"
-        />
-        {forecast.length > 0 && <ForecastList forecast={forecast} units={units} testID="forecast-list" />}
-        <SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />
-        {history.length > 0 && (
-          <HistoryChart
-            history={history}
-            currentTemp={current?.temp ?? null}
-            units={units}
-            testID="history-chart"
-          />
-        )}
       </ScrollView>
     </SafeAreaView>
   );
