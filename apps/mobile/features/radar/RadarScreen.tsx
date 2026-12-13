@@ -42,8 +42,8 @@ import { RadarTopBar } from './components/RadarTopBar';
 import { scrimPanel, useThemedStyles } from './components/radarChrome';
 import { RadarSurface } from './RadarSurface';
 import { DASHBOARD_RADAR_ZOOM } from './RadarMap';
-import { useRadarStep } from './useRadarStep';
 import { useRadarController } from './useRadarController';
+import { makeRadarStep } from './radarTimeline.utils';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
 import { productForUnits } from './radarLegendStrip.utils';
@@ -213,7 +213,7 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
-  const step = useRadarStep(radar.frame, radar.playing, actions.seek);
+  const step = makeRadarStep(radar.frame, radar.playing, actions.seek);
   const toggle3d = () => actions.setMode(toggled3dMode(radar.viewMode, style3d));
   const selectStyle3d = (s: Style3d) => {
     ui().setStyle3d(s);

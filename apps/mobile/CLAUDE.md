@@ -23,7 +23,7 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
 4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 32 / amount 64 / H|L 56 / phrase flex; amount = drop or snowflake + value,
    one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
    sunset, Tonight + Tomorrow after; phrases wrap inside their column. Then
-   `NowcastCard`: one line (no radar age: the radar timeline has it), 40 pt chart when wet. No day length anywhere.
+   `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440), expand → `/radar`; a reset button
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
    echo filter / opacity / vertical scale, no pin, paused on the latest frame; the Warnings toggle is kept). The
@@ -42,7 +42,7 @@ refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first ro
 own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
-a hand at the location's time from the forecast's UTC offset; times listed on the right (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon
+a hand at the location's time from the forecast's UTC offset; times listed on the right, right-aligned in a tabular-figure column (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon
 glyph + phase under the dial; helpers `sunMoonDial` / `dialAngle`). First / last light are civil twilight (sun 6° below the
 horizon), computed on the client (`civilTwilight` / `solarCrossings` in `weather.utils.ts`): the forecast has no twilight times) and `HistoryChart`. Sun and moon times are not in the top section. (The
 Station section was removed: the top section shows every station value.)

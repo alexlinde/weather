@@ -38,7 +38,6 @@ import {
   spokenTempUnit,
   tempUnit,
   unitLabels,
-  UNIT_LABELS,
 } from './weather.utils';
 
 const current: CurrentObservation = {
@@ -127,7 +126,7 @@ describe('unit helpers', () => {
     expect(ALL_UNITS).toEqual(['e', 'm', 'h']);
     expect(ALL_UNITS.every(isUnits)).toBe(true);
     expect([isUnits('x'), isUnits(undefined), isUnits(null), isUnits('E')]).toEqual([false, false, false, false]);
-    for (const u of ALL_UNITS) expect(UNIT_LABELS[u]).toEqual(unitLabels(u));
+    for (const u of ALL_UNITS) expect(unitLabels(u)).toMatchObject({ precip: rainUnit(u), precipRate: rainRateUnit(u), snow: snowUnit(u) });
   });
 
   it('formats British observations: mph wind, hPa and mm in the strip', () => {

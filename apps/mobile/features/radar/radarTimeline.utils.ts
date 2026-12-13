@@ -6,6 +6,7 @@
  * time labels are interpolated between the frames around them.
  */
 import { formatTimestamp } from './RadarEngine';
+import { hapticTick } from './haptics';
 import type { FrameUpdate, TimestampEntry } from './types';
 
 export interface TimelineTick {
@@ -64,4 +65,22 @@ export function indexAtFraction(f: number, total: number): number {
 export function frameTimeLabel(frame: Pick<FrameUpdate, 'timestamp' | 'isGap' | 'gapMinutes'>): string {
   const t = formatTimestamp(frame.timestamp);
   return frame.isGap && frame.gapMinutes ? `${t} (+${frame.gapMinutes}m)` : t;
+}
+
+/**
+ * Frame stepping shared by the dashboard map and the radar screen: one frame back / forward
+ * through the controller's `seek`, with a haptic tick. At a loop end it is a no-op unless the
+ * loop is playing (then it pauses on that frame via the seek).
+ */
+export function makeRadarStep(
+  frame: Pick<FrameUpdate, 'index' | 'total'>,
+  playing: boolean,
+  seek: (index: number) => void,
+): (delta: -1 | 1) => void {
+  return (delta) => {
+    const next = stepFrameIndex(frame.index, delta, frame.total);
+    if (next === frame.index && !playing) return;
+    seek(next);
+    hapticTick();
+  };
 }

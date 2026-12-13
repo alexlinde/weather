@@ -92,14 +92,16 @@ function TimeRow({
         }}
       />
       <Text className="ml-2 w-20 text-label text-text-2">{label}</Text>
-      {time ? (
-        <Text className="text-label text-text-1">
-          <Text style={TNUM} >{time.time}</Text>
-          <Text className="text-caption text-text-2">{` ${time.period}`}</Text>
-        </Text>
-      ) : (
-        <Text style={TNUM} className="text-label text-text-3">—</Text>
-      )}
+      <View className="flex-1 items-end">
+        {time ? (
+          <Text className="text-label text-text-1" style={{ textAlign: 'right' }}>
+            <Text style={TNUM}>{time.time}</Text>
+            <Text className="text-caption text-text-2">{` ${time.period}`}</Text>
+          </Text>
+        ) : (
+          <Text style={[TNUM, { textAlign: 'right' }]} className="text-label text-text-3">—</Text>
+        )}
+      </View>
     </View>
   );
 }

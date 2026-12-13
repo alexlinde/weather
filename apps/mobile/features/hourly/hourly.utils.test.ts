@@ -4,7 +4,7 @@ import {
   FUTURE_HOURS,
   PAST_HOURS,
   buildModel,
-  GUST_MARGIN,
+  gustMargin,
   cellText,
   deltaIsStrong,
   formatDelta,
@@ -146,7 +146,7 @@ describe('readout formatting', () => {
   });
 
   it('formats wind: direction, Calm, gust only when it beats the speed by 5 mph / 8 km/h', () => {
-    expect(GUST_MARGIN).toEqual({ e: 5, m: 8, h: 5 });
+    expect([gustMargin('e'), gustMargin('m'), gustMargin('h')]).toEqual([5, 8, 5]);
     expect(windCell(8, 13, 90, 'h')?.gust).toBe('13'); // British: +5 mph
     expect(windCell(12, 24, 205, 'e')).toEqual({ text: '12', dir: 'SSW', gust: '24' });
     expect(cellText(windCell(12, 24, 205, 'e')!)).toBe('SSW 12 G 24');

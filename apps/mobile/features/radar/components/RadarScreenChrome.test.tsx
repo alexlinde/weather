@@ -224,6 +224,33 @@ describe('RadarTimeline', () => {
     expect(screen.getByTestId('radar-timeline').props.accessibilityRole).toBe('adjustable');
   });
 
+  it('reports scrubbing: true on grant, false on release or terminate (never stuck)', async () => {
+    const onScrubbing = jest.fn();
+    const onSeek = jest.fn();
+    await render(
+      <RadarTimeline
+        frame={frame({ timestamp: ts[1].timestamp })}
+        timestamps={ts}
+        playing={false}
+        onTogglePlay={jest.fn()}
+        onSeek={onSeek}
+        onStep={jest.fn()}
+        onScrubbing={onScrubbing}
+      />,
+    );
+    const bar = screen.getByTestId('radar-timeline');
+    const ev = { nativeEvent: { locationX: 0 } };
+    await fireEvent(bar, 'responderGrant', ev);
+    expect(onScrubbing.mock.calls).toEqual([[true]]);
+    await fireEvent(bar, 'responderRelease', ev);
+    expect(onScrubbing.mock.calls).toEqual([[true], [false]]);
+    await fireEvent(bar, 'responderGrant', ev);
+    await fireEvent(bar, 'responderTerminate', ev);
+    expect(onScrubbing.mock.calls).toEqual([[true], [false], [true], [false]]);
+    await fireEvent(bar, 'responderTerminate', ev); // a stray second end does not re-fire
+    expect(onScrubbing).toHaveBeenCalledTimes(4);
+  });
+
   it('gives screen readers the frame time, with the gap annotation', async () => {
     await render(
       <RadarTimeline

@@ -8,9 +8,10 @@
  * The scrubber uses the responder system (no slider): children ignore
  * pointers, so `locationX` is relative to the track on web and native.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   View,
+  Platform,
   Text,
   TouchableOpacity,
   StyleSheet,
@@ -34,6 +35,11 @@ export interface RadarTimelineProps {
   onSeek: (index: number) => void;
   /** Step by ±1 (haptic tick is the caller's). */
   onStep: (delta: -1 | 1) => void;
+  /**
+   * Fired true when a scrub starts (responder grant) and false when it ends (release or terminate).
+   * The dashboard uses it to lock the page scroll; the radar screen omits it.
+   */
+  onScrubbing?: (active: boolean) => void;
   testID?: string;
 }
 
@@ -47,6 +53,7 @@ export function RadarTimeline({
   onTogglePlay,
   onSeek,
   onStep,
+  onScrubbing,
   testID = 'radar-timeline-bar',
 }: RadarTimelineProps) {
   const { styles, colors: c } = useThemedStyles(makeStyles);
@@ -57,6 +64,13 @@ export function RadarTimeline({
   const total = frame.total;
   const pos = total > 1 ? frame.index / (total - 1) : 1;
 
+  // The lock is released exactly once per grant, whichever of release / terminate arrives.
+  const scrubbing = useRef(false);
+  const setScrubbing = (active: boolean) => {
+    if (scrubbing.current === active) return;
+    scrubbing.current = active;
+    onScrubbing?.(active);
+  };
   const seekAt = (e: GestureResponderEvent) => {
     if (total < 2 || inner <= 0) return;
     const idx = indexAtFraction((e.nativeEvent.locationX - PAD) / inner, total);
@@ -102,13 +116,18 @@ export function RadarTimeline({
       </TouchableOpacity>
 
       <View
-        style={styles.scrubber}
+        style={[styles.scrubber, WEB_NO_PAN]}
         onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
-        onResponderGrant={seekAt}
+        onResponderGrant={(e) => {
+          setScrubbing(true);
+          seekAt(e);
+        }}
         onResponderMove={seekAt}
+        onResponderRelease={() => setScrubbing(false)}
+        onResponderTerminate={() => setScrubbing(false)}
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Radar timeline"
@@ -141,6 +160,8 @@ export function RadarTimeline({
   );
 }
 
+// Web: touch scrubbing must not pan the page (RN-web passes touchAction through to CSS).
+const WEB_NO_PAN = Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null;
 const HIT = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 const TRACK_Y = 16;
 

@@ -71,7 +71,7 @@ If an update uses a native API the installed build lacks it will crash: when in 
 ## Push alerts
 
 The device needs a build with the push credentials (the `development-device` / `production` builds; not Expo Go).
-After `eas init`: build, install, turn on the switch on the Locations screen, then "Send test notification".
+After `eas init`: build, install, turn on the switch on the Settings screen (gear), then "Send test notification".
 Backend side: `docs/CLOUD.md` and the Push section of `CLAUDE.md`.
 
 ## Basemap on native

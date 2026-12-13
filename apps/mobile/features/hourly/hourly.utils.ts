@@ -259,9 +259,6 @@ export function gustMargin(units: Units): number {
   return imperialSpeed(units) ? 5 : 8;
 }
 
-/** Prefer `gustMargin(units)`. */
-export const GUST_MARGIN: Readonly<Record<Units, number>> = { e: gustMargin('e'), m: gustMargin('m'), h: gustMargin('h') };
-
 /** A table cell: the text, plus wind parts that are styled apart; `zero` renders in text-2. */
 export interface Cell {
   text: string;

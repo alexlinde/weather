@@ -263,13 +263,6 @@ export function unitLabels(u: Units): UnitLabels {
   };
 }
 
-/** Unit labels per setting (prefer `unitLabels(u)` / the per-quantity helpers). */
-export const UNIT_LABELS: Readonly<Record<Units, UnitLabels>> = {
-  e: unitLabels('e'),
-  m: unitLabels('m'),
-  h: unitLabels('h'),
-};
-
 // ── Formatting ──────────────────────────────────────────────────────────────
 
 /** U+2212 MINUS SIGN: typographic minus for negative values. */
@@ -476,10 +469,6 @@ export function formatSnowRange(r: string | null | undefined): string | null {
   if (!t) return null;
   return t.replace(/\s+/g, '').replace(/(\d)-(\d)/, '$1–$2');
 }
-
-/** Prefer `rainUnit(u)` / `snowUnit(u)`. */
-export const RAIN_UNIT: Readonly<Record<Units, string>> = { e: 'in', m: 'mm', h: 'mm' };
-export const SNOW_UNIT: Readonly<Record<Units, string>> = { e: 'in', m: 'cm', h: 'cm' };
 
 /**
  * One amount for a day part: snow when any is forecast (the range when the

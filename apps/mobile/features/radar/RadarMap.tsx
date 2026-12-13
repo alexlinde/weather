@@ -17,10 +17,9 @@ import { RadarTimeline } from './components/RadarTimeline';
 import { RadarSurface } from './RadarSurface';
 import { useRadarController } from './useRadarController';
 import { useRadarViewStore } from './radarView.store';
-import { useRadarStep } from './useRadarStep';
 import { useNow } from './useNow';
 import { formatFrameAge } from './radar.utils';
-import { frameTimeLabel } from './radarTimeline.utils';
+import { frameTimeLabel, makeRadarStep } from './radarTimeline.utils';
 import { productChipLabel } from './radarProducts.utils';
 import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
@@ -44,7 +43,7 @@ interface RadarMapProps {
   active?: boolean;
   /** Open the radar screen (the caller builds the route from the shared view). */
   onExpand?: () => void;
-  /** A map gesture is in progress (lock the page scroll meanwhile). */
+  /** A map gesture or a timeline scrub is in progress (lock the page scroll meanwhile). */
   onInteraction?: (active: boolean) => void;
   testID?: string;
   apiBase?: string;
@@ -88,7 +87,7 @@ export function RadarMap({
   };
   const styles = useThemedStyles(makeStyles);
   const [controlsHeight, setControlsHeight] = useState(0);
-  const step = useRadarStep(radar.frame, radar.playing, radar.actions.seek);
+  const step = makeRadarStep(radar.frame, radar.playing, radar.actions.seek);
   const now = useNow();
 
   // Switching location recenters the map (zoom kept). The location is usually
@@ -176,6 +175,7 @@ export function RadarMap({
             onTogglePlay={radar.actions.togglePlay}
             onSeek={radar.actions.seek}
             onStep={step}
+            onScrubbing={onInteraction}
           />
         </View>
       </GestureHandlerRootView>
