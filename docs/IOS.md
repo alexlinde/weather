@@ -39,6 +39,8 @@ eas submit --profile production --platform ios --latest
 
 `production` auto-increments the build number (`appVersionSource: remote`). The first submit asks for App Store
 Connect access (it can create the app record for `com.somefamilies.weather`).
+`eas.json` `submit.production.ios.ascAppId` (6846579871, the app's Apple ID in App Store Connect) lets submit run
+non-interactively, so one command does both: `eas build --profile production --platform ios --auto-submit --non-interactive`.
 
 In App Store Connect > TestFlight:
 - **Internal testers** (up to 100, must be users on your App Store Connect team with a role): available as soon as
