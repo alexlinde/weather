@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { WarningPolygon } from '../../alerts/alerts.utils';
 import { useLocationsStore } from '../../locations/locations.store';
+import { useWeatherStore } from '../../weather/weather.store';
 import { useWarningsStore } from '../../alerts/warnings.store';
 import type { RadarController } from '../RadarController';
 import { defaultRadarReadoutStore } from '../radarReadout.store';
@@ -106,6 +107,17 @@ describe('RadarReadout precision', () => {
     await render(<RadarReadout controller={controller} frameIndex={0} />);
     expect(screen.getByTestId('radar-readout-distance').props.children).toMatch(/^\d+ mi /);
     expect(screen.getByTestId('radar-readout-distance').props.children).not.toMatch(/\./);
+  });
+  it('uses kilometers when units are Metric', async () => {
+    useWeatherStore.setState({ units: 'm' });
+    useLocationsStore.setState({
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true }],
+      selectedId: 'home',
+    });
+    defaultRadarReadoutStore.getState().setPin({ lng: -95.5, lat: 35.5 });
+    await render(<RadarReadout controller={controller} frameIndex={0} />);
+    expect(screen.getByTestId('radar-readout-distance').props.children).toMatch(/^\d+ km E of Home$/);
+    useWeatherStore.setState({ units: 'e' });
   });
 });
 

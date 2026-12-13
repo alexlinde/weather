@@ -4,7 +4,6 @@ import {
   atlasTileUrl,
   compositeTileUrl,
   formatCoord,
-  formatDistanceMi,
   formatFrameAge,
   frameKey,
   LEVEL_HEIGHTS_M,
@@ -248,12 +247,6 @@ describe('formatFrameAge', () => {
 });
 
 describe('readout precision', () => {
-  it('formats distance with 1 decimal under 10 mi, integer above', () => {
-    expect(formatDistanceMi(3.456)).toBe('3.5');
-    expect(formatDistanceMi(9.94)).toBe('9.9');
-    expect(formatDistanceMi(10.4)).toBe('10');
-    expect(formatDistanceMi(123.6)).toBe('124');
-  });
   it('formats coordinates with 2 decimals, 3 past z9', () => {
     expect(formatCoord(35.12345, -96.98765, 7)).toBe('35.12, -96.99');
     expect(formatCoord(35.12345, -96.98765, 9)).toBe('35.12, -96.99');

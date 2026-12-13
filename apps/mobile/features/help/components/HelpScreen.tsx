@@ -491,7 +491,7 @@ export function HelpScreen() {
         <Section id="pin" title="The pin card">
           <P>Tap anywhere on the map to drop a pin. A card appears with:</P>
           <Bullet>The value under the pin for the layer you are viewing, such as "42 dBZ" or "1.25 in". It says "No echo" or "None" where there is nothing.</Bullet>
-          <Bullet>The latitude and longitude, and how far away it is and in which direction from your selected location, for example "12 mi NE of Home".</Bullet>
+          <Bullet>The latitude and longitude, and how far away it is and in which direction from your selected location, for example "12 mi NE of Home" (kilometers when Units is Metric).</Bullet>
           <Bullet>Any warnings that cover that spot.</Bullet>
           <P>
             Center moves the map to the pin. Clear (or the x) removes it. To move the pin, press and hold it for a

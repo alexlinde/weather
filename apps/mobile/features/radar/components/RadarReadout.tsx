@@ -4,7 +4,9 @@ import { alertColor, formatUntil, warningDetails, warningsAtPoint } from '../../
 import { selectVisibleWarnings, useWarningsStore } from '../../alerts/warnings.store';
 import { selectSelectedLocation, useLocationsStore } from '../../locations/locations.store';
 import type { RadarController } from '../RadarController';
-import { compassLabel, formatCoord, formatDistanceMi, haversineMi, initialBearingDeg } from '../radar.utils';
+import { compassLabel, formatCoord, haversineMi, initialBearingDeg } from '../radar.utils';
+import { useWeatherStore } from '../../weather/weather.store';
+import { formatDistance } from '../../weather/weather.utils';
 import {
   formatProductValue,
   REFLECTIVITY,
@@ -75,6 +77,7 @@ export function RadarReadout({
   const pin = useRadarReadoutStore((s) => s.pin);
   const hover = useRadarReadoutStore((s) => s.hover);
   const clearPin = useRadarReadoutStore((s) => s.clearPin);
+  const units = useWeatherStore((s) => s.units);
   const location = useLocationsStore(selectSelectedLocation);
   const warnings = useWarningsStore(selectVisibleWarnings);
   useRadarViewTick(controller, frameIndex);
@@ -120,7 +123,7 @@ export function RadarReadout({
           </Text>
           {hasLoc && (
             <Text style={styles.sub} testID={`${testID}-distance`}>
-              {`${formatDistanceMi(haversineMi(location.lat!, location.lon!, pin.lat, pin.lng))} mi ${compassLabel(
+              {`${formatDistance(haversineMi(location.lat!, location.lon!, pin.lat, pin.lng), units)} ${compassLabel(
                 initialBearingDeg(location.lat!, location.lon!, pin.lat, pin.lng),
               )} of ${location.name}`}
             </Text>

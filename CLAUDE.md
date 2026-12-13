@@ -80,7 +80,8 @@ Units (`units` param, `Units` in `backend/weather/schemas.py` / `UnitsSchema` in
 speed fields to mph itself (`upstream_units` / `speed_out` in `service.py`); NWS hourly converts per quantity
 (`nws.py`). App: never branch on `units === 'e'`; use the per-quantity helpers in `features/weather/weather.utils.ts`
 (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` /
-`imperialSpeed`).
+`imperialSpeed`). Distances follow the setting too (`formatDistance(miles, units)`: station distance, radar pin
+distance; km in metric). Exceptions only where a unit is customary regardless of system: Echo Tops stays kft.
 
 ## Multi-location
 

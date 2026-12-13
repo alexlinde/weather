@@ -220,6 +220,14 @@ export const rainRateUnit = (u: Units): 'in/hr' | 'mm/hr' => (imperialMeasures(u
 export const snowUnit = (u: Units): 'in' | 'cm' => (imperialMeasures(u) ? 'in' : 'cm');
 export const pressureUnit = (u: Units): 'inHg' | 'hPa' => (imperialMeasures(u) ? 'inHg' : 'hPa');
 
+const KM_PER_MI = 1.609344;
+
+/** A distance (given in miles) in the units' distance unit: 1 decimal under 10, whole above ("3.5 mi", "12 km"). */
+export function formatDistance(miles: number, u: Units): string {
+  const v = imperialSpeed(u) ? miles : miles * KM_PER_MI;
+  return `${v < 10 ? v.toFixed(1) : String(Math.round(v))} ${distanceUnit(u)}`;
+}
+
 /** Spoken (screen reader) unit names. */
 export const spokenTempUnit = (u: Units): string => (imperialMeasures(u) ? 'degrees Fahrenheit' : 'degrees Celsius');
 export const spokenSpeedUnit = (u: Units): string => (imperialSpeed(u) ? 'miles per hour' : 'kilometers per hour');
@@ -329,7 +337,7 @@ export function obsLines(
         : null,
     station: {
       id: current.stationId,
-      distance: typeof current.distanceMi === 'number' ? `${current.distanceMi.toFixed(1)} mi` : null,
+      distance: typeof current.distanceMi === 'number' ? formatDistance(current.distanceMi, units) : null,
       age: observationAge(current.observationEpoch, nowMs),
     },
   };

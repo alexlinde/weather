@@ -19,6 +19,7 @@ import {
   stripCells,
   ALL_UNITS,
   distanceUnit,
+  formatDistance,
   formatWindSummary,
   imperialMeasures,
   imperialSpeed,
@@ -153,6 +154,8 @@ describe('obsLines', () => {
     expect(o.feels).toBe('36°');
     expect(o.station).toEqual({ id: 'KCATRUCK306', distance: null, age: '4 min ago' });
     expect(obsLines({ ...current, distanceMi: 1.24 }, 'e', NOW).station.distance).toBe('1.2 mi');
+    expect(obsLines({ ...current, distanceMi: 1.24 }, 'h', NOW).station.distance).toBe('1.2 mi');
+    expect(obsLines({ ...current, distanceMi: 1.24 }, 'm', NOW).station.distance).toBe('2.0 km');
   });
 
   it('calm has no unit; no sensor, no wind; feels hidden within 1°', () => {
@@ -338,5 +341,16 @@ describe('moonTimes', () => {
   it('is null when the backend sent neither field', () => {
     expect(moonTimes(fd({}))).toBeNull();
     expect(moonTimes(null)).toBeNull();
+  });
+});
+
+describe('formatDistance', () => {
+  it('miles for Imperial and British, km for Metric; 1 decimal under 10, whole above', () => {
+    expect(formatDistance(3.456, 'e')).toBe('3.5 mi');
+    expect(formatDistance(9.94, 'h')).toBe('9.9 mi');
+    expect(formatDistance(10.4, 'e')).toBe('10 mi');
+    expect(formatDistance(123.6, 'h')).toBe('124 mi');
+    expect(formatDistance(3, 'm')).toBe('4.8 km');
+    expect(formatDistance(10, 'm')).toBe('16 km');
   });
 });

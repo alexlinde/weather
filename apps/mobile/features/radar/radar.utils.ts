@@ -305,11 +305,6 @@ export function formatFrameAge(timestampIso: string | null | undefined, nowMs: n
   return m === 0 ? `${h} h ago` : `${h} h ${m} min ago`;
 }
 
-/** Distance in miles: 1 decimal under 10 mi, whole miles above. */
-export function formatDistanceMi(mi: number): string {
-  return mi < 10 ? mi.toFixed(1) : String(Math.round(mi));
-}
-
 /** Zoom past which readout coordinates gain a third decimal. */
 export const COORD_PRECISE_ZOOM = 9;
 
