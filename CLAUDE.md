@@ -208,6 +208,7 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 - expo-router 58: `app/+html.tsx` must render via `useServerDocumentContext()` or the exported page has no scripts.
 - `backend/main.py` `ExpoStaticFiles` maps extensionless routes to `<route>.html`, so deep links like `/locations` work in the production build. New routes need no backend change.
 - Expo web started with `CI=1` disables file watching; restart after edits.
+- `eas update` ignores `eas.json` build-profile `env`: pass `EXPO_PUBLIC_API_URL=https://wx.somefamilies.com` (and `--environment production`) or the OTA bundle points native at `localhost:8000`. See `docs/IOS.md`.
 - `deploy.sh` without a service-account key runs git on the VM without sudo and fails; use the SA key (which adds sudo) or run the commands via `./deploy.sh ssh` with sudo. See `docs/CLOUD.md`.
 
 ## Environment

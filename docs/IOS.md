@@ -57,8 +57,13 @@ Builds have `channel`s in `eas.json` (development / preview / production) and `r
 same runtime version.
 
 ```bash
-eas update --channel production --message "what changed"
+EXPO_PUBLIC_API_URL=https://wx.somefamilies.com eas update --channel production --environment production --platform ios --message "what changed"
 ```
+
+**Always set `EXPO_PUBLIC_API_URL`**: `eas update` does not read the build profile's `env` in `eas.json`, there is no
+`apps/mobile/.env`, and without it the bundle falls back to `http://localhost:8000` on native (every phone loses the
+backend). Check before trusting a publish: `grep -a -c wx.somefamilies.com apps/mobile/dist/_expo/static/js/ios/*.hbc`.
+`--environment` is required with `--non-interactive`.
 
 A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the
 background, shown on the following start). A **new build is required** when you:
