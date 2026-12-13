@@ -190,6 +190,10 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 ## Gotchas
 
 - `apps/mobile/babel.config.js` sets `unstable_transformImportMeta: true`; zustand `persist`'s ESM build uses `import.meta`, which otherwise blanks the web bundle.
+- Every Babel preset/plugin that `apps/mobile/babel.config.js` (or a preset it loads, e.g. `react-native-css-interop/babel`
+  naming `@babel/plugin-transform-react-jsx`) references by name must be a direct dependency of `apps/mobile`: pnpm doesn't
+  hoist, and the EAS Xcode bundle step resolves from `apps/mobile`. Local `expo export` resolves them anyway, so it won't catch this;
+  check with `node -e "require.resolve('<name>')"` from `apps/mobile`.
 - `tailwind.config.js` must keep `darkMode: 'class'` — `media` throws on web with expo-router 58 async routes.
 - expo-router 58: `app/+html.tsx` must render via `useServerDocumentContext()` or the exported page has no scripts.
 - `backend/main.py` `ExpoStaticFiles` maps extensionless routes to `<route>.html`, so deep links like `/locations` work in the production build. New routes need no backend change.
