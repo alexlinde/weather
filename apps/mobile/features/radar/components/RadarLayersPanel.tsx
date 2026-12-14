@@ -5,7 +5,8 @@
  * range sliders), opacity, 3D style (Stacked / Volume) and vertical scale
  * (3D / volume only).
  */
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import Slider from '@react-native-community/slider';
 
 import { Icon } from '../../../shared/ui/Icon';
@@ -74,7 +75,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
             accessibilityState={{ selected: on }}
             testID={`${idPrefix}-${it.key}`}
           >
-            <Text style={[styles.segmentText, on && styles.segmentTextActive]}>{it.label}</Text>
+            <DenseText style={[styles.segmentText, on && styles.segmentTextActive]}>{it.label}</DenseText>
           </TouchableOpacity>
         );
       })}
@@ -84,7 +85,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
   return (
     <View testID="radar-layers-panel">
       <View style={styles.header}>
-        <Text style={styles.title}>Layers</Text>
+        <DenseText style={styles.title}>Layers</DenseText>
         <TouchableOpacity
           style={styles.close}
           onPress={props.onClose}
@@ -98,10 +99,10 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
       <ScrollView style={{ maxHeight: props.maxHeight }} contentContainerStyle={styles.body}>
         <View style={styles.rowBetween}>
           <View>
-            <Text style={styles.label}>Warnings</Text>
-            <Text style={styles.caption} testID="radar-warnings-count">
+            <DenseText style={styles.label}>Warnings</DenseText>
+            <DenseText style={styles.caption} testID="radar-warnings-count">
               {props.warningsEnabled ? `${props.warningCount} active` : 'Off'}
-            </Text>
+            </DenseText>
           </View>
           <TouchableOpacity
             style={[styles.toggle, props.warningsEnabled && styles.segmentActive]}
@@ -111,29 +112,29 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
             accessibilityState={{ checked: props.warningsEnabled }}
             testID="radar-warnings-toggle"
           >
-            <Text style={[styles.segmentText, props.warningsEnabled && styles.segmentTextActive]}>
+            <DenseText style={[styles.segmentText, props.warningsEnabled && styles.segmentTextActive]}>
               {props.warningsEnabled ? 'On' : 'Off'}
-            </Text>
+            </DenseText>
           </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.label}>Echo filter</Text>
+          <DenseText style={styles.label}>Echo filter</DenseText>
           {props.isReflectivity ? (
             segment(PRESETS, props.preset, (k) => actions.setPreset(k), 'radar-preset')
           ) : (
-            <Text style={styles.caption} testID="radar-presets-na">
+            <DenseText style={styles.caption} testID="radar-presets-na">
               Applies to Reflectivity
-            </Text>
+            </DenseText>
           )}
           {props.isReflectivity && props.preset === 'custom' && (
             <View testID="radar-dbz-range">
-              <Text style={styles.caption}>
+              <DenseText style={styles.caption}>
                 {'dBZ range  '}
-                <Text style={MONO}>{`${props.dbzMin} – ${props.dbzMax}`}</Text>
-              </Text>
+                <DenseText style={MONO}>{`${props.dbzMin} – ${props.dbzMax}`}</DenseText>
+              </DenseText>
               <View style={styles.sliderRow}>
-                <Text style={styles.sliderEnd}>min</Text>
+                <DenseText style={styles.sliderEnd}>min</DenseText>
                 <Slider
                   style={styles.slider}
                   minimumValue={-30}
@@ -150,7 +151,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
                 />
               </View>
               <View style={styles.sliderRow}>
-                <Text style={styles.sliderEnd}>max</Text>
+                <DenseText style={styles.sliderEnd}>max</DenseText>
                 <Slider
                   style={styles.slider}
                   minimumValue={-30}
@@ -169,7 +170,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
         </View>
 
         <View style={styles.sliderRow}>
-          <Text style={styles.sliderLabel}>Opacity</Text>
+          <DenseText style={styles.sliderLabel}>Opacity</DenseText>
           <Slider
             style={styles.slider}
             minimumValue={0.2}
@@ -184,16 +185,16 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.label}>3D style</Text>
+          <DenseText style={styles.label}>3D style</DenseText>
           {segment(STYLES_3D, in3d ? props.style3d : null, props.onSelectStyle3d, 'radar-style3d')}
         </View>
 
         {in3d && (
           <View style={styles.sliderRow} testID="radar-exaggeration">
-            <Text style={styles.sliderLabel}>
+            <DenseText style={styles.sliderLabel}>
               {'Vert. scale '}
-              <Text style={MONO}>{`${props.verticalExaggeration.toFixed(1)}x`}</Text>
-            </Text>
+              <DenseText style={MONO}>{`${props.verticalExaggeration.toFixed(1)}x`}</DenseText>
+            </DenseText>
             <Slider
               style={styles.slider}
               minimumValue={1}

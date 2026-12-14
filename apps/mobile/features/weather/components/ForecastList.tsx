@@ -1,12 +1,15 @@
-import { Text, View } from 'react-native';
-import { TNUM } from '../../../shared/theme/theme';
+import { View } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
+import { useDenseFontScale } from '../../../shared/theme/fontScale';
+import { TNUM } from '../../../shared/theme/theme';
+import { DenseText } from '../../../shared/ui/DenseText';
 import { Icon } from '../../../shared/ui/Icon';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import {
   formatRain,
   formatSnow,
+  formatTemp,
   getWeatherIcon,
   rainUnit,
   rangeBar,
@@ -23,47 +26,63 @@ interface ForecastListProps {
   testID?: string;
 }
 
-const deg = (n: number | null) => (n !== null ? `${Math.round(n)}°` : '');
+const deg = (n: number | null) => (n !== null ? formatTemp(n) : '');
+
+/**
+ * Column widths (pt at the default text size, gap 6; explicit, since Tailwind's rem widths are 14-based on
+ * native). Text columns grow with the dense text scale `k` (`useDenseFontScale`), and each is a `minWidth`
+ * around text without `numberOfLines`: a number can widen its cell, never ellipsize.
+ */
+const COL = { day: 36, icon: 22, precip: 40, rain: 34, snow: 32, temp: 38 } as const;
 
 /**
  * 5-day forecast as rows: day, condition icon, precip % (only when ≥ 20 %),
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
- * Columns (pt, gap 6): day 38 / icon 22 / precip 46 / rain 36 / snow 32 / low 38 / bar flex (min 16) / high 38.
+ * Columns (pt, gap 6): day 36 / icon 22 / precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38.
  * Number columns (precip %, rain, snow, low) are right-aligned; the rain / snow column marks are icon-only,
  * right-aligned over the digits, with the units in the section header ("rain in · snow in").
  */
 export function ForecastList({ forecast, units = 'e', testID }: ForecastListProps) {
   const scale = rangeScale(forecast);
+  const k = useDenseFontScale();
+  const w = {
+    day: { minWidth: COL.day * k },
+    icon: { width: COL.icon },
+    precip: { minWidth: COL.precip * k },
+    rain: { minWidth: COL.rain * k },
+    snow: { minWidth: COL.snow * k },
+    temp: { minWidth: COL.temp * k },
+  };
   return (
     <View className="mb-4" testID={testID}>
       <SectionHeader
         title="5-day forecast"
         right={
-          <Text className="text-caption text-text-3" testID="forecast-amount-units">
+          <DenseText className="text-caption text-text-3" testID="forecast-amount-units">
             {`rain ${rainUnit(units)} · snow ${snowUnit(units)}`}
-          </Text>
+          </DenseText>
         }
       />
       <View className="mx-4 rounded-lg bg-surface px-3">
-        <View className="min-h-[24px] flex-row items-center gap-1.5 py-1" testID="forecast-amount-header">
-          <View className="w-[38px]" />
-          <View className="w-[22px]" />
-          <View className="w-10" />
+        <View className="min-h-[24px] flex-row items-center gap-[6px] py-1" testID="forecast-amount-header">
+          <View style={w.day} />
+          <View style={w.icon} />
+          <View style={w.precip} />
           {/* Icon-only column marks, right-aligned over the last digit; the units are in the section header. */}
-          <View className="w-9 flex-row items-center justify-end" accessibilityLabel={`Rain, ${rainUnit(units)}`}>
+          <View className="flex-row items-center justify-end" style={w.rain} accessibilityLabel={`Rain, ${rainUnit(units)}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="water" size={12} role="text-3" testID="forecast-header-rain" />
             </View>
           </View>
-          <View className="w-8 flex-row items-center justify-end" accessibilityLabel={`Snow, ${snowUnit(units)}`}>
+          <View className="flex-row items-center justify-end" style={w.snow} accessibilityLabel={`Snow, ${snowUnit(units)}`}>
             <View className="h-4 w-3 items-center justify-center">
               <Icon name="snowflake" size={12} role="text-3" testID="forecast-header-snow" />
             </View>
           </View>
         </View>
         {forecast.map((day, i) => {
-          // Always the 3-letter day: the first row is today, and "Today" does not fit the column on iOS.
+          // Always the 3-letter day: the first row is today, and "Today" is wider than the column.
           const name = day.dayOfWeek.slice(0, 3);
           const spokenName = i === 0 ? 'Today' : day.dayOfWeek;
           const glyph = getWeatherIcon(day.dayIcon ?? day.nightIcon);
@@ -74,7 +93,8 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
           return (
             <View
               key={day.validDate}
-              className={`min-h-[44px] flex-row items-center gap-1.5 ${i > 0 ? 'border-t border-border' : ''}`}
+              className={`min-h-[44px] flex-row items-center gap-[6px] ${i > 0 ? 'border-t border-border' : ''}`}
+              accessible
               accessibilityLabel={[
                 spokenName,
                 day.dayPhrase ?? day.nightPhrase,
@@ -88,21 +108,33 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 .join(', ')}
               testID={`forecast-row-${day.validDate}`}
             >
-              <Text className="w-[38px] text-body font-medium text-text-1" numberOfLines={1}>
-                {name}
-              </Text>
-              <View className="w-[22px] items-center">{glyph && <Icon name={glyph} size={22} role="text-1" />}</View>
-              <Text style={TNUM} className="w-[46px] text-right text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
-                {precip !== null ? `${precip}%` : ''}
-              </Text>
-              <Text style={TNUM} className="w-9 text-right text-label text-text-1" numberOfLines={1} testID={`forecast-rain-${day.validDate}`}>
-                {rain ?? ''}
-              </Text>
-              <Text style={TNUM} className="w-8 text-right text-label text-text-1" numberOfLines={1} testID={`forecast-snow-${day.validDate}`}>
-                {snow ?? ''}
-              </Text>
-              <Text style={TNUM} className="w-[38px] text-right text-body text-text-2" numberOfLines={1}>{deg(day.tempLow)}</Text>
-              <View className="h-1.5 min-w-[16px] flex-1 rounded-full bg-border" testID={`forecast-bar-${day.validDate}`}>
+              <View style={w.day}>
+                <DenseText className="text-body font-medium text-text-1">{name}</DenseText>
+              </View>
+              <View className="items-center" style={w.icon}>
+                {glyph && <Icon name={glyph} size={22} role="text-1" />}
+              </View>
+              <View className="items-end" style={w.precip} testID={`forecast-precip-cell-${day.validDate}`}>
+                <DenseText style={TNUM} className="text-label text-precip" testID={`forecast-precip-${day.validDate}`}>
+                  {precip !== null ? `${precip}%` : ''}
+                </DenseText>
+              </View>
+              <View className="items-end" style={w.rain} testID={`forecast-rain-cell-${day.validDate}`}>
+                <DenseText style={TNUM} className="text-label text-text-1" testID={`forecast-rain-${day.validDate}`}>
+                  {rain ?? ''}
+                </DenseText>
+              </View>
+              <View className="items-end" style={w.snow} testID={`forecast-snow-cell-${day.validDate}`}>
+                <DenseText style={TNUM} className="text-label text-text-1" testID={`forecast-snow-${day.validDate}`}>
+                  {snow ?? ''}
+                </DenseText>
+              </View>
+              <View className="items-end" style={w.temp}>
+                <DenseText style={TNUM} className="text-body text-text-2" testID={`forecast-low-${day.validDate}`}>
+                  {deg(day.tempLow)}
+                </DenseText>
+              </View>
+              <View className="h-1.5 min-w-[8px] flex-1 rounded-full bg-border" testID={`forecast-bar-${day.validDate}`}>
                 {bar && (
                   <View
                     className="absolute h-1.5 rounded-full bg-text-2"
@@ -111,7 +143,11 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                   />
                 )}
               </View>
-              <Text style={TNUM} className="w-[38px] text-body text-text-1" numberOfLines={1}>{deg(day.tempHigh)}</Text>
+              <View style={w.temp}>
+                <DenseText style={TNUM} className="text-body text-text-1" testID={`forecast-high-${day.validDate}`}>
+                  {deg(day.tempHigh)}
+                </DenseText>
+              </View>
             </View>
           );
         })}

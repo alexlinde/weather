@@ -9,7 +9,8 @@
  * Gestures are in `page` mode: one-finger vertical swipes scroll the dashboard.
  */
 import { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { DenseText } from '../../shared/ui/DenseText';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
@@ -134,21 +135,21 @@ export function RadarMap({
         />
 
         <View style={styles.statusChip} pointerEvents="none" testID="radar-status">
-          <Text style={styles.statusText} numberOfLines={1}>
+          <DenseText style={styles.statusText} numberOfLines={1}>
             {productLabel}
             {radar.viewMode !== 'composite' ? ` · ${radar.viewMode === '3d' ? '3D' : 'Volume'}` : ''}
-          </Text>
+          </DenseText>
           {radar.frame.timestamp ? (
-            <Text style={styles.statusMono} numberOfLines={1}>
-              <Text testID="radar-timestamp">{frameTimeLabel(radar.frame)}</Text>
+            <DenseText style={styles.statusMono} numberOfLines={1}>
+              <DenseText testID="radar-timestamp">{frameTimeLabel(radar.frame)}</DenseText>
               {' · '}
-              <Text testID="radar-frame-age">{formatFrameAge(radar.frame.timestamp, now)}</Text>
-            </Text>
+              <DenseText testID="radar-frame-age">{formatFrameAge(radar.frame.timestamp, now)}</DenseText>
+            </DenseText>
           ) : null}
           {radar.warningsEnabled && radar.warningCount > 0 ? (
             <View style={styles.warnRow} testID="radar-status-warnings">
               <Icon name="alert" size={13} role="text-2" />
-              <Text style={styles.statusMono}>{radar.warningCount}</Text>
+              <DenseText style={styles.statusMono}>{radar.warningCount}</DenseText>
             </View>
           ) : null}
         </View>

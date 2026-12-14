@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View, Text, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import Svg, { Rect, Line, Circle, Text as SvgText, G } from 'react-native-svg';
 import type { HistoryDay } from '@weather-cloud/shared';
 import { rainDecimals, rainUnit, type Units } from '../weather.utils';
@@ -153,13 +154,13 @@ export function HistoryChart({ history, currentTemp, units, testID }: HistoryCha
             <View className="flex-row" style={{ gap: BAR_GAP }}>
               {validDays.map((d) => (
                 <View key={d.date} className="items-center" style={{ width: barW }}>
-                  <Text style={TNUM} className="text-caption text-precip">
+                  <DenseText style={TNUM} className="text-caption text-precip">
                     {d.precipTotal !== null && d.precipTotal > 0 ? d.precipTotal.toFixed(rainDecimals(units)) : ''}
-                  </Text>
+                  </DenseText>
                 </View>
               ))}
             </View>
-            <Text className="mt-1 text-caption text-text-3">Precipitation ({rainUnit(units)})</Text>
+            <DenseText className="mt-1 text-caption text-text-3">Precipitation ({rainUnit(units)})</DenseText>
           </View>
         )}
       </View>

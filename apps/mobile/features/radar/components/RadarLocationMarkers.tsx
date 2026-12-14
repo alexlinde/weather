@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { useLocationsStore } from '../../locations/locations.store';
 import { computeLocationMarkers } from '../locationMarkers.utils';
@@ -53,13 +54,13 @@ export function RadarLocationMarkers({
               ]}
             />
             {m.showLabel && (
-              <Text
+              <DenseText
                 style={[styles.label, { left: size + 4, top: size / 2 - 9 }, m.selected && styles.labelSelected]}
                 numberOfLines={1}
                 testID={`${testID}-${m.id}-label`}
               >
                 {m.label}
-              </Text>
+              </DenseText>
             )}
           </View>
         );

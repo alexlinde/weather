@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import { useRouter } from 'expo-router';
 
 import { Icon } from '../../../shared/ui/Icon';
@@ -49,9 +50,9 @@ export function AlertRows({
           testID="alerts-unavailable"
         >
           <Icon name="alert-outline" size={16} role="text-3" />
-          <Text className="flex-1 text-label text-text-2" numberOfLines={1}>
+          <DenseText className="flex-1 text-label text-text-2" numberOfLines={1}>
             Alerts unavailable
-          </Text>
+          </DenseText>
           {onRetry ? <Icon name="refresh" size={16} role="text-3" /> : null}
         </Pressable>
       </View>
@@ -75,13 +76,13 @@ export function AlertRows({
           >
             <View style={{ width: 3, alignSelf: 'stretch', backgroundColor: color }} />
             <Icon name="alert" size={16} color={color} />
-            <Text className="flex-1 text-label font-semibold text-text-1" numberOfLines={1} testID={`${testID}-item-${i}-event`}>
+            <DenseText className="flex-1 text-label font-semibold text-text-1" numberOfLines={1} testID={`${testID}-item-${i}-event`}>
               {a.event}
-            </Text>
+            </DenseText>
             {until ? (
-              <Text className="shrink-0 text-right text-label text-text-2" numberOfLines={1} testID={`${testID}-item-${i}-until`}>
+              <DenseText className="shrink-0 text-right text-label text-text-2" numberOfLines={1} testID={`${testID}-item-${i}-until`}>
                 {until}
-              </Text>
+              </DenseText>
             ) : null}
             <Icon name="chevron-right" size={18} role="text-3" />
           </Pressable>

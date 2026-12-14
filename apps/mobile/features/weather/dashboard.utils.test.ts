@@ -1,6 +1,11 @@
 import { describe, it, expect } from '@jest/globals';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
 import {
+  AMOUNT_COLUMN_MIN,
+  amountColumnWidth,
+  amountWidth,
+  spokenAmount,
+  type PrecipAmount,
   forecastRows,
   formatRain,
   formatSnow,
@@ -259,15 +264,15 @@ describe('forecastRows', () => {
 
   it('Today (H) + Tonight (L) before sunset', () => {
     expect(forecastRows(days, noon)).toEqual([
-      { part: 'today', label: 'Today', spokenLabel: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' }, amount: null },
-      { part: 'tonight', label: 'Tonight', spokenLabel: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' }, amount: null },
+      { part: 'today', label: 'Today', spokenLabel: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' }, amount: null, spoken: 'Today: Partly Cloudy, high 4 degrees, 2 percent chance of precipitation' },
+      { part: 'tonight', label: 'Tonight', spokenLabel: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' }, amount: null, spoken: 'Tonight: Snow, low minus 6 degrees, 20 percent chance of precipitation' },
     ]);
   });
 
   it('Tonight (L) + tomorrow (H, by day name) after sunset, with a blank precip at 0', () => {
     const rows = forecastRows(days, evening);
     expect(rows.map((r) => r.label)).toEqual(['Tonight', 'Sat']);
-    expect(rows[1]).toEqual({ part: 'tomorrow', label: 'Sat', spokenLabel: 'Saturday', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' }, amount: null });
+    expect(rows[1]).toEqual({ part: 'tomorrow', label: 'Sat', spokenLabel: 'Saturday', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' }, amount: null, spoken: 'Saturday: Sunny, high 7 degrees' });
   });
 
   it('switches early once the day part has been dropped; empty without a forecast', () => {
@@ -307,6 +312,32 @@ describe('precip amounts', () => {
       { kind: 'rain', value: '0.27', unit: 'in' },
       { kind: 'snow', value: '1–3', unit: 'in' },
     ]);
+    // The spoken sentence names the kind and spells the range and the unit out.
+    expect(rows[0].spoken).toBe('Today: Rain, high 40 degrees, rain 0.27 inches');
+    expect(rows[1].spoken).toMatch(/snow 1 to 3 inches$/);
+  });
+
+  it('speaks ranges, "less than" and "about" amounts with the full unit', () => {
+    expect(spokenAmount({ kind: 'rain', value: '6.1', unit: 'mm' })).toBe('rain 6.1 millimeters');
+    expect(spokenAmount({ kind: 'snow', value: '15–25', unit: 'cm' })).toBe('snow 15 to 25 centimeters');
+    expect(spokenAmount({ kind: 'snow', value: '<1', unit: 'in' })).toBe('snow less than 1 inches');
+    expect(spokenAmount({ kind: 'snow', value: '~1', unit: 'in' })).toBe('snow about 1 inches');
+  });
+
+  it('sizes the shared amount column: none when dry, a minimum for everyday amounts, wider for long snow ranges', () => {
+    const col = (...amounts: (PrecipAmount | null)[]) => amountColumnWidth(amounts.map((amount) => ({ amount })));
+    // Dry parts only: no column, the condition follows the chance.
+    expect(col(null, null)).toBe(0);
+    expect(col(null, { kind: 'rain', value: '0.5', unit: 'mm' })).toBe(AMOUNT_COLUMN_MIN);
+    // Everyday amounts stay on the minimum, so the condition icon keeps its axis.
+    expect(col({ kind: 'rain', value: '8.3', unit: 'mm' }, { kind: 'rain', value: '12.5', unit: 'mm' })).toBe(AMOUNT_COLUMN_MIN);
+    expect(col({ kind: 'rain', value: '0.27', unit: 'in' }, { kind: 'snow', value: '1–3', unit: 'in' })).toBe(AMOUNT_COLUMN_MIN);
+    // A two-digit snow range in cm needs more: both rows share the wider column.
+    const wide = col({ kind: 'rain', value: '2.5', unit: 'mm' }, { kind: 'snow', value: '15–25', unit: 'cm' });
+    expect(wide).toBeGreaterThan(AMOUNT_COLUMN_MIN);
+    expect(wide).toBeGreaterThanOrEqual(amountWidth({ kind: 'snow', value: '15–25', unit: 'cm' }));
+    // SF Pro: snowflake 14 + "15–25" 40.0 + " cm" 20.5 = 74.5 pt.
+    expect(amountWidth({ kind: 'snow', value: '15–25', unit: 'cm' })).toBeGreaterThanOrEqual(74.5);
   });
 });
 

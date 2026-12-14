@@ -12,13 +12,13 @@ import { useMemo, useRef, useState } from 'react';
 import {
   View,
   Platform,
-  Text,
   TouchableOpacity,
   StyleSheet,
   type AccessibilityActionEvent,
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
@@ -146,13 +146,13 @@ export function RadarTimeline({
             testID={t.gap ? `radar-timeline-gap-${t.index}` : undefined}
           />
         ))}
-        <Text style={styles.startLabel} pointerEvents="none" numberOfLines={1} testID="radar-timeline-start">
+        <DenseText style={styles.startLabel} pointerEvents="none" numberOfLines={1} testID="radar-timeline-start">
           {startLabel}
-        </Text>
+        </DenseText>
         <View style={styles.nowMark} pointerEvents="none" />
-        <Text style={styles.nowLabel} pointerEvents="none" testID="radar-timeline-now">
+        <DenseText style={styles.nowLabel} pointerEvents="none" testID="radar-timeline-now">
           now
-        </Text>
+        </DenseText>
         <View style={[styles.thumb, { left: pos * inner }]} pointerEvents="none" />
       </View>
 

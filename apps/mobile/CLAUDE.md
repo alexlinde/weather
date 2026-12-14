@@ -23,9 +23,24 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain (hr), Rain (today) (the
    station's since-midnight total); labels carry no unit, the unit follows the value in caption size ("29.92 inHg",
    "0.12 in"); hPa is rounded to whole numbers to fit; null → "—". Wind always shows its label ("—" without a wind sensor).
-4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 20 / precip 44 (one line; 40 clipped "100%" on iOS) / amount 56 / H|L 56 / phrase flex; amount = drop or snowflake + value,
-   one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
-   sunset, Tonight + tomorrow after, labelled with its 3-letter day name ("Sat"; "Tomorrow" truncated on iOS), spoken in full; phrases wrap inside their column. Then
+   Text size (see Styling): the 56 pt display temperature and its unit never scale (`maxFontSizeMultiplier={1}`: "−10" fills the
+   128 pt block as designed); everything else is `DenseText`, and the 70 pt row, the 18 pt observation rows and the strip's
+   20 pt value line are heights × `k`. Strip columns are `minWidth`s (a scaled "29.92 inHg" + trend widens its cell instead of
+   wrapping); the last cell may run 8 pt into the page margin ("Rain (today)" is 69 pt, the cell 68 at 390).
+4. `TodayBlock` — hairline, then two forecast rows (`forecastRows`; 20 pt each, 2 apart; label-size text on a 20 pt line),
+   every cell left-aligned on the strip's axes, in reading order label → temperature → precipitation → condition:
+   label 64 at x = 16 (semibold `text-2`) | H / L 64 at x = 80 (kind in a 13 pt slot, `text-2`, then the value in `text-1`, so
+   both rows' values start on one axis) | chance 44 at x = 144 (any chance > 0; `precip` blue from 20 % (`PRECIP_SIGNIFICANT_PCT`,
+   the 5-day rule), `text-3` below it) | amount 60 at x = 188 (value + unit in caption size, "8.3 mm" / "0.27 in", as in the
+   strip; one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth) behind a snowflake, else
+   rain, which is bare; the column is shared by both rows (`amountColumnWidth`): absent when both parts are dry (the condition
+   then starts at x = 188), wider than 60 only for long snow amounts ("15–25 cm" → 83)) | condition: icon 18 + 6 + phrase
+   (flex, `text-1`, wraps to 2 lines, then truncates). Rows: Today (H) + Tonight (L) until sunset, Tonight + tomorrow after,
+   labelled with its 3-letter day name ("Sat": "Tomorrow" is wider than the label column), spoken in full. Each row is one
+   accessible element speaking `row.spoken` ("Tonight: Snow, low minus 6 degrees, 60 percent chance of precipitation, snow 2 to
+   5 centimeters"; `spokenAmount`). No number can ellipsize: the cells in front of the phrase are `minWidth`s around text
+   without `numberOfLines`, and the chance / amount widths, the kind slot and the row height are × `k` (`useDenseFontScale`,
+   see Styling: Text size), e.g. chance 49 and amount 67 at iOS XL. Then
    `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440; desktop 420–640), expand → `/radar`; a reset button
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
@@ -42,7 +57,9 @@ speed / gust panel); tap / drag selects an hour (native: responder; web: pointer
 now; legend (Rain and Snow only: the readout's column heads and row swatches key the lines); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
 "Hourly forecast (NWS) covers US locations only". Store keyed by location like the weather store; pull to refresh
 refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today"), precip % only when ≥ 20 %, then the day's rain and snow totals in their
-own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale), `SunMoonSection`
+own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale; columns (pt, gap 6): day 36 / icon 22 /
+precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38, the header marks on the same widths; text columns are `minWidth` × `k` around text without `numberOfLines`
+(see Styling: Text size), so "100%", "102.4" or "−10°" widen a cell and never ellipsize; at the largest dense text size on a 390 pt screen the bar shrinks to a stub), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
 a hand at the location's time from the forecast's UTC offset; times listed on the right, right-aligned in a tabular-figure column (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon
@@ -180,6 +197,13 @@ The backend must be running (`pnpm dev:backend`, :8000). Web defaults to same or
 - Persisted stores wait on `hasHydrated` before fetching (see `app/index.tsx`); fetching earlier uses the wrong units.
 - Expo web with `CI=1` does not watch files; restart after edits.
 - Jest `transformIgnorePatterns` in `package.json` whitelists RN/expo/three packages; add new ESM-only deps there if tests fail to parse them.
+- NativeWind's rem is 14 on native and 16 on web (`withNativeWind` `inlineRem` default, `metro.config.js`): every rem-based Tailwind
+  class is 12.5 % smaller on iOS than its nominal value (`w-16` = 56 pt, `w-11` = 38.5, `h-5` / `leading-5` = 17.5, `px-4` = 14, so
+  the native page margin and axes are x = 14 / 78 / 142 / 238). Type-scale classes and arbitrary values (`w-[64px]`, `leading-[20px]`)
+  and `style` numbers are true points. Anything that must hold measured text or sit on the axes uses the latter (hero strip, Today
+  rows, 5-day columns); web screenshots do not show the difference. Setting `inlineRem: 16` would make native match web and the
+  documented sizes, but it grows every rem-based margin and height on iOS at once: an owner decision, not done.
+- Jest's React Native preset reports `fontScale: 2`, so `useDenseFontScale()` is at its cap (1.2) in tests unless `useWindowDimensions` is mocked.
 
 ## Network resilience
 
@@ -216,6 +240,28 @@ panels floating over the map, `accent` + `on-accent` for every selected control 
 preset, legend, warnings, play, slider thumbs). Only data colors (radar ramps, NWS alert colors)
 are literal. GL colors (clear color, warning halo, basemap tint) come from
 `features/radar/radarTheme.ts` via `RadarController.setScheme`, which also swaps the basemap style.
+
+Text size (iOS Dynamic Type; nothing to do on web, where `fontScale` is 1 and browser zoom scales the page). React Native
+scales every `Text` by the system setting unless told otherwise (L 1.0 default, XL 1.118, XXL 1.235, XXXL 1.353, accessibility
+sizes 1.786–3.571); the owner's phone runs above the default. `Text.defaultProps` is not an option (React 19 ignores it on
+function components), so the policy is per surface, carried by the component used:
+- Dense, fixed-layout surfaces use `DenseText` (`shared/ui/DenseText.tsx`: `Text` with `maxFontSizeMultiplier` =
+  `DENSE_MAX_FONT_SCALE`, 1.2, in `shared/theme/fontScale.ts`): the dashboard top section (`LocationHeader`, `AlertRows`,
+  `HeroModule`, `TodayBlock`, `NowcastCard`), `SectionHeader`, `ForecastList`, the hourly readout (`HourlyChart` /
+  `HourlySection`), `SunMoonSection`, `HistoryChart` and all radar chrome (`features/radar/**`). Text there follows the setting
+  up to +20 % and stops. The hero's display temperature does not scale at all.
+- Reading surfaces keep plain `Text` and scale freely: Help, alert detail, Settings (incl. `Segmented`, push and display
+  settings), Locations, the station picker, and the dashboard's full-screen loading / error states.
+- SVG chart text (`react-native-svg`) is drawn in chart units and never scales.
+- Fixed columns that hold numbers: width = base × `k`, `k = useDenseFontScale()` (the system scale clamped to 1 … 1.2; never
+  below 1, so smaller text keeps the nominal axes), applied as `minWidth` on a View around a `DenseText` without
+  `numberOfLines`. A number may widen its cell and push what follows; it never ellipsizes or wraps. Only free text (phrases,
+  names) gets `numberOfLines`. Heights that hold one text line are × `k` too. Done this way: Today rows, 5-day table, hero
+  rows and strip. Not yet: the hourly readout's 104 pt columns and fixed table height, radar chrome's fixed 44 pt controls and
+  chip row (capped only; check on a device at XL before relying on them).
+- Above-the-fold budgets are stated at the default size; at XL the top section is about 19 pt taller (hero row 70 → 78, strip,
+  Today rows and nowcast line × 1.118), at the cap about 33 pt (web simulation at 402 / 390 pt wide).
+New dense UI: use `DenseText`, explicit point widths, `minWidth` × `k` for number columns. New reading UI: plain `Text`.
 
 Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.store.ts` and applied by
 `useApplyAppearance` (`shared/theme/appearance.ts`, mounted in `app/_layout.tsx`) via NativeWind's

@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import type { RadarController } from '../RadarController';
 import { productEmptyText, REFLECTIVITY, type RadarProduct } from '../radarProducts.utils';
@@ -35,9 +36,9 @@ export function RadarProductNote({
   if (controller.productCoverage() !== 'empty') return null;
   return (
     <View style={[styles.wrap, { top }]} pointerEvents="none">
-      <Text style={styles.text} testID={testID}>
+      <DenseText style={styles.text} testID={testID}>
         {productEmptyText(product)}
-      </Text>
+      </DenseText>
     </View>
   );
 }

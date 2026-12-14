@@ -4,7 +4,8 @@
  * the radar screen's only legend.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
@@ -39,16 +40,16 @@ export function RadarLegendStrip({
               const left = Math.max(0, Math.min(width - LABEL_W, x - LABEL_W / 2));
               const align = x - LABEL_W / 2 < 0 ? 'left' : 'center';
               return (
-                <Text key={t.label} style={[styles.label, { left, textAlign: align }]} numberOfLines={1}>
+                <DenseText key={t.label} style={[styles.label, { left, textAlign: align }]} numberOfLines={1}>
                   {t.label}
-                </Text>
+                </DenseText>
               );
             })}
         </View>
       </View>
-      <Text style={styles.units} testID={`${testID}-units`}>
+      <DenseText style={styles.units} testID={`${testID}-units`}>
         {strip.units}
-      </Text>
+      </DenseText>
     </View>
   );
 }

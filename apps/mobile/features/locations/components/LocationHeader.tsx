@@ -1,4 +1,5 @@
-import { Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, TouchableOpacity, View } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import { TNUM } from '../../../shared/theme/theme';
 import { useRouter } from 'expo-router';
 
@@ -40,7 +41,7 @@ export function LocationHeader({
   const pillContent = (
     <>
       <Icon name="alert" size={16} color={alertColor} />
-      <Text style={TNUM} className="text-label text-text-1">{alertCount}</Text>
+      <DenseText style={TNUM} className="text-label text-text-1">{alertCount}</DenseText>
       {expandable && <Icon name={alertsExpanded ? 'chevron-up' : 'chevron-down'} size={16} role="text-2" />}
     </>
   );
@@ -54,9 +55,9 @@ export function LocationHeader({
         accessibilityLabel={`${name}. Switch location`}
         testID="location-header-switcher"
       >
-        <Text className="shrink text-title font-semibold text-text-1" numberOfLines={1} testID="location-header-name">
+        <DenseText className="shrink text-title font-semibold text-text-1" numberOfLines={1} testID="location-header-name">
           {name}
-        </Text>
+        </DenseText>
         <Icon name="chevron-down" size={22} role="text-2" />
       </Pressable>
       {alertCount > 0 &&

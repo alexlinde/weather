@@ -5,7 +5,8 @@
  * only: in 3D / volume the non-reflectivity chips carry a "2D" tag and picking
  * one returns to composite (`useRadarController`).
  */
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
@@ -61,21 +62,21 @@ export function RadarTopBar(props: RadarTopBarProps) {
     <View testID="radar-top-bar">
       <View style={styles.row}>
         <View style={styles.titleCol}>
-          <Text style={styles.location} numberOfLines={1} testID="radar-top-location">
+          <DenseText style={styles.location} numberOfLines={1} testID="radar-top-location">
             {props.locationName}
-          </Text>
-          <Text style={styles.sub} numberOfLines={1} testID="radar-top-product">
+          </DenseText>
+          <DenseText style={styles.sub} numberOfLines={1} testID="radar-top-product">
             {`${props.productLabel} · ${modeLabel(viewMode)}`}
-          </Text>
+          </DenseText>
         </View>
         {frame.timestamp ? (
           <View style={styles.timeCol}>
-            <Text style={styles.time} numberOfLines={1} testID="radar-top-time">
+            <DenseText style={styles.time} numberOfLines={1} testID="radar-top-time">
               {frameTimeLabel(frame)}
-            </Text>
-            <Text style={styles.sub} numberOfLines={1} testID="radar-top-age">
+            </DenseText>
+            <DenseText style={styles.sub} numberOfLines={1} testID="radar-top-age">
               {formatFrameAge(frame.timestamp, now)}
-            </Text>
+            </DenseText>
           </View>
         ) : null}
         <TouchableOpacity
@@ -108,14 +109,14 @@ export function RadarTopBar(props: RadarTopBarProps) {
                 accessibilityState={{ selected: active }}
                 testID={`radar-product-${p.id}`}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
+                <DenseText style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
                   {full ? productChipLabel(p) : productShortLabel(p)}
                   {tag2d && (
-                    <Text style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
+                    <DenseText style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
                       {' 2D'}
-                    </Text>
+                    </DenseText>
                   )}
-                </Text>
+                </DenseText>
               </TouchableOpacity>
             );
           })}

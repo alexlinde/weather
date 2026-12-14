@@ -1,4 +1,5 @@
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { alertColor, formatUntil, warningDetails, warningsAtPoint } from '../../alerts/alerts.utils';
 import { selectVisibleWarnings, useWarningsStore } from '../../alerts/warnings.store';
@@ -92,19 +93,19 @@ export function RadarReadout({
     <>
       {hover && (
         <View style={[styles.hoverBar, { top: 8 + topInset }]} pointerEvents="none" testID={`${testID}-hover`}>
-          <Text style={styles.value} testID={`${testID}-hover-value`}>
+          <DenseText style={styles.value} testID={`${testID}-hover-value`}>
             {valueText(controller, products, hover.lng, hover.lat)}
-          </Text>
-          <Text style={styles.sub}>{fmtCoord(hover.lat, hover.lng)}</Text>
+          </DenseText>
+          <DenseText style={styles.sub}>{fmtCoord(hover.lat, hover.lng)}</DenseText>
         </View>
       )}
 
       {pin && (
         <View style={[styles.card, { bottom: 8 + bottomInset, maxWidth: cardMaxWidth }]} testID={testID}>
           <View style={styles.row}>
-            <Text style={styles.value} testID={`${testID}-value`}>
+            <DenseText style={styles.value} testID={`${testID}-value`}>
               {valueText(controller, products, pin.lng, pin.lat)}
-            </Text>
+            </DenseText>
             {!pinActions && (
             <TouchableOpacity
               onPress={clearPin}
@@ -118,15 +119,15 @@ export function RadarReadout({
             </TouchableOpacity>
             )}
           </View>
-          <Text style={styles.sub} testID={`${testID}-coords`}>
+          <DenseText style={styles.sub} testID={`${testID}-coords`}>
             {fmtCoord(pin.lat, pin.lng)}
-          </Text>
+          </DenseText>
           {hasLoc && (
-            <Text style={styles.sub} testID={`${testID}-distance`}>
+            <DenseText style={styles.sub} testID={`${testID}-distance`}>
               {`${formatDistance(haversineMi(location.lat!, location.lon!, pin.lat, pin.lng), units)} ${compassLabel(
                 initialBearingDeg(location.lat!, location.lon!, pin.lat, pin.lng),
               )} of ${location.name}`}
-            </Text>
+            </DenseText>
           )}
           {pinWarnings.map((w, i) => {
             const until = formatUntil(w);
@@ -135,14 +136,14 @@ export function RadarReadout({
               <View key={w.id} style={styles.warning} testID={`${testID}-warning-${i}`}>
                 <View style={styles.warningRow}>
                   <View style={[styles.swatch, { backgroundColor: alertColor(w.event, w.severity) }]} />
-                  <Text style={styles.warningEvent} testID={`${testID}-warning-${i}-event`}>
+                  <DenseText style={styles.warningEvent} testID={`${testID}-warning-${i}-event`}>
                     {until ? `${w.event} · ${until}` : w.event}
-                  </Text>
+                  </DenseText>
                 </View>
                 {details.length > 0 && (
-                  <Text style={styles.sub} testID={`${testID}-warning-${i}-details`}>
+                  <DenseText style={styles.sub} testID={`${testID}-warning-${i}-details`}>
                     {details.join(' · ')}
-                  </Text>
+                  </DenseText>
                 )}
               </View>
             );
@@ -157,7 +158,7 @@ export function RadarReadout({
                 testID={`${testID}-center`}
               >
                 <Icon name="crosshairs" size={16} role="text-1" />
-                <Text style={styles.actionText}>Center</Text>
+                <DenseText style={styles.actionText}>Center</DenseText>
               </TouchableOpacity>
               {pinActions.onMeasure && (
                 <TouchableOpacity
@@ -168,7 +169,7 @@ export function RadarReadout({
                   testID={`${testID}-measure`}
                 >
                   <Icon name="ruler" size={16} role="text-1" />
-                  <Text style={styles.actionText}>Measure</Text>
+                  <DenseText style={styles.actionText}>Measure</DenseText>
                 </TouchableOpacity>
               )}
               <TouchableOpacity
@@ -179,7 +180,7 @@ export function RadarReadout({
                 testID={`${testID}-clear`}
               >
                 <Icon name="close" size={16} role="text-1" />
-                <Text style={styles.actionText}>Clear</Text>
+                <DenseText style={styles.actionText}>Clear</DenseText>
               </TouchableOpacity>
             </View>
           )}

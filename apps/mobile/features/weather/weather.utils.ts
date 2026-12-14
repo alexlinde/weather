@@ -441,10 +441,13 @@ export function rangeBar(
   return { left: a, width: Math.max(b - a, 0.02) };
 }
 
+/** Precip chance (%) from which rain is "in play": the 5-day rows hide lower values, the Today rows mute them. */
+export const PRECIP_SIGNIFICANT_PCT = 20;
+
 /** Precip chance worth showing on a 5-day row (≥ 20 %): the higher of day/night, else null. */
 export function significantPrecip(
   day: Pick<ForecastDay, 'dayPrecipChance' | 'nightPrecipChance'>,
-  threshold = 20,
+  threshold = PRECIP_SIGNIFICANT_PCT,
 ): number | null {
   const p = Math.max(day.dayPrecipChance ?? -1, day.nightPrecipChance ?? -1);
   return p >= threshold ? Math.round(p) : null;
@@ -466,6 +469,8 @@ export interface ForecastRow {
   temp: { kind: 'H' | 'L'; value: string } | null;
   /** Forecast amount for the part: snow when any is forecast (range as given), else rain; null when none. */
   amount: PrecipAmount | null;
+  /** The whole row as one screen-reader sentence ("Tonight: Snow, low minus 6 degrees, 20 percent chance of precipitation, snow 1 to 3 inches"). */
+  spoken: string;
 }
 
 export interface PrecipAmount {
@@ -511,7 +516,68 @@ export function partAmount(
   return rn !== null ? { kind: 'rain', value: rn, unit: rainUnit(units) } : null;
 }
 
+const SPOKEN_AMOUNT_UNIT: Record<string, string> = { in: 'inches', mm: 'millimeters', cm: 'centimeters' };
+
+/** An amount as speech: "rain 0.25 inches", "snow 1 to 3 inches", "snow less than 1 centimeters", "snow about 1 inches". */
+export function spokenAmount(a: PrecipAmount): string {
+  const value = a.value
+    .replace(/^</, 'less than ')
+    .replace(/^~/, 'about ')
+    .replace(/(\d)–(\d)/, '$1 to $2');
+  return `${a.kind} ${value} ${SPOKEN_AMOUNT_UNIT[a.unit] ?? a.unit}`;
+}
+
+/**
+ * Text advances (pt, SF Pro at the 13 pt label size with tabular figures; units at the 12 pt caption size
+ * with their leading space) used to size the Today rows' amount column. Other platform fonts are narrower.
+ */
+const AMOUNT_ADVANCE = { digit: 8.2, point: 3.8, unit: { in: 13.4, mm: 24.3, cm: 20.6 } as Record<string, number> };
+/** Snowflake glyph (12) + gap (2) in front of a snow amount. */
+export const SNOW_MARK_WIDTH = 14;
+/** Amount column of the Today rows at the default text size: holds "12.5 mm" and "❄ 1–3 in" with a 7 pt gutter. */
+export const AMOUNT_COLUMN_MIN = 60;
+const AMOUNT_GUTTER = 7;
+
+/** Drawn width (pt, default text size) of one amount: snow mark, value, unit. */
+export function amountWidth(a: PrecipAmount): number {
+  let w = a.kind === 'snow' ? SNOW_MARK_WIDTH : 0;
+  for (const ch of a.value) w += ch === '.' ? AMOUNT_ADVANCE.point : AMOUNT_ADVANCE.digit;
+  return w + (AMOUNT_ADVANCE.unit[a.unit] ?? 24.3);
+}
+
+/**
+ * Width (pt, default text size) of the Today rows' amount column, shared by the rows so they stay aligned:
+ * 0 when no row has an amount (the condition moves up to the chance), else `AMOUNT_COLUMN_MIN`, or wider
+ * when an amount needs it (two-digit snow ranges: "15–25 cm").
+ */
+export function amountColumnWidth(rows: readonly Pick<ForecastRow, 'amount'>[]): number {
+  let w = 0;
+  for (const r of rows) {
+    if (r.amount) w = Math.max(w, AMOUNT_COLUMN_MIN, Math.ceil(amountWidth(r.amount) + AMOUNT_GUTTER));
+  }
+  return w;
+}
+
 const pct = (p: number | null | undefined) => (p !== null && p !== undefined && p > 0 ? Math.round(p) : null);
+
+/** One forecast row; `tempValue` is the raw high / low the `kind` labels. */
+function forecastRow(
+  r: Omit<ForecastRow, 'temp' | 'spoken'>,
+  kind: 'H' | 'L',
+  tempValue: number | null,
+): ForecastRow {
+  const spoken = [
+    r.phrase,
+    tempValue !== null ? `${kind === 'H' ? 'high' : 'low'} ${formatSigned(tempValue).replace(MINUS, 'minus ')} degrees` : null,
+    r.precip !== null ? `${r.precip} percent chance of precipitation` : null,
+    r.amount ? spokenAmount(r.amount) : null,
+  ].filter(Boolean);
+  return {
+    ...r,
+    temp: tempValue !== null ? { kind, value: formatTemp(tempValue) } : null,
+    spoken: spoken.length > 0 ? `${r.spokenLabel}: ${spoken.join(', ')}` : r.spokenLabel,
+  };
+}
 
 /**
  * The two forecast rows under the hairline: Today (day part, high) + Tonight
@@ -525,44 +591,55 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, un
   const sunsetMs = parseIsoMs(today.sunset);
   const afterSunset = Number.isFinite(sunsetMs) && nowMs >= sunsetMs;
   const hasDay = today.dayIcon !== null || today.dayPhrase !== null;
-  const tonight: ForecastRow = {
-    part: 'tonight',
-    label: 'Tonight',
-    spokenLabel: 'Tonight',
-    icon: getWeatherIcon(today.nightIcon),
-    phrase: today.nightPhrase,
-    precip: pct(today.nightPrecipChance),
-    temp: today.tempLow !== null ? { kind: 'L', value: formatTemp(today.tempLow) } : null,
-    amount: partAmount(today.nightRain, today.nightSnow, today.nightSnowRange, units),
-  };
+  const tonight = forecastRow(
+    {
+      part: 'tonight',
+      label: 'Tonight',
+      spokenLabel: 'Tonight',
+      icon: getWeatherIcon(today.nightIcon),
+      phrase: today.nightPhrase,
+      precip: pct(today.nightPrecipChance),
+      amount: partAmount(today.nightRain, today.nightSnow, today.nightSnowRange, units),
+    },
+    'L',
+    today.tempLow,
+  );
   const hasNight = tonight.icon !== null || tonight.phrase !== null;
   if (!afterSunset && hasDay) {
-    const day: ForecastRow = {
-      part: 'today',
-      label: 'Today',
-      spokenLabel: 'Today',
-      icon: getWeatherIcon(today.dayIcon),
-      phrase: today.dayPhrase,
-      precip: pct(today.dayPrecipChance),
-      temp: today.tempHigh !== null ? { kind: 'H', value: formatTemp(today.tempHigh) } : null,
-      amount: partAmount(today.dayRain, today.daySnow, today.daySnowRange, units),
-    };
+    const day = forecastRow(
+      {
+        part: 'today',
+        label: 'Today',
+        spokenLabel: 'Today',
+        icon: getWeatherIcon(today.dayIcon),
+        phrase: today.dayPhrase,
+        precip: pct(today.dayPrecipChance),
+        amount: partAmount(today.dayRain, today.daySnow, today.daySnowRange, units),
+      },
+      'H',
+      today.tempHigh,
+    );
     return hasNight ? [day, tonight] : [day];
   }
   const rows: ForecastRow[] = hasNight ? [tonight] : [];
   const next = forecast[1];
   if (next && (next.dayIcon !== null || next.dayPhrase !== null)) {
-    rows.push({
-      // The day name, not "Tomorrow": that truncated in the 64 pt label column on iOS.
-      part: 'tomorrow',
-      label: next.dayOfWeek ? next.dayOfWeek.slice(0, 3) : 'Tmrw',
-      spokenLabel: next.dayOfWeek || 'Tomorrow',
-      icon: getWeatherIcon(next.dayIcon),
-      phrase: next.dayPhrase,
-      precip: pct(next.dayPrecipChance),
-      temp: next.tempHigh !== null ? { kind: 'H', value: formatTemp(next.tempHigh) } : null,
-      amount: partAmount(next.dayRain, next.daySnow, next.daySnowRange, units),
-    });
+    rows.push(
+      forecastRow(
+        {
+          // The day name, not "Tomorrow": that is wider than the 64 pt label column.
+          part: 'tomorrow',
+          label: next.dayOfWeek ? next.dayOfWeek.slice(0, 3) : 'Tmrw',
+          spokenLabel: next.dayOfWeek || 'Tomorrow',
+          icon: getWeatherIcon(next.dayIcon),
+          phrase: next.dayPhrase,
+          precip: pct(next.dayPrecipChance),
+          amount: partAmount(next.dayRain, next.daySnow, next.daySnowRange, units),
+        },
+        'H',
+        next.tempHigh,
+      ),
+    );
   }
   return rows;
 }

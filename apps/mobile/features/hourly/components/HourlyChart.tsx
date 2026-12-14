@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Platform, Text, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { Platform, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { HourlyForecast } from '@weather-cloud/shared';
 import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
@@ -65,9 +66,9 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
 
   if (!model) {
     return (
-      <Text className="px-4 text-label text-text-2" testID="hourly-no-window">
+      <DenseText className="px-4 text-label text-text-2" testID="hourly-no-window">
         No hourly forecast for now
-      </Text>
+      </DenseText>
     );
   }
 
@@ -136,13 +137,13 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
         />
       </View>
       <Readout info={info} series={series} />
-      <Text className="mt-1 px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-source">
+      <DenseText className="mt-1 px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-source">
         {sourceLine(data)}
-      </Text>
+      </DenseText>
       {observedLine(data, model.hasObserved) !== null && (
-        <Text className="px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-observed-source">
+        <DenseText className="px-3 text-caption text-text-3" numberOfLines={1} testID="hourly-observed-source">
           {observedLine(data, model.hasObserved)}
-        </Text>
+        </DenseText>
       )}
     </View>
   );
@@ -166,16 +167,16 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
   const base = 'text-label';
   let body: ReactNode = null;
   if (cell === null) {
-    body = missing ? <Text className="text-text-3">—</Text> : null;
+    body = missing ? <DenseText className="text-text-3">—</DenseText> : null;
   } else if (row.key === 'wind' && !cell.zero) {
     body = (
       <>
-        {cell.dir ? <Text className="text-text-3">{`${cell.dir} `}</Text> : null}
-        <Text className="text-text-1">{cell.text}</Text>
+        {cell.dir ? <DenseText className="text-text-3">{`${cell.dir} `}</DenseText> : null}
+        <DenseText className="text-text-1">{cell.text}</DenseText>
         {cell.gust ? (
           <>
-            <Text className="text-text-3">{' G '}</Text>
-            <Text className="text-text-1">{cell.gust}</Text>
+            <DenseText className="text-text-3">{' G '}</DenseText>
+            <DenseText className="text-text-1">{cell.gust}</DenseText>
           </>
         ) : null}
       </>
@@ -183,14 +184,14 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
   } else {
     body = (
       <>
-        <Text className={cell.zero ? 'text-text-2' : 'text-text-1'}>{cell.text}</Text>
-        {cell.unit ? <Text className="text-text-3">{cell.unit}</Text> : null}
+        <DenseText className={cell.zero ? 'text-text-2' : 'text-text-1'}>{cell.text}</DenseText>
+        {cell.unit ? <DenseText className="text-text-3">{cell.unit}</DenseText> : null}
       </>
     );
   }
   return (
     <View style={{ width: COL_VALUE, height: ROW_H, justifyContent: 'center' }}>
-      <Text
+      <DenseText
         className={`${base} text-right`}
         style={TNUM}
         // No adjustsFontSizeToFit: with nested Text children iOS shrank the values far below minimumFontScale
@@ -199,7 +200,7 @@ function ValueCell({ cell, row, missing, testID }: { cell: Cell | null; row: Rea
         testID={testID}
       >
         {body}
-      </Text>
+      </DenseText>
     </View>
   );
 }
@@ -209,14 +210,14 @@ function ReadoutTitle({ info }: { info: ReturnType<typeof readout> }) {
   return (
     <View className="px-3 pt-2">
       <View style={{ height: ROW_H, marginBottom: 2, flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLabel={info.a11yTime}>
-        <Text className="flex-1 text-label text-text-2" style={TNUM} numberOfLines={1} testID="hourly-readout-title">
-          <Text className="font-semibold text-text-1">{info.title}</Text>
+        <DenseText className="flex-1 text-label text-text-2" style={TNUM} numberOfLines={1} testID="hourly-readout-title">
+          <DenseText className="font-semibold text-text-1">{info.title}</DenseText>
           {` · ${info.rel}`}
-        </Text>
+        </DenseText>
         {info.obsTo ? (
-          <Text className="text-caption text-text-3" style={TNUM} testID="hourly-readout-obs-to">
+          <DenseText className="text-caption text-text-3" style={TNUM} testID="hourly-readout-obs-to">
             {`obs to ${info.obsTo}`}
-          </Text>
+          </DenseText>
         ) : null}
       </View>
     </View>
@@ -245,12 +246,12 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
         {cols && (
           <View style={{ width: COL_VALUE, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', columnGap: 4 }}>
             <LineSwatch color={colors['text-2']} />
-            <Text className="text-caption text-text-3">Obs</Text>
+            <DenseText className="text-caption text-text-3">Obs</DenseText>
           </View>
         )}
         <View style={{ width: COL_VALUE, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', columnGap: 4 }}>
           <LineSwatch color={colors['text-2']} dashed />
-          <Text className="text-caption text-text-3">NWS</Text>
+          <DenseText className="text-caption text-text-3">NWS</DenseText>
         </View>
       </View>
       {info.rows.map((row) => (
@@ -263,10 +264,10 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
         >
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', columnGap: 4 }}>
             <View style={{ width: 12 }}>{swatch(row)}</View>
-            <Text className="text-label text-text-2" numberOfLines={1}>
+            <DenseText className="text-label text-text-2" numberOfLines={1}>
               {row.label}
-            </Text>
-            {row.unit ? <Text className="text-caption text-text-3">{row.unit}</Text> : null}
+            </DenseText>
+            {row.unit ? <DenseText className="text-caption text-text-3">{row.unit}</DenseText> : null}
           </View>
           {cols && <ValueCell cell={row.obs} row={row} missing={past} testID={`hourly-readout-${row.key}-obs`} />}
           <ValueCell cell={row.nws} row={row} missing testID={`hourly-readout-${row.key}-nws`} />
@@ -278,16 +279,16 @@ function Readout({ info, series }: { info: ReturnType<typeof readout>; series: {
         accessibilityLabel={info.nws.a11y}
         testID="hourly-readout-nws"
       >
-        <Text className="flex-1 text-caption text-text-2" numberOfLines={1} style={TNUM}>
-          <Text className={info.nws.popZero ? 'text-text-2' : 'text-text-1'}>{info.nws.pop}</Text>
+        <DenseText className="flex-1 text-caption text-text-2" numberOfLines={1} style={TNUM}>
+          <DenseText className={info.nws.popZero ? 'text-text-2' : 'text-text-1'}>{info.nws.pop}</DenseText>
           {`  ${info.nws.weather}`}
-        </Text>
+        </DenseText>
         {info.nws.period ? (
-          <Text className="text-caption text-text-2" numberOfLines={1} style={TNUM} testID="hourly-readout-period">
-            {info.nws.period.snow ? <Text style={{ color: series.snow }}>{'❄ '}</Text> : null}
-            <Text className="text-text-1">{info.nws.period.amount}</Text>
+          <DenseText className="text-caption text-text-2" numberOfLines={1} style={TNUM} testID="hourly-readout-period">
+            {info.nws.period.snow ? <DenseText style={{ color: series.snow }}>{'❄ '}</DenseText> : null}
+            <DenseText className="text-text-1">{info.nws.period.amount}</DenseText>
             {` ${info.nws.period.unit} · ${info.nws.period.range}`}
-          </Text>
+          </DenseText>
         ) : null}
       </View>
     </View>

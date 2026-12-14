@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import { useAppForeground } from '../../../shared/lib/useAppForeground';
 import type { Units } from '../../weather/weather.utils';
@@ -48,9 +49,9 @@ export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, t
   let body;
   if (covered === false && !loading) {
     body = (
-      <Text className="px-4 text-label text-text-2" testID="hourly-outside">
+      <DenseText className="px-4 text-label text-text-2" testID="hourly-outside">
         Hourly forecast (NWS) covers US locations only
-      </Text>
+      </DenseText>
     );
   } else if (data) {
     body = (
@@ -63,15 +64,15 @@ export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, t
     );
   } else if (loading || (!error && covered === null)) {
     body = (
-      <Text className="px-4 text-label text-text-2" testID="hourly-loading">
+      <DenseText className="px-4 text-label text-text-2" testID="hourly-loading">
         Loading hourly forecast…
-      </Text>
+      </DenseText>
     );
   } else {
     body = (
-      <Text className="px-4 text-label text-text-2" testID="hourly-error">
+      <DenseText className="px-4 text-label text-text-2" testID="hourly-error">
         Hourly forecast unavailable
-      </Text>
+      </DenseText>
     );
   }
 

@@ -4,7 +4,8 @@
  * rendered by the parent so they can sit outside the map area.
  */
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { Platform, View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { DenseText } from '../../shared/ui/DenseText';
 import { GestureDetector } from 'react-native-gesture-handler';
 
 import { GLHost } from './GLHost';
@@ -140,21 +141,21 @@ export function RadarSurface({
 
       {wheelHint && (
         <View style={styles.overlay} pointerEvents="none" testID="radar-wheel-hint">
-          <Text style={styles.overlayPanel}>
+          <DenseText style={styles.overlayPanel}>
             {(typeof navigator !== 'undefined' && /Mac/.test(navigator.platform ?? '')) ? '\u2318' : 'Ctrl'} + scroll to zoom
-          </Text>
+          </DenseText>
         </View>
       )}
 
       {loading && (
         <View style={styles.overlay} testID="radar-loading" pointerEvents="none">
-          <Text style={styles.overlayPanel}>{radar.status.message || 'Loading radar\u2026'}</Text>
+          <DenseText style={styles.overlayPanel}>{radar.status.message || 'Loading radar\u2026'}</DenseText>
         </View>
       )}
 
       {error && (
         <View style={styles.overlay} testID="radar-error" pointerEvents="none">
-          <Text style={[styles.overlayPanel, styles.errorText]}>{radar.status.message}</Text>
+          <DenseText style={[styles.overlayPanel, styles.errorText]}>{radar.status.message}</DenseText>
         </View>
       )}
     </View>

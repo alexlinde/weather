@@ -3,7 +3,8 @@
  * location, Layers, 2D/3D, help ("i", when `onHelp` is given), and — only while the bearing or pitch is
  * off the mode's default — a compass that resets north and tilt.
  */
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { Icon, type IconName } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
@@ -52,7 +53,7 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
       {opts.icon ? (
         <Icon name={opts.icon} size={22} color={opts.selected ? c['on-accent'] : c['text-1']} />
       ) : (
-        <Text style={[styles.buttonText, opts.selected && styles.buttonTextActive]}>{opts.text}</Text>
+        <DenseText style={[styles.buttonText, opts.selected && styles.buttonTextActive]}>{opts.text}</DenseText>
       )}
     </TouchableOpacity>
   );

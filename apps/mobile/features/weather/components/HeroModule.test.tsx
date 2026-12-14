@@ -1,5 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react-native';
+import { DENSE_MAX_FONT_SCALE } from '../../../shared/theme/fontScale';
 import { HeroModule } from './HeroModule';
 import { todayCondition } from '../weather.utils';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
@@ -205,5 +206,24 @@ describe('HeroModule station line', () => {
   it('is plain text without a handler', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
     expect(screen.getByTestId('hero-station-button').props.accessibilityRole).toBe('text');
+  });
+});
+
+describe('HeroModule text size', () => {
+  const flat = (el: { props: { style?: unknown } }) => Object.assign({}, ...[el.props.style].flat(5).filter(Boolean));
+
+  it('does not scale the display temperature; the rest follows the text size up to the dense cap', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
+    expect(screen.getByTestId('hero-temp').props.maxFontSizeMultiplier).toBe(1);
+    expect(screen.getByTestId('hero-unit').props.maxFontSizeMultiplier).toBe(1);
+    expect(screen.getByTestId('hero-strip-pressure-value').props.maxFontSizeMultiplier).toBe(DENSE_MAX_FONT_SCALE);
+    expect(screen.getByTestId('hero-station').props.maxFontSizeMultiplier).toBe(DENSE_MAX_FONT_SCALE);
+  });
+
+  it('keeps the strip on its axes with minimum widths, so a scaled value widens its cell instead of wrapping', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
+    expect(['dew', 'rh', 'pressure', 'rain'].map((k) => flat(screen.getByTestId(`hero-strip-${k}`)).minWidth)).toEqual([64, 64, 96, 66]);
+    expect(flat(screen.getByTestId('hero-strip-pressure')).width).toBeUndefined();
+    expect(flat(screen.getByTestId('hero-strip-total')).flex).toBe(1);
   });
 });

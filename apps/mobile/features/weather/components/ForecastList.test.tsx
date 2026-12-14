@@ -2,6 +2,7 @@ import { describe, it, expect } from '@jest/globals';
 import { render, screen } from '@testing-library/react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
+import { DENSE_MAX_FONT_SCALE } from '../../../shared/theme/fontScale';
 import { ForecastList } from './ForecastList';
 
 const fd = (date: string, dow: string, hi: number | null, lo: number, precip: number | null): ForecastDay => ({
@@ -53,6 +54,18 @@ describe('ForecastList', () => {
   });
 });
 
+describe('ForecastList text size', () => {
+  it('caps the text scale and never limits number cells to a fixed width', async () => {
+    await render(<ForecastList forecast={[{ ...fd('2026-12-11', 'Friday', 40, 30, 100), rain: 12.5, snow: 12.5 }]} units="m" />);
+    for (const id of ['forecast-precip-2026-12-11', 'forecast-rain-2026-12-11', 'forecast-snow-2026-12-11', 'forecast-low-2026-12-11', 'forecast-high-2026-12-11']) {
+      const text = screen.getByTestId(id);
+      expect(text.props.maxFontSizeMultiplier).toBe(DENSE_MAX_FONT_SCALE);
+      expect(text.props.numberOfLines).toBeUndefined();
+    }
+    expect(screen.getByTestId('forecast-precip-2026-12-11')).toHaveTextContent('100%');
+  });
+});
+
 describe('ForecastList amounts', () => {
   it('splits the day total into rain and snow columns, units in the header, blank when none', async () => {
     const days = [
@@ -74,17 +87,19 @@ describe('ForecastList amounts', () => {
 
   it('keeps negative temps on one line with tabular figures', async () => {
     await render(<ForecastList forecast={[fd('n0', 'Monday', -5, -12, 10)]} />);
-    const low = screen.getByText('-12\u00b0');
-    expect(low.props.numberOfLines).toBe(1);
+    // U+2212 minus; never ellipsized (no numberOfLines: the cell is a minWidth that grows with its text).
+    const low = screen.getByText('\u221212\u00b0');
+    expect(low.props.numberOfLines).toBeUndefined();
     expect(JSON.stringify(low.props.style)).toContain('tabular-nums');
+    expect(screen.getByTestId('forecast-high-n0')).toHaveTextContent('\u22125\u00b0');
   });
 
   it('keeps the rain/snow header cells in the same columns as their values', async () => {
     await render(<ForecastList forecast={[fd('d1', 'Saturday', 50, 30, 40)]} />);
-    expect(screen.getByLabelText('Rain, in').props.className).toContain('w-9');
-    expect(screen.getByLabelText('Snow, in').props.className).toContain('w-8');
-    expect(screen.getByTestId('forecast-rain-d1').props.className).toContain('w-9');
-    expect(screen.getByTestId('forecast-snow-d1').props.className).toContain('w-8');
+    const minWidth = (el: { props: { style?: unknown } }) => Object.assign({}, ...[el.props.style].flat(5).filter(Boolean)).minWidth;
+    expect(minWidth(screen.getByLabelText('Rain, in'))).toBeGreaterThan(0);
+    expect(minWidth(screen.getByLabelText('Rain, in'))).toBe(minWidth(screen.getByTestId('forecast-rain-cell-d1')));
+    expect(minWidth(screen.getByLabelText('Snow, in'))).toBe(minWidth(screen.getByTestId('forecast-snow-cell-d1')));
   });
 });
 
@@ -93,7 +108,7 @@ describe('ForecastList alignment', () => {
     const d = { ...fd('2026-12-11', 'Friday', 40, 30, 60), rain: 0.29, snow: 1.2 };
     await render(<ForecastList forecast={[d]} units="e" />);
     for (const id of ['forecast-precip-', 'forecast-rain-', 'forecast-snow-']) {
-      expect(screen.getByTestId(`${id}2026-12-11`).props.className).toMatch(/text-right/);
+      expect(screen.getByTestId(`${id}cell-2026-12-11`).props.className).toMatch(/items-end/);
     }
   });
 });

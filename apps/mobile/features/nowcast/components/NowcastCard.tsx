@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { View, Text, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import Svg, { Rect, Line, Text as SvgText } from 'react-native-svg';
 import type { NowcastResponse } from '@weather-cloud/shared';
 import { useNowcastStore, EMPTY_LOCATION_NOWCAST, NOWCAST_POLL_MS } from '../nowcast.store';
@@ -135,20 +136,20 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
           <Icon name="umbrella-outline" size={16} role={wet ? 'precip' : 'text-3'} />
         </View>
         {data ? (
-          <Text className="flex-1 text-label text-text-1" numberOfLines={1} testID="nowcast-summary">
+          <DenseText className="flex-1 text-label text-text-1" numberOfLines={1} testID="nowcast-summary">
             {data.summary}
             {typeLabel ? (
-              <Text className="text-precip" testID="nowcast-precip-type">{` · ${typeLabel}`}</Text>
+              <DenseText className="text-precip" testID="nowcast-precip-type">{` · ${typeLabel}`}</DenseText>
             ) : null}
-          </Text>
+          </DenseText>
         ) : loading ? (
-          <Text className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-loading">
+          <DenseText className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-loading">
             Loading radar nowcast…
-          </Text>
+          </DenseText>
         ) : (
-          <Text className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-error">
+          <DenseText className="flex-1 text-label text-text-2" numberOfLines={1} testID="nowcast-error">
             Radar nowcast unavailable
-          </Text>
+          </DenseText>
         )}
       </View>
       {data && wet && (

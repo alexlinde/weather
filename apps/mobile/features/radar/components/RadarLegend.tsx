@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 
 import { getLegendBands } from '../colors';
 import { productLegendRows, REFLECTIVITY, type RadarProduct } from '../radarProducts.utils';
@@ -23,14 +24,14 @@ export function RadarLegend({ product, testID }: RadarLegendProps) {
   return (
     <View style={styles.container} testID={testID}>
       {generic && (
-        <Text style={styles.title} testID={testID ? `${testID}-title` : undefined}>
+        <DenseText style={styles.title} testID={testID ? `${testID}-title` : undefined}>
           {`${product.label} (${product.display_units})`}
-        </Text>
+        </DenseText>
       )}
       {rows.map((b) => (
         <View key={b.label} style={styles.row}>
           <View style={[styles.swatch, { backgroundColor: b.color }]} />
-          <Text style={styles.label}>{b.label}</Text>
+          <DenseText style={styles.label}>{b.label}</DenseText>
         </View>
       ))}
     </View>

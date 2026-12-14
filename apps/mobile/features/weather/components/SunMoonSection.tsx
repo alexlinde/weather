@@ -1,4 +1,5 @@
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { DenseText } from '../../../shared/ui/DenseText';
 import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import type { ForecastDay } from '@weather-cloud/shared';
 
@@ -91,15 +92,15 @@ function TimeRow({
           borderColor: colors['text-3'],
         }}
       />
-      <Text className="ml-2 w-20 text-label text-text-2">{label}</Text>
+      <DenseText className="ml-2 w-20 text-label text-text-2">{label}</DenseText>
       <View className="flex-1 items-end">
         {time ? (
-          <Text className="text-label text-text-1" style={{ textAlign: 'right' }}>
-            <Text style={TNUM}>{time.time}</Text>
-            <Text className="text-caption text-text-2">{` ${time.period}`}</Text>
-          </Text>
+          <DenseText className="text-label text-text-1" style={{ textAlign: 'right' }}>
+            <DenseText style={TNUM}>{time.time}</DenseText>
+            <DenseText className="text-caption text-text-2">{` ${time.period}`}</DenseText>
+          </DenseText>
         ) : (
-          <Text style={[TNUM, { textAlign: 'right' }]} className="text-label text-text-3">—</Text>
+          <DenseText style={[TNUM, { textAlign: 'right' }]} className="text-label text-text-3">—</DenseText>
         )}
       </View>
     </View>
@@ -219,9 +220,9 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
           {moon?.phase ? (
             <View className="mt-1 flex-row items-center" testID="sun-moon-phase">
               <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
-              <Text className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
+              <DenseText className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
                 {moon.phase}
-              </Text>
+              </DenseText>
             </View>
           ) : null}
         </View>
