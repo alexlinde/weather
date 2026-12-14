@@ -105,19 +105,28 @@ Single `app` service, maps host port 8000 → container port 8080. No Caddy, no 
 ```
 
 This:
-1. Authenticates via the service account key
-2. SSHs into the VM and runs `git pull` in `/opt/weather/`
-3. Runs `docker compose -f docker-compose.prod.yml up -d --build` to rebuild the image and restart the app container
-4. Stops with an error if the build fails (the old container keeps running), then prunes dangling images and
-   trims the Docker build cache to 2 GB (`docker builder prune --keep-storage 2GB`) and prints the disk usage
-5. Waits 5 seconds and checks `/health`
+1. Refuses if HEAD is not pushed to `origin/main`, then builds the committed HEAD (a `git archive`, so local edits
+   are never shipped) with **Cloud Build** (`cloudbuild.yaml`: buildx on `E2_HIGHCPU_8`, ~2.5 min, layer cache in the
+   registry as `:buildcache`) and pushes `us-east4-docker.pkg.dev/weather-radar-prod/weather/app:{sha,latest}`.
+   Stops if the build fails; nothing on the VM changes.
+2. SSHs into the VM, `git pull --ff-only` in `/opt/weather/` (compose file, Caddyfile)
+3. `docker compose pull app && up -d` (the image is never built on the VM), then prunes old images
+4. Waits 5 seconds and checks `/health`
 
-Disk: the VM has a 20 GB disk. Docker build cache grows with every build (it reached 5.9 GB and filled the disk on
-2026-12-12, silently failing a build while the old container kept serving). `docker builder prune -f` is always
-safe (cache only). Each build adds ~1.7 GB of cache, so an age filter (72 h) still filled the disk on busy deploy
-days; deploy.sh caps it by size instead.
-The systemd journal is capped at 200 MB (`/etc/systemd/journald.conf.d/size.conf`: `SystemMaxUse=200M`, set
-2026-12-12; it had grown to 1.2 GB). Steady state is about 13 GB used of 20 GB. A manual deploy must check the build's exit status, not just pipe it through `tail`.
+Why not build on the VM: on 2026-12-14 a cold build of the web export next to the live app ran the 8 GB VM out of
+memory and froze it (no SSH, no HTTP) until a hard reset. Rollback: `APP_TAG=<sha> docker compose -f
+docker-compose.prod.yml up -d` on the VM (the registry keeps the 5 most recent images; older than 7 days are deleted).
+
+Permissions (set up 2026-12-14): the VM's compute service account reads the `weather` Artifact Registry repo (its
+`devstorage.read_only` scope is enough; root's docker uses `gcloud auth configure-docker us-east4-docker.pkg.dev`).
+Cloud Build runs as the compute default SA (repo writer, log writer). The `deployer` SA can submit builds:
+`cloudbuild.builds.editor`, `serviceusage.serviceUsageConsumer`, `logging.viewer`, `storage.bucketViewer` (gcloud lists
+the project's buckets to verify the staging bucket), `iam.serviceAccountUser` on the compute SA, and object admin +
+legacy bucket reader on `gs://weather-radar-prod_cloudbuild` only (sources expire after 7 days).
+
+Disk: the VM has a 20 GB disk; with no builds on the VM it holds the image (~550 MB), radar data (2.6–4.5 GB, see
+Disk space) and the OS. The systemd journal is capped at 200 MB (`/etc/systemd/journald.conf.d/size.conf`:
+`SystemMaxUse=200M`, set 2026-12-12). A manual deploy must check each step's exit status, not just pipe it through `tail`.
 
 Docker layers cache the pip and pnpm installs (manifests are copied first), so a code-only change re-runs just the `COPY packages/ apps/` + `expo export` and `COPY backend/` steps; the web export is the slow part.
 
