@@ -30,6 +30,7 @@ import { HourlySection } from '../features/hourly/components/HourlySection';
 import { useHourlyStore } from '../features/hourly/hourly.store';
 import { useTheme } from '../shared/theme/theme';
 import { useAppForeground } from '../shared/lib/useAppForeground';
+import { stationHref } from '../features/stations/stations.utils';
 
 export default function WeatherScreen() {
   // Wait for both persisted stores: fetching before `units` hydrates would
@@ -236,6 +237,7 @@ export default function WeatherScreen() {
                 trend={trend?.dir ?? null}
                 now={now}
                 topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
+                onStationPress={() => router.push(stationHref(location.id))}
                 testID="hero-module"
               />
             ) : null

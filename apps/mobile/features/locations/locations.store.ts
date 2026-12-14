@@ -58,6 +58,18 @@ export interface LocationsState extends PersistedLocations {
   selectLocation: (id: string) => void;
   /** Set a location's coordinates (e.g. home's, from its first observation). No-op if unchanged. */
   setCoordinates: (id: string, lat: number, lon: number) => void;
+  /**
+   * Pin a station (trimmed, uppercased) or go automatic (`null`: nearest reporting
+   * station, needs coordinates). Returns false (no-op) for an unknown id, an empty
+   * id, or automatic without coordinates; true otherwise (including unchanged).
+   */
+  setStation: (id: string, stationId: string | null) => boolean;
+}
+
+/** Canonical form of a typed station id ("kcatruck306 " → "KCATRUCK306"); null when empty. */
+export function normalizeStationId(raw: string): string | null {
+  const id = raw.trim().toUpperCase();
+  return id ? id : null;
 }
 
 function generateId(): string {
@@ -197,6 +209,23 @@ export const useLocationsStore = create<LocationsState>()(
         const target = locations.find((l) => l.id === id);
         if (!target || (target.lat === lat && target.lon === lon)) return;
         set({ locations: locations.map((l) => (l.id === id ? { ...l, lat, lon } : l)) });
+      },
+
+      setStation: (id, stationId) => {
+        const { locations } = get();
+        const target = locations.find((l) => l.id === id);
+        if (!target) return false;
+        let next: string | null = null;
+        if (stationId !== null) {
+          next = normalizeStationId(stationId);
+          if (next === null) return false;
+        } else if (target.lat === null || target.lon === null) {
+          return false; // automatic resolves from coordinates
+        }
+        if (target.stationId !== next) {
+          set({ locations: locations.map((l) => (l.id === id ? { ...l, stationId: next } : l)) });
+        }
+        return true;
       },
     }),
     {

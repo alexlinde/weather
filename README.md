@@ -31,7 +31,7 @@ The backend is a single FastAPI service:
 
 - `/api/radar/*` — MRMS radar as raw single-channel `.bin` tiles (no PNG): `composite-raw` (33-level composite), `overview-raw` (low-res CONUS composite), `atlas-raw` (8 display levels, 3D/volume only), `motion-raw`, plus `timestamps` (details in [`docs/MRMS.md`](docs/MRMS.md)).
 - `/api/weather/{current,forecast,history,locations/search}` — proxy to the Weather Company API.
-  `current` takes a PWS `stationId` or `lat`+`lon` (nearest reporting PWS, with `distanceMi`).
+  `current` takes a PWS `stationId`, `lat`+`lon` (nearest usable PWS, with `distanceMi`), or all three (pinned station, falling back to the nearest usable one with `fallbackFrom`). `stations/near?lat=&lon=` lists nearby stations with a `reporting` flag.
 - `/api/config` — basemap keys and default station for the radar/app.
 - `/health`, `/ready` — cache status and readiness (503 while seeding).
 - `/` — serves the Expo web static export (extensionless routes like `/locations` map to `<route>.html`).

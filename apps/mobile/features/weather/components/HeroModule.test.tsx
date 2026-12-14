@@ -1,5 +1,5 @@
-import { describe, it, expect } from '@jest/globals';
-import { render, screen } from '@testing-library/react-native';
+import { describe, it, expect, jest } from '@jest/globals';
+import { render, screen, fireEvent } from '@testing-library/react-native';
 import { HeroModule } from './HeroModule';
 import { todayCondition } from '../weather.utils';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
@@ -174,3 +174,36 @@ const today: ForecastDay = {
   sunset: '2026-04-05T19:45:00-0600',
   moonPhase: 'Waxing Gibbous',
 };
+
+describe('HeroModule station line', () => {
+  it('is a button that calls onStationPress', async () => {
+    const onStationPress = jest.fn();
+    await render(<HeroModule current={mockCurrent} units="e" onStationPress={onStationPress} />);
+    const button = screen.getByTestId('hero-station-button');
+    expect(button.props.accessibilityRole).toBe('button');
+    expect(button.props.accessibilityLabel).toBe('Weather station KCATRUCK306, change');
+    await fireEvent.press(button);
+    expect(onStationPress).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('hero-station-fallback')).toBeNull();
+  });
+
+  it('flags a fallback station with an icon and in the label', async () => {
+    await render(
+      <HeroModule
+        current={{ ...mockCurrent, stationId: 'KNVRENO99', fallbackFrom: 'KCATRUCK306' }}
+        units="e"
+        onStationPress={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('hero-station-fallback')).toBeTruthy();
+    expect(screen.getByTestId('hero-station-button').props.accessibilityLabel).toBe(
+      'Weather station KNVRENO99, KCATRUCK306 offline, change',
+    );
+    expect(screen.getByTestId('hero-station')).toHaveTextContent(/^KNVRENO99/);
+  });
+
+  it('is plain text without a handler', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" />);
+    expect(screen.getByTestId('hero-station-button').props.accessibilityRole).toBe('text');
+  });
+});

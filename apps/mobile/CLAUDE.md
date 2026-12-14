@@ -17,7 +17,9 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    the alert detail (`/alert?id=`). No "N more" row.
 3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
    icon + phrase (`todayCondition`, kept by owner decision), Wind (label cell is a View with a real 8 pt gutter), Feels (when ≥ 1° off), and the
-   station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
+   station line (id, distance, "7 min ago") bottom-aligned, one line; it is a button (`hero-station-button`, `onStationPress`
+   from `app/index.tsx`) opening `/station?locationId=<selected>`; a fallback obs (`fallbackFrom`) gets a small
+   `alert-circle-outline` (danger) before it and "{id} offline" in its label; missing rows leave space. Then the strip (`stripCells`,
    columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain rate, Total (today's
    precip); null → "—". Wind always shows its label ("—" without a wind sensor).
 4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 40 (one line) / amount 56 / H|L 56 / phrase flex; amount = drop or snowflake + value,
@@ -64,7 +66,8 @@ on web the URL follows the camera so it is bookmarkable; close = history back, o
 `app/help.tsx` (modal; `features/help/components/HelpScreen`: plain-language guide for family; opened by the radar "i" button as `/help?section=map` and by "Help in Settings" (gear on the dashboard) as `/help`; `app/radar-help.tsx` is a redirect to `/help?section=map` for old links; see Help) and
 `app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
 which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
-Push taps open `/alert?id=`.
+Push taps open `/alert?id=`. `app/station.tsx` (modal, `features/stations/components/StationPickerScreen`; param
+`locationId`, default the selected location; see Weather stations).
 
 Radar views share state, not GL: each mounted view (dashboard map, radar screen) has its own GL context and
 `RadarController`; `radarView.store.ts` holds camera, paused frame / play state, mode, preset / opacity / dBZ range,
@@ -92,7 +95,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric and British units, readout included).
-- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (dew point and humidity, pressure trend; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
+- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (weather station, dew point and humidity, pressure trend; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
@@ -125,7 +128,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
 
-`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: saved list with a check on the selected one, rename, delete, "+ Add location" switches to search). `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Alerts (`PushSettings`), Help row). Both close via `shared/lib/closeModal.ts`. `app/+html.tsx` is the web root HTML (web-only).
+`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: saved list with a check on the selected one, rename, delete, "+ Add location" switches to search). `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Home station row (home's id or "Automatic" → `/station?locationId=home`), Alerts (`PushSettings`), Help row). Both close via `shared/lib/closeModal.ts`. `app/+html.tsx` is the web root HTML (web-only).
 
 ## Key files
 
@@ -133,6 +136,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/weather/useSelectedLocationWeather.ts` — selected location + its weather + render units
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
+- `features/stations/` — `StationPickerScreen` (`/station`), `stations.api.ts` (`getNearbyStations` → `/api/weather/stations/near`), `stations.utils.ts` (`stationHref`, `isReportingObservation`: ≤ 30 min old with a temp)
 - `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
 - `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
 - `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
@@ -145,6 +149,18 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - App identity / distribution: `app.json` (name Wx, `com.somefamilies.weather`, scheme `wx`, `expo-updates`), `eas.json` channels; see `docs/IOS.md`. Icon: line-art sun (`assets/images/icon.png` light, `icon-dark.png` / `icon-tinted.png` for iOS 18+ dark and tinted home screens via `ios.icon`; Android `adaptive-icon.png`, `splash-icon.png`, `favicon.png`), generated by a Pillow script (ring + 8 round-capped rays). Web: `<title>Wx · Weather & Radar</title>` and `public/apple-touch-icon.png` in `app/+html.tsx`.
 - `shared/lib/` — `api-client.ts`, `fetchWithTimeout.ts`, `retryWithBackoff.ts`, `useAppForeground.ts` (see Network resilience), `constants.ts` (API base URL, default station), `persist-storage.ts`
 - Types/schemas come from `@weather-cloud/shared` (`packages/shared`); never hand-write API types.
+
+## Weather stations
+
+`SavedLocation.stationId` set = pinned, null = automatic (nearest reporting station; needs lat/lon). `locations.store`
+`setStation(id, stationId | null)` (trims / uppercases; automatic refused without coordinates). `weather.store`
+`currentQueryFor`: pinned with coordinates → `{stationId, lat, lon}` (backend falls back to the nearest reporting station
+and sets `fallbackFrom`), pinned without (home before its first obs) → `{stationId}`, automatic → `{lat, lon}`. Home's
+coordinates are never filled from a fallback obs. Picker (`StationPickerScreen`): fallback banner, Automatic row (disabled
+without coordinates), Nearby stations (id, neighborhood, distance, age or "Not reporting" dimmed but selectable, temp;
+check on the pinned one), Enter station ID (checked with `getCurrentObservation({stationId})`: 404 / 422 → "No station
+with that ID"; stale or no temp → "Not reporting right now" and a second tap, "Use anyway"). A change force-refetches
+that location (`fetchLocation(..., { force: true })`) and closes.
 
 ## Run
 

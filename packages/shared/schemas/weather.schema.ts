@@ -39,9 +39,28 @@ export const CurrentObservationSchema = z.object({
   units: UnitsSchema,
   // Set only when resolved from lat/lon (distance to the chosen station)
   distanceMi: z.number().nullable().optional(),
+  // Set when the pinned station was stale/offline/without temp and this nearby one was substituted
+  fallbackFrom: z.string().nullable().optional(),
 });
 
 export type CurrentObservation = z.infer<typeof CurrentObservationSchema>;
+
+export const NearbyStationSchema = z.object({
+  stationId: z.string(),
+  neighborhood: z.string().nullable().optional(),
+  distanceMi: z.number().nullable().optional(),
+  observationEpoch: z.number().nullable().optional(),
+  temp: z.number().nullable().optional(),
+  // Fresh observation with a temperature
+  reporting: z.boolean(),
+  units: UnitsSchema,
+});
+
+export type NearbyStation = z.infer<typeof NearbyStationSchema>;
+
+export const NearbyStationsResponseSchema = z.object({
+  data: z.array(NearbyStationSchema),
+});
 
 export const CurrentObservationResponseSchema = z.object({
   data: CurrentObservationSchema,

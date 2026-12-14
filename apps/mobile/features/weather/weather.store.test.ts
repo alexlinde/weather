@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals
 import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
 import * as api from './weather.api';
 import {
+  currentQueryFor,
   useWeatherStore,
   FRESH_MS,
   EMPTY_LOCATION_WEATHER,
@@ -122,7 +123,7 @@ const home = () => useLocationsStore.getState().locations[0];
 
 function setDefaultMocks(units: Units = 'e') {
   mockApi.getCurrentObservation.mockImplementation(async (q) =>
-    'stationId' in q
+    q.stationId !== undefined
       ? obs({ units })
       : obs({ stationId: 'KNVRENO99', lat: q.lat + 0.01, lon: q.lon, distanceMi: 0.8, units }),
   );
@@ -383,7 +384,11 @@ describe('weather store', () => {
 
       await flush();
       expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(1);
-      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith({ stationId: 'KCATRUCK306' }, 'm');
+      // Home has its coordinates by now: pinned with fallback.
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith(
+        { stationId: 'KCATRUCK306', lat: 39.34, lon: -120.23 },
+        'm',
+      );
       expect(weatherOf(HOME_ID)).toMatchObject({ units: 'm', loading: false, lastUpdated: now });
 
       // The other location refetches (in the new units) when next visited.
@@ -425,7 +430,11 @@ describe('weather store', () => {
       expect(weatherOf(HOME_ID).lastUpdated).toBeNull();
       await flush();
       expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(1);
-      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith({ stationId: 'KCATRUCK306' }, 'h');
+      // Home has its coordinates by now: pinned with fallback.
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith(
+        { stationId: 'KCATRUCK306', lat: 39.34, lon: -120.23 },
+        'h',
+      );
       expect(weatherOf(HOME_ID)).toMatchObject({ units: 'h', loading: false, lastUpdated: now });
     });
 
@@ -495,5 +504,42 @@ describe('weather store', () => {
     d.resolve(obs({ stationId: 'KNVRENO99', temp: 10 }));
     await p1;
     expect(weatherOf('reno').current?.temp).toBe(41);
+  });
+
+  describe('station query', () => {
+    it('picks pinned-with-fallback, pinned, or automatic', () => {
+      expect(currentQueryFor({ stationId: 'KX1', lat: 1, lon: 2 })).toEqual({ stationId: 'KX1', lat: 1, lon: 2 });
+      expect(currentQueryFor({ stationId: 'KX1', lat: null, lon: null })).toEqual({ stationId: 'KX1' });
+      expect(currentQueryFor({ stationId: null, lat: 1, lon: 2 })).toEqual({ lat: 1, lon: 2 });
+      expect(currentQueryFor({ stationId: null, lat: null, lon: null })).toBeNull();
+    });
+
+    it('sends the pinned station with coordinates once home has them', async () => {
+      await useWeatherStore.getState().fetchLocation(home());
+      expect(mockApi.getCurrentObservation).toHaveBeenLastCalledWith({ stationId: 'KCATRUCK306' }, 'e');
+      await useWeatherStore.getState().fetchLocation(home(), { force: true });
+      expect(mockApi.getCurrentObservation).toHaveBeenLastCalledWith(
+        { stationId: 'KCATRUCK306', lat: 39.34, lon: -120.23 },
+        'e',
+      );
+    });
+
+    it('a pinned non-home location is fetched with its coordinates', async () => {
+      const pinned: SavedLocation = { ...reno, stationId: 'KNVRENO7' };
+      await useWeatherStore.getState().fetchLocation(pinned);
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith(
+        { stationId: 'KNVRENO7', lat: 39.53, lon: -119.81 },
+        'e',
+      );
+    });
+
+    it("never fills home's coordinates from a fallback observation", async () => {
+      mockApi.getCurrentObservation.mockResolvedValueOnce(
+        obs({ stationId: 'KNVRENO99', lat: 40, lon: -119, fallbackFrom: 'KCATRUCK306' }),
+      );
+      await useWeatherStore.getState().fetchLocation(home());
+      expect(home()).toMatchObject({ lat: null, lon: null });
+      expect(weatherOf(HOME_ID).current?.fallbackFrom).toBe('KCATRUCK306');
+    });
   });
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { TNUM } from '../../../shared/theme/theme';
-import { View, Text } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import type { CurrentObservation } from '@weather-cloud/shared';
 import {
   formatSigned,
@@ -25,6 +25,8 @@ interface HeroModuleProps {
   now?: number;
   /** Space above (pt): 8 after the alert rows, 4 straight under the header. */
   topGap?: 4 | 8;
+  /** Tap on the station line (the dashboard opens the station picker); without it the line is plain text. */
+  onStationPress?: () => void;
   testID?: string;
 }
 
@@ -92,7 +94,23 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
  * (the temperature line's own bottom leading supplies the rest), the data
  * strip: Dew / RH / Baro / Rain rate / Total (today) in fixed columns.
  */
-export function HeroModule({ current, units, condition, trend, now, topGap = 4, testID }: HeroModuleProps) {
+/** Screen-reader label of the station line ("Weather station KX1, KX2 offline, change"). */
+export function stationLineLabel(id: string, fallbackFrom: string | null, pressable: boolean): string {
+  return [`Weather station ${id}`, fallbackFrom ? `${fallbackFrom} offline` : null, pressable ? 'change' : null]
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function HeroModule({
+  current,
+  units,
+  condition,
+  trend,
+  now,
+  topGap = 4,
+  onStationPress,
+  testID,
+}: HeroModuleProps) {
   const temperatureUnit = tempUnit(units);
   const obs = obsLines(current, units, now ?? Date.now());
   const cells = stripCells(current, units, { trend });
@@ -149,10 +167,26 @@ export function HeroModule({ current, units, condition, trend, now, topGap = 4, 
               </ObsRow>
             )}
           </View>
-          <Text className="text-caption text-text-3" numberOfLines={1} testID="hero-station">
-            <Text style={TNUM} >{obs.station.id}</Text>
-            {station ? ` · ${station}` : ''}
-          </Text>
+          {/* One line, same look as plain text; the hit area grows by hitSlop, not layout. */}
+          <TouchableOpacity
+            className="flex-row items-center"
+            onPress={onStationPress}
+            disabled={!onStationPress}
+            hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}
+            accessibilityRole={onStationPress ? 'button' : 'text'}
+            accessibilityLabel={stationLineLabel(obs.station.id, obs.station.fallbackFrom, !!onStationPress)}
+            testID="hero-station-button"
+          >
+            {obs.station.fallbackFrom ? (
+              <View className="mr-1" testID="hero-station-fallback">
+                <Icon name="alert-circle-outline" size={12} role="danger" />
+              </View>
+            ) : null}
+            <Text className="shrink text-caption text-text-3" numberOfLines={1} testID="hero-station">
+              <Text style={TNUM}>{obs.station.id}</Text>
+              {station ? ` · ${station}` : ''}
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
 

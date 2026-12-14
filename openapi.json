@@ -11,6 +11,7 @@
           "weather"
         ],
         "summary": "Current",
+        "description": "stationId alone: that station, whatever its age. lat+lon: nearest usable\nstation. All three: the pinned station, or the nearest usable one with\n``fallbackFrom`` set when the pinned one is stale / offline / has no temp.",
         "operationId": "current_api_weather_current_get",
         "parameters": [
           {
@@ -37,7 +38,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "maximum": 90,
+                  "minimum": -90
                 },
                 {
                   "type": "null"
@@ -53,7 +56,9 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "number"
+                  "type": "number",
+                  "maximum": 180,
+                  "minimum": -180
                 },
                 {
                   "type": "null"
@@ -85,6 +90,77 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentObservationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/weather/stations/near": {
+      "get": {
+        "tags": [
+          "weather"
+        ],
+        "summary": "Stations Near",
+        "description": "The nearest QC-passing PWS stations (distance order) with whether each is\ncurrently reporting a usable observation.",
+        "operationId": "stations_near_api_weather_stations_near_get",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "e",
+                "m",
+                "h"
+              ],
+              "type": "string",
+              "default": "e",
+              "title": "Units"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyStationsResponse"
                 }
               }
             }
@@ -1093,22 +1169,6 @@
           }
         }
       }
-    },
-    "/": {
-      "get": {
-        "summary": " No Web",
-        "operationId": "_no_web__get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -1360,6 +1420,18 @@
               }
             ],
             "title": "Distancemi"
+          },
+          "fallbackFrom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallbackfrom",
+            "description": "Set when the requested (pinned) station was offline, stale or had no temperature and this nearby station was substituted; holds the pinned id."
           }
         },
         "type": "object",
@@ -2354,6 +2426,94 @@
           "data"
         ],
         "title": "LocationSearchResponse"
+      },
+      "NearbyStation": {
+        "properties": {
+          "stationId": {
+            "type": "string",
+            "title": "Stationid"
+          },
+          "neighborhood": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Neighborhood"
+          },
+          "distanceMi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distancemi"
+          },
+          "observationEpoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observationepoch"
+          },
+          "temp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp"
+          },
+          "reporting": {
+            "type": "boolean",
+            "title": "Reporting"
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "e",
+              "m",
+              "h"
+            ],
+            "title": "Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stationId",
+          "reporting",
+          "units"
+        ],
+        "title": "NearbyStation"
+      },
+      "NearbyStationsResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/NearbyStation"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "NearbyStationsResponse"
       },
       "NowcastResponse": {
         "properties": {

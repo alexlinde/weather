@@ -187,6 +187,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; l
     title: 'Home screen readings',
     blurb: 'What the numbers and arrows on the home screen tell you.',
     subs: [
+      { id: 'station', label: 'Weather station' },
       { id: 'humidity', label: 'Dew point and humidity' },
       { id: 'pressure', label: 'Pressure trend' },
     ],
@@ -558,7 +559,24 @@ export function HelpScreen() {
 
         <GroupHeader id="home" title={GROUPS[1].title} blurb={GROUPS[1].blurb} />
 
-        <Section id="humidity" title="Dew point and humidity">
+        <Section id="station" title="Weather station">
+          <P>
+            The current readings come from a personal weather station near the place. The small line under Wind and
+            Feels shows which one: its ID, how far it is, and how old the reading is (for example "KCATRUCK306 · 1.2 mi ·
+            7 min ago").
+          </P>
+          <P>Tap that line to change the station. Home can also be changed in Settings under Home station.</P>
+          <Bullet label="Automatic">The nearest station that is reporting right now. A good default.</Bullet>
+          <Bullet label="Chosen">
+            A station you picked from the nearby list or typed in. The app keeps using it as long as it reports.
+          </Bullet>
+          <P>
+            If a chosen station stops reporting, the app shows the nearest working one instead and puts a small red
+            warning sign in front of the station line. The station screen then says which station is offline.
+          </P>
+        </Section>
+
+                <Section id="humidity" title="Dew point and humidity">
           <P>
             Dew point (Dew) is the temperature the air would have to cool to before its moisture condenses into dew,
             fog or frost. It is the best single measure of how much moisture is in the air, whatever the temperature.

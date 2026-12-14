@@ -183,6 +183,48 @@ describe('locations store', () => {
     });
   });
 
+  describe('setStation', () => {
+    const reno = () => state().locations.find((l) => l.name === 'Reno')!;
+
+    it('pins a station, trimmed and uppercased', () => {
+      const id = state().addLocation(result());
+      expect(state().setStation(id, '  knvreno99 ')).toBe(true);
+      expect(reno().stationId).toBe('KNVRENO99');
+    });
+
+    it('goes automatic only with coordinates', () => {
+      // Home has no coordinates yet.
+      expect(state().setStation(HOME_ID, null)).toBe(false);
+      expect(state().locations[0].stationId).toBe(DEFAULT_STATION_ID);
+      state().setCoordinates(HOME_ID, 39.33, -120.18);
+      expect(state().setStation(HOME_ID, null)).toBe(true);
+      expect(state().locations[0].stationId).toBeNull();
+    });
+
+    it('rejects an empty id or an unknown location', () => {
+      expect(state().setStation(HOME_ID, '   ')).toBe(false);
+      expect(state().setStation('missing', 'KX1')).toBe(false);
+      expect(state().locations[0].stationId).toBe(DEFAULT_STATION_ID);
+    });
+
+    it('is a no-op (no new state) when unchanged', () => {
+      const before = state().locations;
+      expect(state().setStation(HOME_ID, DEFAULT_STATION_ID.toLowerCase())).toBe(true);
+      expect(state().locations).toBe(before);
+    });
+
+    it('a location set to automatic survives repair', () => {
+      const id = state().addLocation(result());
+      state().setStation(id, 'KX1');
+      state().setStation(id, null);
+      const repaired = repairLocations({ locations: state().locations, selectedId: id });
+      expect(repaired.locations.find((l) => l.id === id)).toMatchObject({ stationId: null, lat: 39.5296 });
+      state().setCoordinates(HOME_ID, 39.33, -120.18);
+      state().setStation(HOME_ID, null);
+      expect(repairLocations({ locations: state().locations }).locations[0]).toMatchObject({ stationId: null });
+    });
+  });
+
   describe('persistence', () => {
     it('persists only locations and selectedId, with version 1', async () => {
       const id = state().addLocation(result());

@@ -305,14 +305,23 @@ export interface ObsLines {
   wind: { value: string; unit: string | null } | null;
   /** Feels-like ("2°"), only when ≥ 1° off the temperature. */
   feels: string | null;
-  station: { id: string; distance: string | null; age: string | null };
+  /** `fallbackFrom`: the pinned station that isn't reporting (this obs is from a nearby one instead). */
+  station: { id: string; distance: string | null; age: string | null; fallbackFrom: string | null };
 }
 
 /** The hero's observation column: wind (value/unit split), feels-like, station line. */
 export function obsLines(
   current: Pick<
     CurrentObservation,
-    'windSpeed' | 'windGust' | 'windDir' | 'temp' | 'feelsLike' | 'stationId' | 'observationEpoch' | 'distanceMi'
+    | 'windSpeed'
+    | 'windGust'
+    | 'windDir'
+    | 'temp'
+    | 'feelsLike'
+    | 'stationId'
+    | 'observationEpoch'
+    | 'distanceMi'
+    | 'fallbackFrom'
   >,
   units: Units,
   nowMs: number,
@@ -332,6 +341,7 @@ export function obsLines(
       id: current.stationId,
       distance: typeof current.distanceMi === 'number' ? formatDistance(current.distanceMi, units) : null,
       age: observationAge(current.observationEpoch, nowMs),
+      fallbackFrom: current.fallbackFrom ? current.fallbackFrom : null,
     },
   };
 }

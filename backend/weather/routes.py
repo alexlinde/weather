@@ -18,6 +18,7 @@ from .schemas import (
     HourlyForecast,
     HourlyForecastResponse,
     LocationSearchResponse,
+    NearbyStationsResponse,
     Units,
 )
 
@@ -37,42 +38,58 @@ def _api_key() -> str:
 def validate_current_params(
     station_id: Optional[str], lat: Optional[float], lon: Optional[float]
 ) -> None:
-    """Exactly one mode: stationId alone, or both lat and lon (no stationId)."""
-    has_station = station_id is not None
+    """Three modes: stationId alone, lat+lon alone, or all three (pinned with fallback)."""
     has_lat, has_lon = lat is not None, lon is not None
-    if has_station and (has_lat or has_lon):
+    if has_lat != has_lon:
+        raise HTTPException(status_code=422, detail="lat and lon must be given together.")
+    if station_id is None and not has_lat:
         raise HTTPException(
             status_code=422,
-            detail="Provide either stationId or lat+lon, not both.",
+            detail="Provide stationId, lat+lon, or all three.",
         )
-    if not has_station and not (has_lat and has_lon):
-        raise HTTPException(
-            status_code=422,
-            detail="Provide either stationId, or both lat and lon.",
-        )
+    if station_id is not None and not nws.valid_station(station_id):
+        raise HTTPException(status_code=422, detail="Invalid stationId.")
 
 
 @router.get("/current", response_model=CurrentObservationResponse)
 async def current(
     stationId: Optional[str] = Query(None, min_length=1),
-    lat: Optional[float] = Query(None),
-    lon: Optional[float] = Query(None),
+    lat: Optional[float] = Query(None, ge=-90, le=90),
+    lon: Optional[float] = Query(None, ge=-180, le=180),
     units: Units = "e",
 ) -> CurrentObservationResponse:
+    """stationId alone: that station, whatever its age. lat+lon: nearest usable
+    station. All three: the pinned station, or the nearest usable one with
+    ``fallbackFrom`` set when the pinned one is stale / offline / has no temp."""
     validate_current_params(stationId, lat, lon)
     api_key = _api_key()
     try:
-        if stationId is not None:
-            key = f"current:{stationId}:{units}"
-            data = await cache.with_cache(
-                key, 300, lambda: service.fetch_current_pws(stationId, units, api_key)
-            )
+        if stationId is not None and lat is not None and lon is not None:
+            data = await service.fetch_current_pinned(stationId, lat, lon, units, api_key)
+        elif stationId is not None:
+            data = await service.get_current_cached(stationId, units, api_key)
         else:
             assert lat is not None and lon is not None
             data = await service.fetch_current_by_location(lat, lon, units, api_key)
     except service.WeatherAPIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return CurrentObservationResponse(data=data)
+
+
+@router.get("/stations/near", response_model=NearbyStationsResponse)
+async def stations_near(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    units: Units = "e",
+) -> NearbyStationsResponse:
+    """The nearest QC-passing PWS stations (distance order) with whether each is
+    currently reporting a usable observation."""
+    api_key = _api_key()
+    try:
+        data = await service.fetch_nearby_stations(lat, lon, units, api_key)
+    except service.WeatherAPIError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return NearbyStationsResponse(data=data)
 
 
 @router.get("/locations/search", response_model=LocationSearchResponse)

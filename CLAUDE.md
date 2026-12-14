@@ -69,9 +69,14 @@ observations return 401 — do not try them.
 The 5-day forecast also carries precipitation amounts, passed through per day part (`dayRain`/`daySnow`/
 `daySnowRange`, `night…`) and per day (`rain`, `snow`): rain in in / mm, snow depth in in / cm.
 
-Backend endpoints (`/api/weather/*`): `current` takes `stationId` OR `lat`+`lon` (never both);
-by coordinates it picks the nearest QC-passing PWS that reported within 30 min (up to 3
-tried) and returns `distanceMi`. Also `locations/search`, `forecast`, `history`.
+Backend endpoints (`/api/weather/*`): `current` has three modes: `stationId` alone (that station, whatever
+its age); `lat`+`lon` alone (automatic: the nearest QC-passing PWS that is *usable*, up to 5 tried, returns
+`distanceMi`); `stationId`+`lat`+`lon` (pinned with fallback: the pinned station if usable, else the automatic
+pick excluding it, with `fallbackFrom` = pinned id; if no fallback is found the pinned observation is returned
+when it was fetched, else the fallback's error). Usable = observation within 30 min AND `temp` not null
+(`service.is_usable`). `stations/near?lat=&lon=` lists the 8 nearest QC-passing stations in distance order
+(`NearbyStation`: neighborhood, distanceMi, observationEpoch, temp, `reporting` = usable), sharing the
+`near:` (24 h) and `current:{id}:{units}` (300 s) caches. Also `locations/search`, `forecast`, `history`.
 Home station is `KCATRUCK306` (`WU_DEFAULT_STATION`).
 
 Units (`units` param, `Units` in `backend/weather/schemas.py` / `UnitsSchema` in packages/shared): `e` imperial,
@@ -90,6 +95,10 @@ API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
 `app/locations.tsx` modal: saved list, check on the selected one, "+ Add location" search). Settings
 (appearance, units, push alerts, help) are a separate sheet: `features/settings/` `SettingsScreen`, `app/settings.tsx`, opened by the header gear. The weather store is keyed per location (`byLocation`);
 components read the selected one through `useSelectedLocationWeather`.
+Weather station per location: pinned (`stationId`) or automatic (null: nearest reporting station from lat/lon). A pinned
+location with coordinates is fetched as `stationId+lat+lon`, so an offline station falls back to the nearest reporting
+one (`fallbackFrom`, red icon on the hero station line). The station line and Settings → Home station open the
+`/station` picker (`features/stations/`: Automatic, `/api/weather/stations/near` list, typed ID). See apps/mobile/CLAUDE.md.
 
 ## Radar GL component
 

@@ -151,10 +151,17 @@ describe('obsLines', () => {
     const o = obsLines(current, 'm', NOW);
     expect(o.wind).toEqual({ value: 'SW 5 G 9', unit: 'km/h' });
     expect(o.feels).toBe('36°');
-    expect(o.station).toEqual({ id: 'KCATRUCK306', distance: null, age: '4 min ago' });
+    expect(o.station).toEqual({ id: 'KCATRUCK306', distance: null, age: '4 min ago', fallbackFrom: null });
     expect(obsLines({ ...current, distanceMi: 1.24 }, 'e', NOW).station.distance).toBe('1.2 mi');
     expect(obsLines({ ...current, distanceMi: 1.24 }, 'h', NOW).station.distance).toBe('1.2 mi');
     expect(obsLines({ ...current, distanceMi: 1.24 }, 'm', NOW).station.distance).toBe('2.0 km');
+  });
+
+  it('carries the pinned station a fallback observation stands in for', () => {
+    const o = obsLines({ ...current, stationId: 'KNVRENO99', distanceMi: 0.8, fallbackFrom: 'KCATRUCK306' }, 'e', NOW);
+    expect(o.station).toEqual({ id: 'KNVRENO99', distance: '0.8 mi', age: '4 min ago', fallbackFrom: 'KCATRUCK306' });
+    expect(obsLines({ ...current, fallbackFrom: null }, 'e', NOW).station.fallbackFrom).toBeNull();
+    expect(obsLines({ ...current, fallbackFrom: '' }, 'e', NOW).station.fallbackFrom).toBeNull();
   });
 
   it('calm has no unit; no sensor, no wind; feels hidden within 1°', () => {

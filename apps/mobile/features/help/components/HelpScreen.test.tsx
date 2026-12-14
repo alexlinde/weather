@@ -26,7 +26,7 @@ jest.mock('expo-router', () => ({
 }));
 
 const layout = (y: number) => ({ nativeEvent: { layout: { x: 0, y, width: 300, height: 100 } } });
-const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'home', 'humidity', 'pressure', 'safety'];
+const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'home', 'station', 'humidity', 'pressure', 'safety'];
 const testIdFor = (id: string) => (['map', 'home'].includes(id) ? `help-group-${id}` : id === 'safety' ? 'help-group-safety' : `radar-help-section-${id}`);
 /** Lay out every group/section at y = 100 * index. */
 const layoutAll = async () => {

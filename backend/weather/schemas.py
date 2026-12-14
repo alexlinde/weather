@@ -47,6 +47,28 @@ class CurrentObservation(BaseModel):
     units: Units
     # Set only when resolved from lat/lon (distance to the chosen station).
     distanceMi: Optional[float] = None
+    fallbackFrom: Optional[str] = Field(
+        default=None,
+        description=(
+            "Set when the requested (pinned) station was offline, stale or had no "
+            "temperature and this nearby station was substituted; holds the pinned id."
+        ),
+    )
+
+
+class NearbyStation(BaseModel):
+    stationId: str
+    neighborhood: Optional[str] = None
+    distanceMi: Optional[float] = None
+    observationEpoch: Optional[int] = None
+    temp: Optional[float] = None
+    # Fresh observation with a temperature (what automatic selection would accept).
+    reporting: bool
+    units: Units
+
+
+class NearbyStationsResponse(BaseModel):
+    data: list[NearbyStation]
 
 
 class CurrentObservationResponse(BaseModel):

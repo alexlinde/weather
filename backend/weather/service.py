@@ -11,6 +11,7 @@ here (km/h -> mph). None of the fields we return is a distance.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -23,6 +24,7 @@ from .schemas import (
     ForecastDay,
     HistoryDay,
     LocationResult,
+    NearbyStation,
     Units,
 )
 
@@ -141,7 +143,8 @@ MAX_STATION_AGE_S = 30 * 60
 # Freshness is instead enforced on the observation's own ``epoch`` (see
 # ``fetch_current_by_location``).
 NEAR_MAX_AGE_S: Optional[float] = None
-MAX_STATION_ATTEMPTS = 3
+MAX_STATION_ATTEMPTS = 5
+NEARBY_LIST_SIZE = 8
 
 
 async def fetch_near_stations(lat: float, lon: float, api_key: str) -> dict[str, Any]:
@@ -193,32 +196,112 @@ def select_candidate_stations(
     return out
 
 
-async def fetch_current_by_location(
-    lat: float, lon: float, units: Units, api_key: str
+def is_usable(obs: CurrentObservation, now: float) -> bool:
+    """A station is usable when its observation is fresh and carries a temperature."""
+    epoch = obs.observationEpoch
+    if epoch is None or now - epoch > MAX_STATION_AGE_S:
+        return False
+    return obs.temp is not None
+
+
+async def get_current_cached(
+    station_id: str, units: Units, api_key: str
 ) -> CurrentObservation:
-    # Cache the raw list (24h); freshness is evaluated per request below.
-    near = await cache.with_cache(
+    """One station's current observation through the shared 300 s cache."""
+    return await cache.with_cache(
+        f"current:{station_id}:{units}",
+        300,
+        lambda: fetch_current_pws(station_id, units, api_key),
+    )
+
+
+async def get_near_cached(lat: float, lon: float, api_key: str) -> dict[str, Any]:
+    """The raw near list (24 h cache); freshness is evaluated per request."""
+    return await cache.with_cache(
         f"near:{lat:.3f}:{lon:.3f}",
         86400,
         lambda: fetch_near_stations(lat, lon, api_key),
     )
-    candidates = select_candidate_stations(near, time.time(), NEAR_MAX_AGE_S)[
-        :MAX_STATION_ATTEMPTS
-    ]
+
+
+async def fetch_current_by_location(
+    lat: float,
+    lon: float,
+    units: Units,
+    api_key: str,
+    exclude: Optional[str] = None,
+) -> CurrentObservation:
+    near = await get_near_cached(lat, lon, api_key)
+    candidates = [
+        c
+        for c in select_candidate_stations(near, time.time(), NEAR_MAX_AGE_S)
+        if c[0] != exclude
+    ][:MAX_STATION_ATTEMPTS]
     for station_id, distance_mi in candidates:
         try:
-            obs = await cache.with_cache(
-                f"current:{station_id}:{units}",
-                300,
-                lambda sid=station_id: fetch_current_pws(sid, units, api_key),
-            )
+            obs = await get_current_cached(station_id, units, api_key)
         except WeatherAPIError:
             continue
-        epoch = obs.observationEpoch
-        if epoch is None or time.time() - epoch > MAX_STATION_AGE_S:
-            continue  # station is reporting stale data; try the next one
+        if not is_usable(obs, time.time()):
+            continue  # stale or no temperature; try the next one
         return obs.model_copy(update={"distanceMi": distance_mi})
     raise WeatherAPIError("No fresh nearby weather station found for this location.", 404)
+
+
+async def fetch_current_pinned(
+    station_id: str, lat: float, lon: float, units: Units, api_key: str
+) -> CurrentObservation:
+    """The pinned station if usable, else the nearest usable one (``fallbackFrom``)."""
+    pinned: Optional[CurrentObservation] = None
+    pinned_error: Optional[WeatherAPIError] = None
+    try:
+        pinned = await get_current_cached(station_id, units, api_key)
+    except WeatherAPIError as exc:
+        pinned_error = exc
+    if pinned is not None and is_usable(pinned, time.time()):
+        return pinned
+    try:
+        obs = await fetch_current_by_location(
+            lat, lon, units, api_key, exclude=station_id
+        )
+    except WeatherAPIError as exc:
+        if pinned is not None:
+            return pinned
+        raise
+    return obs.model_copy(update={"fallbackFrom": station_id})
+
+
+async def fetch_nearby_stations(
+    lat: float, lon: float, units: Units, api_key: str
+) -> list[NearbyStation]:
+    """The nearest QC-passing stations with their current state, in distance order."""
+    near = await get_near_cached(lat, lon, api_key)
+    candidates = select_candidate_stations(near, time.time(), NEAR_MAX_AGE_S)[
+        :NEARBY_LIST_SIZE
+    ]
+
+    async def one(sid: str) -> Optional[CurrentObservation]:
+        try:
+            return await get_current_cached(sid, units, api_key)
+        except WeatherAPIError:
+            return None
+
+    observations = await asyncio.gather(*(one(sid) for sid, _ in candidates))
+    now = time.time()
+    out: list[NearbyStation] = []
+    for (sid, distance_mi), obs in zip(candidates, observations):
+        out.append(
+            NearbyStation(
+                stationId=sid,
+                neighborhood=obs.neighborhood if obs else None,
+                distanceMi=distance_mi,
+                observationEpoch=obs.observationEpoch if obs else None,
+                temp=obs.temp if obs else None,
+                reporting=bool(obs and is_usable(obs, now)),
+                units=units,
+            )
+        )
+    return out
 
 
 # ── Location search ──────────────────────────────────────────────────────────

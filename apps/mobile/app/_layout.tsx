@@ -56,6 +56,10 @@ export default function RootLayout() {
           options={{ presentation: 'modal', headerShown: false, title: 'Settings' }}
         />
         <Stack.Screen
+          name="station"
+          options={{ presentation: 'modal', headerShown: false, title: 'Weather station' }}
+        />
+        <Stack.Screen
           name="radar"
           options={{
             presentation: 'fullScreenModal',

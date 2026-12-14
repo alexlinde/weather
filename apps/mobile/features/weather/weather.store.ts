@@ -83,6 +83,24 @@ export function __resetWeatherRequestsForTests(): void {
   inFlight.clear();
 }
 
+/**
+ * The current-observation query for a location: pinned with coordinates →
+ * pinned with fallback (`{stationId, lat, lon}`); pinned without coordinates
+ * (home before its first observation) → `{stationId}`; automatic → `{lat, lon}`;
+ * null when the location can't be resolved.
+ */
+export function currentQueryFor(
+  location: Pick<SavedLocation, 'stationId' | 'lat' | 'lon'>,
+): CurrentQuery | null {
+  const { lat, lon } = location;
+  if (location.stationId) {
+    return lat !== null && lon !== null
+      ? { stationId: location.stationId, lat, lon }
+      : { stationId: location.stationId };
+  }
+  return lat !== null && lon !== null ? { lat, lon } : null;
+}
+
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
@@ -131,11 +149,7 @@ export const useWeatherStore = create<WeatherState>()(
           const isCurrentRequest = () => latestRequest.get(id) === seq;
           const isApplicable = () => isCurrentRequest() && get().units === units;
 
-          const query: CurrentQuery | null = location.stationId
-            ? { stationId: location.stationId }
-            : location.lat !== null && location.lon !== null
-              ? { lat: location.lat, lon: location.lon }
-              : null;
+          const query = currentQueryFor(location);
 
           let current: CurrentObservation | null = null;
           let currentError: string | null = null;
@@ -146,8 +160,14 @@ export const useWeatherStore = create<WeatherState>()(
             currentError = errorMessage(err, 'Failed to fetch current conditions');
           }
 
-          // Fill in a pinned location's (e.g. home's) coordinates from its station.
-          if (current && location.stationId && (location.lat === null || location.lon === null)) {
+          // Fill in a pinned location's (e.g. home's) coordinates from its station;
+          // never from a fallback station (its coordinates are not the pinned one's).
+          if (
+            current &&
+            location.stationId &&
+            !current.fallbackFrom &&
+            (location.lat === null || location.lon === null)
+          ) {
             useLocationsStore.getState().setCoordinates(id, current.lat, current.lon);
           }
 
