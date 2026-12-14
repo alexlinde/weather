@@ -1,0 +1,5 @@
+# Upload for `gcloud builds submit`: same exclusions as the Docker build context.
+#!include:.dockerignore
+.gcloudignore
+apps/mobile/ios/
+apps/mobile/android/
