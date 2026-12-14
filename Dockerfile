@@ -27,6 +27,12 @@ COPY backend/ backend/
 COPY --from=web /build/web-export/ backend/web/
 
 ENV DATA_DIR=/data
+# glibc malloc: two arenas instead of 8 per core, and every allocation >= 1 MB
+# gets its own mmap (returned to the OS on free). Otherwise the many decode /
+# tile threads keep GBs of freed numpy buffers in their arenas and RSS ratchets
+# up (measured: docs/CLOUD.md, Memory & Swap).
+ENV MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=1048576
 
 EXPOSE 8080
 

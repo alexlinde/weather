@@ -123,24 +123,25 @@ Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while 
 ### Caching architecture
 
 **ConusTiltCache (`cache.py`):**
-- Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
-- RAM per frame: **~19 MB** for the 8 display levels plus composite (first measurement), **66 MB** measured on an active-weather day (2026-12-09, local 10-frame seed). It depends on how much echo there is: sparse CSR memory scales with the number of non-zero cells. Attached products add **~22 MB** per frame (VIL 8.7, QPE 8.6, echo tops 4.6, rotation 0.5, MESH ~0 MB on that day). Max 30 entries
+- Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR | None, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
+- RAM per frame scales with the echo (CSR = 8 bytes per non-zero cell). Measured on an active day (2026-12-14, composite nnz ~3.4 M): **~145 MB per frame**: display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE 12, VIL 11, echo tops 7, rotation 0.8, MESH ~0). A quiet frame is ~19 MB.
+- Bounded by bytes (`TILT_CACHE_MB`, default 1536) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the 3D / volume atlas tiles, so they are **lazy**: a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (~20–25 frames on an active day at the default budget, all 30 on a quiet one).
 - `put` replaces the entry when a frame is rebuilt (a rebuilt frame keeps its products); `set_product` attaches or replaces one product; misses fall back to disk
 
-**Tile caches (`tiles.py`):** `composite_tile_cache` (max 3000 × 64 KB; holds the 2D tiles of every product) and `raw_tile_cache` (atlas, max 2000 × 512 KB). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer.
+**Tile caches (`tiles.py`):** `composite_tile_cache` (`COMPOSITE_TILE_CACHE_MB`, default 192 MB of 64 KB tiles; holds the 2D tiles of every product), `raw_tile_cache` (atlas, `TILE_CACHE_MB`, default 256 MB of 512 KB tiles) and `overview_cache` (`OVERVIEW_CACHE_MB`, default 96). Byte-bounded LRUs (the `*_SIZE` variables add an optional entry cap). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer (charged only a per-entry overhead). The tile endpoints look the tile up first with the current revs from the timestamps list, so a cached tile is served without loading its frame.
 
 **On-disk (`disk_cache.py`):**
-- `data/raw/{level}/`: raw `.grib2.gz` from S3 for all 33 levels (~11 MB per frame, 1 h retention ≈ 330 MB in steady state; ~650 MB for the first hour after a full 60-frame seed, because retention is by file mtime). Used for late-level rebuilds, composite carry-forward and offline DEV rebuilds.
-- `data/raw/{S3 product name}/` (e.g. `MESH_00.50/`, `RotationTrack60min_00.50/`): raw `.grib2.gz` of each MRMS product, ~2.3 MB per frame for all five, same 1 h retention.
-- `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz` + `composite.npz` + `meta.json` (~2.8 MB per frame, of which the composite is ~0.9 MB), plus `motion.npz` / `motion.png`, plus `products/{id}.npz` (+2.0 MB per frame for all five products).
+- `data/raw/{level}/`: raw `.grib2.gz` from S3 for all 33 levels (~11 MB per frame on a quiet day, ~45 MB on an active one (2026-12-14); 1 h retention ≈ 30 frames: 330 MB – 1.4 GB in steady state, about twice that for the first hour after a full 60-frame seed, because retention is by file mtime). Used for late-level rebuilds, composite carry-forward and offline DEV rebuilds.
+- `data/raw/{S3 product name}/` (e.g. `MESH_00.50/`, `RotationTrack60min_00.50/`): raw `.grib2.gz` of each MRMS product, ~2.3 MB per frame for all five on a quiet day, ~4.5 MB on an active one, same 1 h retention.
+- `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz` + `composite.npz` + `meta.json` (~2.8 MB per frame on a quiet day, of which the composite is ~0.9 MB), plus `motion.npz` / `motion.png`, plus `products/{id}.npz` (+2.0 MB per frame for all five products). On an active day (2026-12-14) a frame is ~18 MB in all (products 4.2 MB): 60 frames ≈ 1.1 GB.
 - 24-hour eviction on startup; rolling eviction (grids 3 h, raw 1 h) every refresh.
 
 ### Sparse storage rationale
 
 MRMS data is extremely sparse: 95-99.3% of grid cells are NaN/sentinel after masking. scipy.sparse CSR exploits this:
-- Memory: ~19 MB per frame for 8 levels + composite on a quiet frame, 66 MB on an active day (2026-12-09), plus ~22 MB for the products (vs ~880 MB dense)
-- Disk: reflectivity ~2.8 MB per frame on a quiet frame, 8.8 MB measured on an active day (2026-12-09); products add ~2.0 MB (60 active frames ≈ 650 MB)
-- The LRU holds 30 frames in roughly 1–3 GB on an active day (30 × ~88 MB), well under 1 GB on a quiet one. Size `TILT_CACHE_SIZE` accordingly.
+- Memory: ~19 MB per frame for 8 levels + composite on a quiet frame, ~110 MB on an active day (2026-12-14), plus ~33–45 MB for the products (vs ~880 MB dense)
+- Disk: reflectivity ~2.8 MB per frame on a quiet frame, ~18 MB per frame including products on an active day (2026-12-14: 60 frames = 1.1 GB)
+- 30 full frames would be ~4.4 GB on an active day, which is why the frame cache is byte-bounded (`TILT_CACHE_MB`) and keeps only the 2D data of older frames.
 
 ## Products (`products.py`, `pipeline.sync_products`)
 

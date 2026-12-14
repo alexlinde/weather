@@ -6,7 +6,7 @@ The weather radar app runs on a single GCE (Google Compute Engine) VM with Docke
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  GCE VM: weather-radar (e2-standard-2, us-east4-c)     │
+│  GCE VM: weather-radar (e2-highmem-2, us-east4-c)      │
 │  Static IP: 34.150.245.96                               │
 │                                                         │
 │  ┌─────────────────────────────────────────────┐        │
@@ -30,7 +30,7 @@ The weather radar app runs on a single GCE (Google Compute Engine) VM with Docke
 |----------|-------|
 | GCP Project | `weather-radar-prod` |
 | VM Name | `weather-radar` |
-| Machine Type | `e2-standard-2` (2 vCPU, 8 GB RAM) |
+| Machine Type | `e2-highmem-2` (2 vCPU, 16 GB RAM) |
 | Zone | `us-east4-c` |
 | OS | Debian 12 |
 | Boot Disk | 20 GB |
@@ -163,7 +163,7 @@ git add -A && git commit -m "description" && git push
 └── Dockerfile                   ← Multi-stage build
 ```
 
-The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (`raw/{level}/` GRIB2 for all 33 levels, kept 1 hour, plus `tilt_grids/` decoded frames; a few hundred MB, see Disk space). Push alert state (registered devices and sent-alert records) lives in `data/push/{devices,sent}.json`, so it survives rebuilds; deleting `data/` unregisters every device. On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
+The `data/` directory persists across container rebuilds since it's a bind mount. It contains the MRMS radar cache (`raw/{level}/` GRIB2 for all 33 levels, kept 1 hour, plus `tilt_grids/` decoded frames; 0.5–3 GB depending on the weather, see Disk space). Push alert state (registered devices and sent-alert records) lives in `data/push/{devices,sent}.json`, so it survives rebuilds; deleting `data/` unregisters every device. On a fresh deploy the app re-seeds from S3; on a restart it warms from the existing disk cache.
 
 ## Push alerts and nowcast
 
@@ -192,14 +192,40 @@ An A record points `wx.somefamilies.com` to the VM's static IP (`34.150.245.96`)
 
 ## Memory & Swap
 
-The app's startup seed is the memory high-water mark. Seeding 60 frames builds the sparse in-memory frame cache (`TILT_CACHE_SIZE`, default 30 frames, ~19 MB per frame: 8 display levels plus the composite) while also decoding 33 levels per frame, pre-rendering z4 composite tiles, computing motion fields, and running virtual-volume advection. Each GRIB2 decode allocates a transient dense 3500×7000 array (~450 MB RSS peak per decode), so decodes are capped at 3 concurrent (`DECODE_CONCURRENCY`); downloads run 8-wide.
+The VM is an **`e2-highmem-2` (2 vCPU, 16 GB)** with a 4 GB swapfile. The app container is capped at **10 GB with no extra swap** (`mem_limit` / `memswap_limit` in `docker-compose.prod.yml`): if the app ever overruns, the kernel OOM-kills the container and `restart: unless-stopped` brings it back (it re-warms from the disk cache in ~20 s), instead of the whole VM swapping into a freeze. Caddy and the OS use the remaining ~6 GB.
 
-On the original `e2-medium` (4 GB, no swap) this peaked at ~3.4 GB RSS and the kernel OOM-killer repeatedly killed `uvicorn` (exit 137) mid-seed, leaving Caddy up but the backend dead in a restart loop. Two changes fixed this:
+### Where the memory goes
 
-1. **Upgraded to `e2-standard-2` (8 GB RAM).** Post-seed steady state is ~2.4 GB used, leaving ~5 GB headroom.
-2. **Added a 4 GB swapfile** as a safety net (`/swapfile`, persisted in `/etc/fstab`). The VM ships with zero swap by default, so any spike above physical RAM was an instant kill with nothing to fall back on.
+Per frame, the sparse CSR grids cost 8 bytes per cell with echo, so memory scales with the weather. On an active day (2026-12-14, composite ~3.4 M cells with echo) a frame is **~145 MB** in memory: 8 display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE, VIL, echo tops; see `MRMS.md`). A quiet frame is ~19 MB. Transients on top: each GRIB2 decode peaks at ~450 MB (3 concurrent, `DECODE_CONCURRENCY`), a 0.005° rotation decode ~1.5 GB (holds every decode slot), a motion field pair ~400 MB.
 
-To recreate the swapfile (e.g. on a fresh VM):
+Until 2026-12-14 the caches were bounded by entry count only. The frame cache (30 frames) alone reached **~4.4 GB** on an active day, the atlas tile cache up to 1 GB, and glibc kept **~2 GB of freed memory** in its per-thread arenas (the many decode / download / request threads each grow an arena of freed numpy buffers, which RSS never gives back). That OOM-killed the app at 6.7 GB on the 8 GB VM. Fixes:
+
+1. **Byte budgets** for every in-memory cache (env, MB): `TILT_CACHE_MB` (frames, default **1536**), `TILE_CACHE_MB` (atlas tiles, **256**), `COMPOSITE_TILE_CACHE_MB` (2D tiles, **192**), `OVERVIEW_CACHE_MB` (**96**). The old count variables still work as an extra cap (`TILT_CACHE_SIZE` default 30; `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE` unset by default).
+2. **Lazy display levels.** Only 3D / volume atlas tiles read the 8 display-level grids (60 % of a frame), so a frame-cache miss loads only the composite and products, and under the byte budget the display grids of the least recently used frames are dropped before whole frames. The 2D data of ~20–25 frames stays in memory on an active day (all 30 on a quiet one). Startup (pre-render, motion) therefore loads 2D data only, which removed the ~4 GB jump right after a restart.
+3. **Tile caches first.** Tile endpoints look a tile up with the current revs from the timestamps list before touching the frame, so cached tiles never pull a frame into memory.
+4. **glibc malloc** (`Dockerfile`): `MALLOC_ARENA_MAX=2` and `MALLOC_MMAP_THRESHOLD_=1048576` (every allocation of 1 MB or more is its own mmap and goes back to the OS when freed), plus `malloc_trim(0)` after the seed and after each refresh that built a frame (`main.release_free_memory`).
+
+### Measured (2026-12-14, active day)
+
+Local Docker container from the runtime image (`python:3.15-slim`, glibc), `--cpus 2 --memory 7g` to mirror the VM; RSS sampled every 5 s from `/proc/self/status`, cache bytes from the caches themselves, `mallinfo2()` for heap in use vs free. "Load" = a synthetic client fetching 7,175 tiles across the last 30 frames (composite z5/z6, atlas z5/z7, all products, overviews, nowcast) twice, 8 concurrent.
+
+| Scenario | Before (HEAD) | After |
+|---|---|---|
+| Cold seed, 60 frames from S3 (+ products) | climbs with every frame: 1.4 GB at 1 min, 3.3 GB at 4 min, 4.6 GB at 30 frames, **5.8–6.8 GB** while attaching products (HWM 7.0 GB), ~2 GB of it free-but-retained heap | **plateaus at ~2.0–2.5 GB**, peak 2.95 GB (HWM 3.3 GB) |
+| Cold seed, then load | **OOM-killed** (7 GB cap) as soon as clients hit it | peak 4.0 GB (HWM 4.1 GB), 2.4–2.8 GB under load |
+| Warm restart (61 frames on disk) | **5.3 GB after 30 s** (pre-render loads 30 full frames), HWM 6.7 GB | ~2.3 GB after 30 s |
+| Warm restart + load | **OOM-killed** (7 GB) within 2 min | peak 3.0 GB (HWM 4.3 GB), ~2.5 GB under load |
+| Steady state after load | — (never got there) | **~2.35 GB** (frame cache 1.5 GB, tile caches ~0.35 GB) |
+
+Same warm restart + load, isolating the malloc settings (with the cache fixes): glibc defaults: peak 4.9 GB, HWM 6.0 GB, steady 4.5 GB (2.2 GB of it free heap); `MALLOC_ARENA_MAX=2`: peak 4.0 GB, HWM 4.6 GB, steady 3.4 GB; plus `malloc_trim`: steady 2.8 GB after the first trim; plus `MALLOC_MMAP_THRESHOLD_=1MB`: steady 2.3 GB, free heap ~0.1 GB. The fixed mmap threshold cost ~5–10 % of tile throughput under saturating load (2 vCPU); frame builds were unchanged (~11 s per frame).
+
+Budget on an active day: frame cache ≤ 1.5 GB + tile caches ≤ 0.55 GB + runtime ~0.3 GB ≈ 2.4 GB steady; refresh builds, product decodes and nowcast motion add 1.5–2 GB transient. So steady state stays under ~3 GB and peaks under ~5 GB, ~5 GB below the container cap. To trade memory for fewer disk loads, raise `TILT_CACHE_MB` (each 2D frame is ~60 MB on an active day); keep peak + headroom under the 10 GB cap.
+
+Check on the VM: `sudo docker stats --no-stream`; OOM history: `sudo dmesg -T | grep -i "killed process"` and `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'`.
+
+### Swap
+
+The 4 GB swapfile is a safety net for the host (the container itself gets no swap). The VM ships with none. To recreate it (e.g. on a fresh VM):
 
 ```bash
 sudo fallocate -l 4G /swapfile
@@ -209,24 +235,15 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-Diagnosing an OOM kill: `sudo dmesg -T | grep -i "killed process"` shows the kernel OOM events; `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` confirms the container was OOM-killed.
+History: on the original `e2-medium` (4 GB, no swap) the seed peaked at ~3.4 GB and was OOM-killed in a restart loop; then `e2-standard-2` (8 GB) + swap, until the growth above (33 levels, products) OOM-killed it at 6.7 GB; now `e2-highmem-2` (16 GB) plus the fixes above.
 
-Current figures for the 33-level pipeline (see `MRMS.md`), measured locally on 2026-12-08, not on the VM:
-
-- Server RSS ~566 MB steady state; peak build RSS ~1.5 GB with 3 concurrent decodes (was ~2.6 GB with 8).
-- **MRMS product sync** (MESH, VIL, echo tops, rotation, QPE; see `MRMS.md` → *Products*) adds a transient **~1.5–2 GB peak** during the 0.005° rotation decodes (it holds every decode slot; measured locally: 1.74 GB peak building frames, 2.22 GB while attaching products) and ~22 MB per cached frame (plus 2.0 MB disk and ~2.3 MB raw cache per frame). Re-check RSS on the VM after deploying (`sudo docker stats --no-stream`, OOM check below); if it OOMs, lower `TILT_CACHE_SIZE` or give the VM more RAM.
-- ~19 MB RAM per cached frame on a quiet frame, 66 MB measured on an active day (2026-12-09), 30 frames max.
-- Disk: ~2.8 MB per frame of grids, plus raw GRIB2 (33 level dirs under `data/raw/`, ~11 MB per frame) kept 1 hour: ~330 MB steady, ~650 MB in the first hour after a full 60-frame seed.
-
-The OOM history above (3.4 GB peak) was on the older 8-decode pipeline; re-check on the VM after the first deploy.
->
 > **Notes:**
 > - `deploy.sh` defaults `MACHINE_TYPE="e2-standard-2"`, but that value is only consumed by `cmd_setup` when first creating the VM. For an existing VM the machine type is changed in place via `gcloud compute instances set-machine-type` (stop → set-machine-type → start) and is not managed by `deploy.sh`.
 > - `setup` does **not** create the swapfile — run the swap commands above manually on a fresh VM.
 
 ## Cost
 
-The `e2-standard-2` VM in `us-east4-c` costs approximately $50/month when running continuously (up from ~$25 for the former `e2-medium`). Use `./deploy.sh stop` to stop the VM when not needed (no compute charges while stopped; the static IP incurs a small charge of ~$7/month when not attached to a running VM).
+The VM is now an `e2-highmem-2`, which costs more than the former `e2-standard-2` (~$50/month running continuously; ~$25 for the `e2-medium` before that): check current GCE pricing. Use `./deploy.sh stop` to stop the VM when not needed (no compute charges while stopped; the static IP incurs a small charge of ~$7/month when not attached to a running VM).
 
 ## Troubleshooting
 
@@ -234,7 +251,7 @@ The `e2-standard-2` VM in `us-east4-c` costs approximately $50/month when runnin
 On startup the app seeds its MRMS cache from S3: about 3 minutes for a fresh 60 frames, much less on a restart. Check logs with `./deploy.sh logs`.
 
 **Site loads slowly/then stops, or `status` shows only the caddy container:**
-The app container was likely OOM-killed and is down (Caddy stays up, so the site returns 502 with no backend). Confirm with `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` and `sudo dmesg -T | grep -i "killed process"`. See the **Memory & Swap** section. With the `e2-standard-2` + swapfile this should no longer happen; if it recurs, the seed's transient allocation has grown and the VM may need more RAM or reduced seed concurrency.
+The app container was likely OOM-killed and is down (Caddy stays up, so the site returns 502 with no backend). Confirm with `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'` and `sudo dmesg -T | grep -i "killed process"`. See the **Memory & Swap** section. The container is capped at 10 GB and restarts itself after an OOM kill (`RestartCount` goes up); if it recurs, check `docker stats` against the budgets there and lower `TILT_CACHE_MB`.
 
 **Docker/git permission denied:**
 With the service account key, commands are automatically prefixed with `sudo`; without it they are not (see Auth flow). If SSHing manually, your user needs to be in the docker group: `sudo usermod -aG docker $USER` (then re-login).
@@ -243,7 +260,7 @@ With the service account key, commands are automatically prefixed with `sudo`; w
 Caddy manages certificates automatically. If something goes wrong, check Caddy logs: `./deploy.sh ssh` then `sudo docker logs weather-caddy-1`.
 
 **Disk space:**
-The MRMS cache is bounded by the pipeline's rolling eviction (frame grids 3 hours, raw GRIB2 1 hour) and 60-frame cap. Expect ~170 MB of grids plus ~330 MB of raw GRIB2 in steady state (~650 MB in the first hour after a full seed), so typically under 1 GB. Check with `./deploy.sh ssh` then `du -sh /opt/weather/data/`.
+The MRMS cache is bounded by the pipeline's rolling eviction (frame grids 3 hours, raw GRIB2 1 hour) and 60-frame cap. It scales with the weather. Quiet day: ~170 MB of grids plus ~330 MB of raw GRIB2 in steady state. Active day (measured 2026-12-14; matches the VM's 1.1 GB `tilt_grids` / 1.4 GB `raw` that day): ~18 MB of grids per frame (60 frames ≈ 1.1 GB) plus ~50 MB of raw GRIB2 per frame (33 levels ~45 MB, products ~4.5 MB; 1 hour ≈ 30 frames ≈ 1.5 GB), so ~2.6 GB, and up to ~4.5 GB in the first hour after a full 60-frame seed (raw retention is by file mtime). The 20 GB boot disk has room for this. Check with `./deploy.sh ssh` then `du -sh /opt/weather/data/`.
 
 **Regenerating the service account key:**
 See the "Service Account" section above. After generating a new `.gcp-key.json`, no other changes are needed.

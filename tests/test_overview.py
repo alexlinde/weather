@@ -61,7 +61,7 @@ def test_overview_endpoint(monkeypatch):
     grid = sp.csr_matrix(dense)
     meta = {"north": 54.95, "south": 20.05, "west": -129.95, "east": -60.05,
             "Di": 0.1, "Dj": 0.1, "Ni": 700, "Nj": 350, "rev": 7}
-    monkeypatch.setattr(tilt_cache, "get", lambda ts: {"grids": {}, "meta": meta, "composite": grid})
+    monkeypatch.setattr(tilt_cache, "get", lambda ts, **kw: {"grids": {}, "meta": meta, "composite": grid})
     c = TestClient(main.app)
 
     r = c.get("/api/radar/overview-raw/t.bin?factor=8&v=7")
@@ -74,5 +74,5 @@ def test_overview_endpoint(monkeypatch):
     assert img[100 // 8, 200 // 8] == 150 and img.sum() > 0
     assert c.get("/api/radar/overview-raw/t.bin?factor=3").status_code == 400
 
-    monkeypatch.setattr(tilt_cache, "get", lambda ts: {"grids": {}, "meta": meta, "composite": None})
+    monkeypatch.setattr(tilt_cache, "get", lambda ts, **kw: {"grids": {}, "meta": meta, "composite": None})
     assert c.get("/api/radar/overview-raw/t.bin").status_code == 404

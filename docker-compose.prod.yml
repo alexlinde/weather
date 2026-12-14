@@ -18,6 +18,10 @@ services:
     # commit for rollback (APP_TAG=<sha> docker compose ... up -d); default is the latest build.
     image: us-east4-docker.pkg.dev/weather-radar-prod/weather/app:${APP_TAG:-latest}
     restart: unless-stopped
+    # Hard cap (no swap): an overload OOM-kills and restarts the container
+    # instead of swapping the 16 GB VM into a freeze. See docs/CLOUD.md.
+    mem_limit: 10g
+    memswap_limit: 10g
     environment:
       - DATA_DIR=/data
     volumes:

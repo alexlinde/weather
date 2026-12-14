@@ -29,8 +29,19 @@ from .products import REFLECTIVITY, Codec, encode_dbz
 
 MIN_ZOOM = 3
 MAX_ZOOM = 8
-_TILE_CACHE_MAX = int(os.environ.get("TILE_CACHE_SIZE", "2000"))
-_COMPOSITE_TILE_CACHE_MAX = int(os.environ.get("COMPOSITE_TILE_CACHE_SIZE", "3000"))
+
+
+def _env_int(name: str, default: int | None) -> int | None:
+    v = os.environ.get(name, "").strip()
+    return int(v) if v else default
+
+
+# Tile caches are bounded by bytes (``*_MB``); the old entry-count variables
+# (``*_SIZE``) still work as an optional extra cap. Atlas tiles are 512 KB,
+# composite / product tiles 64 KB, overviews 0.4–1.5 MB.
+_TILE_CACHE_MB = _env_int("TILE_CACHE_MB", 256)
+_COMPOSITE_TILE_CACHE_MB = _env_int("COMPOSITE_TILE_CACHE_MB", 192)
+_OVERVIEW_CACHE_MB = _env_int("OVERVIEW_CACHE_MB", 96)
 
 
 # ── Tile math ────────────────────────────────────────────────────────────────
@@ -51,16 +62,34 @@ def tile_bounds(z: int, x: int, y: int) -> dict[str, float]:
 
 
 class TileCache:
-    """Thread-safe LRU cache for rendered tile bytes.
+    """Thread-safe LRU cache for rendered tile bytes, bounded by bytes and/or entries.
 
     Keys are tuples whose first element is the frame timestamp, so a rebuilt
     frame's tiles can be dropped with :meth:`drop_timestamp`.
+
+    *max_bytes* bounds the summed cost of the entries (``len(value)`` plus a
+    fixed per-entry overhead; values that are one of the module's shared empty
+    tiles cost only the overhead, since they are a single object). *max_size*
+    optionally caps the number of entries. ``None`` = no bound of that kind.
     """
 
-    def __init__(self, max_size: int = _TILE_CACHE_MAX) -> None:
+    ENTRY_OVERHEAD = 256  # key tuple + dict node, roughly
+
+    def __init__(self, max_size: int | None = None, max_bytes: int | None = None) -> None:
         self._max = max_size
+        self._max_bytes = max_bytes
         self._data: OrderedDict[tuple, bytes] = OrderedDict()
+        self._bytes = 0
         self._lock = threading.Lock()
+
+    def _cost(self, value: bytes) -> int:
+        if value is _EMPTY_ATLAS_RAW or value is _EMPTY_COMPOSITE_RAW:
+            return self.ENTRY_OVERHEAD
+        return len(value) + self.ENTRY_OVERHEAD
+
+    def _pop_oldest(self) -> None:
+        _, v = self._data.popitem(last=False)
+        self._bytes -= self._cost(v)
 
     def get(self, key: tuple) -> bytes | None:
         with self._lock:
@@ -74,33 +103,54 @@ class TileCache:
             if key in self._data:
                 self._data.move_to_end(key)
                 return
-            if len(self._data) >= self._max:
-                self._data.popitem(last=False)
+            cost = self._cost(value)
+            if self._max_bytes is not None and cost > self._max_bytes:
+                return  # larger than the whole cache: don't flush everything for it
+            while self._data and (
+                (self._max is not None and len(self._data) >= self._max)
+                or (self._max_bytes is not None and self._bytes + cost > self._max_bytes)
+            ):
+                self._pop_oldest()
+            if self._max is not None and self._max <= 0:
+                return
             self._data[key] = value
+            self._bytes += cost
+
+    def _remove(self, keys: list[tuple]) -> int:
+        for k in keys:
+            self._bytes -= self._cost(self._data.pop(k))
+        return len(keys)
 
     def drop(self, timestamp: str, product: str) -> int:
         """Remove the entries of one product of a frame (keys ``(ts, product, …)``)."""
         with self._lock:
-            stale = [k for k in self._data if len(k) > 1 and k[0] == timestamp and k[1] == product]
-            for k in stale:
-                del self._data[k]
-            return len(stale)
+            return self._remove(
+                [k for k in self._data if len(k) > 1 and k[0] == timestamp and k[1] == product]
+            )
 
     def drop_timestamp(self, timestamp: str) -> int:
         """Remove every entry whose key starts with *timestamp*."""
         with self._lock:
-            stale = [k for k in self._data if k and k[0] == timestamp]
-            for k in stale:
-                del self._data[k]
-            return len(stale)
+            return self._remove([k for k in self._data if k and k[0] == timestamp])
 
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
+            self._bytes = 0
+
+    @property
+    def nbytes(self) -> int:
+        """Accounted bytes (values + per-entry overhead)."""
+        with self._lock:
+            return self._bytes
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._data)
+
+
+def _mb(v: int | None) -> int | None:
+    return None if v is None else v * 1024 * 1024
 
 
 # ── Tile renderers ────────────────────────────────────────────────────────────
@@ -290,8 +340,12 @@ def render_product_raw(
     return band.tobytes()
 
 
-raw_tile_cache = TileCache(max_size=_TILE_CACHE_MAX)
-composite_tile_cache = TileCache(max_size=_COMPOSITE_TILE_CACHE_MAX)
+raw_tile_cache = TileCache(
+    max_size=_env_int("TILE_CACHE_SIZE", None), max_bytes=_mb(_TILE_CACHE_MB),
+)
+composite_tile_cache = TileCache(
+    max_size=_env_int("COMPOSITE_TILE_CACHE_SIZE", None), max_bytes=_mb(_COMPOSITE_TILE_CACHE_MB),
+)
 
 
 # ── Overview (low-resolution full-CONUS composite) ────────────────────────────
@@ -349,4 +403,6 @@ def overview_bounds(metadata: dict, factor: int, shape: tuple[int, int]) -> dict
     }
 
 
-overview_cache = TileCache(max_size=int(os.environ.get("OVERVIEW_CACHE_SIZE", "80")))
+overview_cache = TileCache(
+    max_size=_env_int("OVERVIEW_CACHE_SIZE", None), max_bytes=_mb(_OVERVIEW_CACHE_MB),
+)

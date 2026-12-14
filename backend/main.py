@@ -62,6 +62,36 @@ PURGE_MAX_AGE_H = 3.0
 PURGE_MAX_FRAMES = 60
 
 
+def _load_malloc_trim():
+    """glibc ``malloc_trim``, or None (macOS, musl)."""
+    import ctypes
+    import ctypes.util
+
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+        fn = libc.malloc_trim
+    except (OSError, AttributeError):
+        return None
+    fn.argtypes = [ctypes.c_size_t]
+    fn.restype = ctypes.c_int
+    return fn
+
+
+_malloc_trim = _load_malloc_trim()
+
+
+def release_free_memory() -> None:
+    """Hand freed heap memory back to the OS (glibc ``malloc_trim(0)``; no-op elsewhere).
+
+    Frame builds, product decodes and tile renders free hundreds of MB of
+    medium-sized numpy buffers between long-lived cache arrays; glibc keeps
+    those pages in its arenas, so RSS ratchets up although the memory is
+    free. Called after the seed and after each refresh that did work.
+    """
+    if _malloc_trim is not None:
+        _malloc_trim(0)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import threading
@@ -94,6 +124,7 @@ async def lifespan(app: FastAPI):
                         "Periodic refresh: %d frames built/rebuilt, %d stale entries purged",
                         fetched, purged,
                     )
+                    await asyncio.to_thread(release_free_memory)
             except Exception:
                 logger.exception("Periodic refresh failed")
 
@@ -105,6 +136,7 @@ async def lifespan(app: FastAPI):
         def _bg_seed():
             try:
                 n = pipeline.seed_frames(60)
+                release_free_memory()
                 logger.info("Seeding complete: %d timestamps cached", n)
             except Exception:
                 logger.exception("Frame seeding failed")
@@ -196,16 +228,35 @@ MAX_FRAMES = 30
 _TILE_HEADERS = {"Cache-Control": "public, max-age=3600, immutable"}
 
 
-def _frame_entry(timestamp: str, z: int) -> dict:
-    from .cache import tilt_cache
+def _check_zoom(z: int) -> None:
     from .tiles import MAX_ZOOM, MIN_ZOOM
 
     if z < MIN_ZOOM or z > MAX_ZOOM:
         raise HTTPException(status_code=400, detail=f"Zoom must be {MIN_ZOOM}–{MAX_ZOOM}")
-    entry = tilt_cache.get(timestamp)
+
+
+def _frame_entry(timestamp: str, z: int, with_grids: bool = False) -> dict:
+    from .cache import tilt_cache
+
+    _check_zoom(z)
+    entry = tilt_cache.get(timestamp, with_grids=with_grids)
     if entry is None:
         raise HTTPException(status_code=404, detail="Timestamp not found")
     return entry
+
+
+def _published_entry(timestamp: str) -> dict | None:
+    """The frame's entry in the (in-memory) timestamps list: its current revs."""
+    from . import disk_cache
+
+    for e in disk_cache.list_tilt_grid_timestamps():
+        if e.get("timestamp") == timestamp:
+            return e
+    return None
+
+
+def _tile_response(content: bytes) -> Response:
+    return Response(content=content, media_type="application/octet-stream", headers=_TILE_HEADERS)
 
 
 def _product_grid(entry: dict, product_id: str):
@@ -232,7 +283,20 @@ def _product_grid(entry: dict, product_id: str):
 
 
 def _serve_2d_tile(product_id: str, timestamp: str, z: int, x: int, y: int) -> Response:
+    from .products import PRODUCTS
     from .tiles import composite_tile_cache, render_product_raw
+
+    # Tile cache first, keyed by the current revs from the timestamps list, so a
+    # cached tile never needs its frame in memory.
+    _check_zoom(z)
+    known = PRODUCTS.get(product_id)
+    pub = _published_entry(timestamp) if known is not None else None
+    if pub is not None:
+        rev = pub.get("rev") if known.is_reflectivity else (pub.get("products") or {}).get(known.id)
+        if rev:
+            cached = composite_tile_cache.get((timestamp, known.id, rev, z, x, y))
+            if cached is not None:
+                return _tile_response(cached)
 
     entry = _frame_entry(timestamp, z)
     product, grid, rev = _product_grid(entry, product_id)
@@ -241,9 +305,7 @@ def _serve_2d_tile(product_id: str, timestamp: str, z: int, x: int, y: int) -> R
     if cached is None:
         cached = render_product_raw(grid, entry["meta"], product.codec, z, x, y)
         composite_tile_cache.put(cache_key, cached)
-    return Response(
-        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
-    )
+    return _tile_response(cached)
 
 
 @app.get("/api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin")
@@ -279,16 +341,20 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
     """
     from .tiles import raw_tile_cache, render_atlas_raw
 
-    entry = _frame_entry(timestamp, z)
+    _check_zoom(z)
+    pub = _published_entry(timestamp)
+    if pub is not None and pub.get("rev"):
+        cached = raw_tile_cache.get((timestamp, pub["rev"], z, x, y))
+        if cached is not None:
+            return _tile_response(cached)
+
+    entry = _frame_entry(timestamp, z, with_grids=True)
     cache_key = (timestamp, entry["meta"].get("rev"), z, x, y)
     cached = raw_tile_cache.get(cache_key)
     if cached is None:
         cached = render_atlas_raw(entry["grids"], entry["meta"], z, x, y)
         raw_tile_cache.put(cache_key, cached)
-
-    return Response(
-        content=cached, media_type="application/octet-stream", headers=_TILE_HEADERS,
-    )
+    return _tile_response(cached)
 
 
 @app.get("/api/radar/overview-raw/{timestamp}.bin")

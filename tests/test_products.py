@@ -534,7 +534,7 @@ def _client(monkeypatch, entry):
     from backend import main
     from backend.cache import tilt_cache
 
-    monkeypatch.setattr(tilt_cache, "get", lambda ts: entry)
+    monkeypatch.setattr(tilt_cache, "get", lambda ts, **kw: entry)
     return TestClient(main.app)
 
 
