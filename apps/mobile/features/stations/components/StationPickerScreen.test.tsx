@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import type { CurrentObservation, NearbyStation } from '@weather-cloud/shared';
@@ -11,7 +13,18 @@ import { APIError } from '../../../shared/lib/api-client';
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockParams: { locationId?: string } = {};
+// Renders the native-header slots inline so the Done / subtitle testIDs stay queryable.
+function mockStackScreen({ options }: { options?: { title?: string; headerTitle?: () => ReactNode; headerRight?: () => ReactNode } }) {
+  return (
+    <>
+      {options?.headerTitle ? options.headerTitle() : <Text>{options?.title}</Text>}
+      {options?.headerRight?.()}
+    </>
+  );
+}
+
 jest.mock('expo-router', () => ({
+  Stack: { Screen: mockStackScreen },
   useRouter: () => ({ back: mockBack, replace: mockReplace, push: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => mockParams,
 }));

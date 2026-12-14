@@ -11,6 +11,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { Icon } from '../../../shared/ui/Icon';
+import { SheetHeader } from '../../../shared/ui/SheetHeader';
+import { SHEET_EDGES } from '../../../shared/lib/closeModal';
 import { useTheme, TNUM } from '../../../shared/theme/theme';
 import { API_BASE_URL } from '../../../shared/lib/constants';
 import { useSelectedLocationWeather } from '../../weather/useSelectedLocationWeather';
@@ -51,26 +53,9 @@ export function AlertDetailScreen() {
   }, [id, lat, lon]);
   const pending = Object.keys(byPoint).length === 0 && lat !== null;
 
-  const close = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  };
-
   return (
-    <SafeAreaView className="flex-1 bg-bg" testID="alert-detail-screen">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
-        <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-          Alert
-        </Text>
-        <TouchableOpacity
-          onPress={close}
-          className="min-h-[44px] justify-center px-2"
-          accessibilityRole="button"
-          testID="alert-detail-done"
-        >
-          <Text className="text-body font-semibold text-accent">Done</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView className="flex-1 bg-bg" edges={SHEET_EDGES} testID="alert-detail-screen">
+      <SheetHeader title="Alert" doneTestID="alert-detail-done" />
       {alert ? (
         <AlertBody alert={alert} onShowOnRadar={() => router.push(radarHref({ alertId: alert.id }))} />
       ) : pending ? (

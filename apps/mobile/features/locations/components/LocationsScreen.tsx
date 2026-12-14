@@ -7,7 +7,8 @@ import { useLocationsStore, type SavedLocation } from '../locations.store';
 import { searchLocations, MIN_SEARCH_QUERY_LENGTH } from '../locations.api';
 import { useTheme } from '../../../shared/theme/theme';
 import { Icon } from '../../../shared/ui/Icon';
-import { closeModal, SHEET_ACTION as ACTION } from '../../../shared/lib/closeModal';
+import { closeModal, SHEET_ACTION as ACTION, SHEET_EDGES } from '../../../shared/lib/closeModal';
+import { SheetHeader } from '../../../shared/ui/SheetHeader';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 
@@ -159,15 +160,8 @@ export function LocationsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bg" testID="locations-screen">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
-        <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-          Locations
-        </Text>
-        <TouchableOpacity onPress={() => closeModal(router)} className={ACTION} accessibilityRole="button" testID="locations-done">
-          <Text className="text-body font-semibold text-accent">Done</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView className="flex-1 bg-bg" edges={SHEET_EDGES} testID="locations-screen">
+      <SheetHeader title="Locations" doneTestID="locations-done" />
       {adding && (
         <View className="flex-row items-center gap-1 px-4 pb-3">
           <TextInput

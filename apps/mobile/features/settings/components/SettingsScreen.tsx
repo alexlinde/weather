@@ -4,7 +4,8 @@ import { useRouter } from 'expo-router';
 import { DisplaySettings } from './DisplaySettings';
 import { PushSettings } from '../../push/components/PushSettings';
 import { Icon } from '../../../shared/ui/Icon';
-import { closeModal, SHEET_ACTION } from '../../../shared/lib/closeModal';
+import { SheetHeader } from '../../../shared/ui/SheetHeader';
+import { SHEET_EDGES } from '../../../shared/lib/closeModal';
 import { TNUM } from '../../../shared/theme/theme';
 import { HOME_ID, useLocationsStore } from '../../locations/locations.store';
 import { stationHref } from '../../stations/stations.utils';
@@ -39,20 +40,8 @@ function StationSettings() {
 export function SettingsScreen() {
   const router = useRouter();
   return (
-    <SafeAreaView className="flex-1 bg-bg" testID="settings-screen">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
-        <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-          Settings
-        </Text>
-        <TouchableOpacity
-          onPress={() => closeModal(router)}
-          className={SHEET_ACTION}
-          accessibilityRole="button"
-          testID="settings-done"
-        >
-          <Text className="text-body font-semibold text-accent">Done</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView className="flex-1 bg-bg" edges={SHEET_EDGES} testID="settings-screen">
+      <SheetHeader title="Settings" doneTestID="settings-done" />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="pt-2 pb-6">
         <DisplaySettings />
         <StationSettings />

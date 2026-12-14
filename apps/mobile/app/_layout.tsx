@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { usePushNotifications } from '../features/push/usePushNotifications';
 import { useApplyAppearance } from '../shared/theme/appearance';
@@ -28,6 +29,16 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
+  // Locations / Settings / Weather station / Help / Alert: native iOS navigation bar (SheetHeader.native.tsx fills in title + Done).
+  const sheetOptions = {
+    presentation: 'modal' as const,
+    headerShown: Platform.OS === 'ios',
+    headerStyle: { backgroundColor: colors.bg },
+    headerTintColor: colors.accent,
+    headerTitleStyle: { color: colors['text-1'] },
+    headerShadowVisible: false,
+  };
+
   const ready = loaded && appearanceHydrated;
   useEffect(() => {
     if (ready) {
@@ -49,15 +60,15 @@ export default function RootLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen
           name="locations"
-          options={{ presentation: 'modal', headerShown: false, title: 'Locations' }}
+          options={{ ...sheetOptions, title: 'Locations' }}
         />
         <Stack.Screen
           name="settings"
-          options={{ presentation: 'modal', headerShown: false, title: 'Settings' }}
+          options={{ ...sheetOptions, title: 'Settings' }}
         />
         <Stack.Screen
           name="station"
-          options={{ presentation: 'modal', headerShown: false, title: 'Weather station' }}
+          options={{ ...sheetOptions, title: 'Weather station' }}
         />
         <Stack.Screen
           name="radar"
@@ -70,9 +81,9 @@ export default function RootLayout() {
             gestureEnabled: false,
           }}
         />
-        <Stack.Screen name="help" options={{ presentation: 'modal', headerShown: false, title: 'Help' }} />
+        <Stack.Screen name="help" options={{ ...sheetOptions, title: 'Help' }} />
         <Stack.Screen name="radar-help" options={{ headerShown: false }} />
-        <Stack.Screen name="alert" options={{ presentation: 'modal', headerShown: false, title: 'Alert' }} />
+        <Stack.Screen name="alert" options={{ ...sheetOptions, title: 'Alert' }} />
       </Stack>
     </GestureHandlerRootView>
   );

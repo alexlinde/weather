@@ -19,6 +19,10 @@ let mockCanGoBack = true;
 jest.mock('expo-router', () => ({
   useRouter: () => ({ back: mockBack, canGoBack: () => mockCanGoBack, replace: mockReplace, push: jest.fn() }),
   useLocalSearchParams: () => mockParams,
+  // The native header's slots render inline so Done can be pressed.
+  Stack: {
+    Screen: ({ options }: { options?: { headerRight?: () => unknown } }) => options?.headerRight?.() ?? null,
+  },
   Redirect: ({ href }: { href: string }) => {
     const { Text } = require('react-native');
     return <Text testID="redirect">{href}</Text>;

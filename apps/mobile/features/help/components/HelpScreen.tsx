@@ -18,6 +18,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { API_BASE_URL } from '../../../shared/lib/constants';
 import { Icon } from '../../../shared/ui/Icon';
+import { SheetHeader } from '../../../shared/ui/SheetHeader';
+import { SHEET_EDGES } from '../../../shared/lib/closeModal';
 import { ALERT_COLORS } from '../../alerts/alerts.utils';
 import { useWeatherStore } from '../../weather/weather.store';
 import { NWS_DBZ_COLORS } from '../../radar/colors';
@@ -308,27 +310,9 @@ export function HelpScreen() {
     return p ? productForUnits(p, units) : null;
   };
 
-  const close = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  };
-
   return (
-    <SafeAreaView className="flex-1 bg-bg" testID="radar-help-screen">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
-        <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-          Help
-        </Text>
-        <TouchableOpacity
-          onPress={close}
-          className="min-h-[44px] justify-center px-2"
-          accessibilityRole="button"
-          accessibilityLabel="Close help"
-          testID="radar-help-done"
-        >
-          <Text className="text-body font-semibold text-accent">Done</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView className="flex-1 bg-bg" edges={SHEET_EDGES} testID="radar-help-screen">
+      <SheetHeader title="Help" doneTestID="radar-help-done" doneLabel="Close help" />
 
       <HelpLayout.Provider value={onItemLayout}>
       <ScrollView ref={scrollRef} contentContainerClassName="px-4 pb-12" testID="radar-help-scroll">

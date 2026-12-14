@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { SettingsScreen } from './SettingsScreen';
@@ -9,7 +11,18 @@ const mockBack = jest.fn();
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 let mockCanGoBack = true;
+// Renders the native-header slots inline so the Done / subtitle testIDs stay queryable.
+function mockStackScreen({ options }: { options?: { title?: string; headerTitle?: () => ReactNode; headerRight?: () => ReactNode } }) {
+  return (
+    <>
+      {options?.headerTitle ? options.headerTitle() : <Text>{options?.title}</Text>}
+      {options?.headerRight?.()}
+    </>
+  );
+}
+
 jest.mock('expo-router', () => ({
+  Stack: { Screen: mockStackScreen },
   useRouter: () => ({
     back: mockBack,
     push: (h: string) => mockPush(h),

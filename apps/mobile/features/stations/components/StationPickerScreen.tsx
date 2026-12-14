@@ -17,7 +17,8 @@ import { isReportingObservation } from '../stations.utils';
 import { APIError } from '../../../shared/lib/api-client';
 import { TNUM, useTheme } from '../../../shared/theme/theme';
 import { Icon } from '../../../shared/ui/Icon';
-import { closeModal, SHEET_ACTION } from '../../../shared/lib/closeModal';
+import { closeModal, SHEET_ACTION, SHEET_EDGES } from '../../../shared/lib/closeModal';
+import { SheetHeader } from '../../../shared/ui/SheetHeader';
 
 type NearbyState =
   | { status: 'loading' }
@@ -209,25 +210,13 @@ export function StationPickerScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-bg" testID="station-screen">
-      <View className="flex-row items-center justify-between px-4 pt-2 pb-1">
-        <View className="flex-1">
-          <Text className="text-title font-semibold text-text-1" accessibilityRole="header">
-            Weather station
-          </Text>
-          <Text className="text-label text-text-2" numberOfLines={1} testID="station-location-name">
-            {location.name}
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={() => closeModal(router)}
-          className={SHEET_ACTION}
-          accessibilityRole="button"
-          testID="station-done"
-        >
-          <Text className="text-body font-semibold text-accent">Done</Text>
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView className="flex-1 bg-bg" edges={SHEET_EDGES} testID="station-screen">
+      <SheetHeader
+        title="Weather station"
+        subtitle={location.name}
+        subtitleTestID="station-location-name"
+        doneTestID="station-done"
+      />
 
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="pt-2 pb-6">
         {fallbackFrom && current && (
