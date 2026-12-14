@@ -20,6 +20,7 @@
     }
   },
   "dependencies": {
+    "@expo/ui": "~58.1.2",
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/slider": "5.2.1",
@@ -39,6 +40,7 @@
     "expo-router": "~58.0.34",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
+    "expo-symbols": "~58.0.5",
     "expo-three": "^8.0.0",
     "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",

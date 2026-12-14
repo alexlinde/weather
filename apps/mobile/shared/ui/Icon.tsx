@@ -4,7 +4,7 @@ import { useTheme, type ColorRole } from '../theme/theme';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-interface IconProps {
+export interface IconProps {
   name: IconName;
   size?: number;
   /** Theme role for the tint (default `text-2`). */
@@ -15,8 +15,8 @@ interface IconProps {
 }
 
 /**
- * The app's single icon family (MaterialCommunityIcons, same glyphs on iOS and
- * web), tinted from the theme. Decorative by default: give the surrounding
+ * The app's single icon component (web: MaterialCommunityIcons; iOS renders SF
+ * Symbols via `Icon.native.tsx`), tinted from the theme. Decorative by default: give the surrounding
  * control the accessibilityLabel.
  */
 export function Icon({ name, size = 20, role = 'text-2', color, testID }: IconProps) {

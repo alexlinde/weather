@@ -76,8 +76,9 @@ describe('SunMoonSection', () => {
     expect(screen.getByTestId('sun-moon-moonset')).toHaveTextContent('Moonset—');
     expect(screen.getByTestId('sun-moon-moonset').props.accessibilityLabel).toBe('No moonset today');
     expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
-    expect(screen.getByTestId('sun-moon-phase-glyph', { includeHiddenElements: true })).toHaveTextContent(
-      String.fromCodePoint(0xf0f67),
+    // iOS renders SF Symbols (Icon.native.tsx): the waxing crescent symbol.
+    expect(screen.getByTestId('sun-moon-phase-glyph', { includeHiddenElements: true }).props.name).toBe(
+      'moonphase.waxing.crescent',
     );
   });
 

@@ -24,6 +24,9 @@ jest.mock('expo-router', () => ({
   Stack: { Screen: mockStackScreen },
   useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
+// jest-expo resolves `.native.tsx` (SwiftUI list); exercise the real React Native rows instead.
+// The SwiftUI list has its own test (SavedLocationsList.native.test.tsx).
+jest.mock('./SavedLocationsList', () => jest.requireActual('./SavedLocationsList.tsx'));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
