@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 import { getPersistStorage } from '../../shared/lib/persist-storage';
+import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
 import { getActiveWarnings } from './alerts.api';
 import type { WarningPolygon } from './alerts.utils';
 
@@ -30,7 +31,12 @@ interface WarningsState {
   load: (apiBase: string, opts?: { force?: boolean }) => Promise<void>;
 }
 
-let inflight: Promise<void> | null = null;
+/**
+ * The shared request. One older than `STALE_IN_FLIGHT_MS` is dead: the next
+ * load starts a new one, and only the current request applies its result or
+ * clears `inflight` (a late dead one is dropped).
+ */
+let inflight: { promise: Promise<void>; startedAt: number } | null = null;
 
 export const useWarningsStore = create<WarningsState>()(
   persist(
@@ -46,11 +52,15 @@ export const useWarningsStore = create<WarningsState>()(
       },
       toggle: () => set({ enabled: !get().enabled }),
       load: (apiBase, opts) => {
-        if (inflight) return inflight;
+        if (inflight && !isStaleInFlight(inflight.startedAt)) return inflight.promise;
         if (!opts?.force && Date.now() - get().loadedAt < MIN_RELOAD_MS) return Promise.resolve();
-        inflight = (async () => {
+        const entry = { promise: Promise.resolve(), startedAt: Date.now() };
+        inflight = entry;
+        const isCurrent = () => inflight === entry;
+        entry.promise = (async () => {
           try {
             const res = await getActiveWarnings(apiBase);
+            if (!isCurrent()) return;
             set({
               warnings: res.alerts,
               updated: res.updated,
@@ -59,13 +69,14 @@ export const useWarningsStore = create<WarningsState>()(
               loadedAt: Date.now(),
             });
           } catch (err) {
+            if (!isCurrent()) return;
             // Keep the previous polygons; they are at most a few minutes old.
             set({ error: err instanceof Error ? err.message : String(err) });
           } finally {
-            inflight = null;
+            if (isCurrent()) inflight = null;
           }
         })();
-        return inflight;
+        return entry.promise;
       },
     }),
     {

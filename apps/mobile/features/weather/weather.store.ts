@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { getPersistStorage } from '../../shared/lib/persist-storage';
+import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
 import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
 import { getCurrentObservation, getForecast, getHistory, type CurrentQuery } from './weather.api';
 import { isUnits, type Units } from './weather.utils';
@@ -12,6 +13,12 @@ import {
 
 /** Data younger than this is not refetched unless forced. */
 export const FRESH_MS = 5 * 60 * 1000;
+/** The dashboard re-requests the selected location this often while focused (non-forced). */
+export const WEATHER_POLL_MS = 10 * 60 * 1000;
+/** The full-screen loading state offers a Retry after this long. */
+export const LOADING_RETRY_AFTER_MS = 10_000;
+/** The full-screen error state (nothing loaded) retries this often while focused. */
+export const ERROR_RETRY_MS = 30_000;
 
 export const WEATHER_STORAGE_KEY = 'weather.prefs';
 
@@ -62,8 +69,12 @@ export interface WeatherState {
 // a result is applied only if it is still the newest and units are unchanged.
 let requestCounter = 0;
 const latestRequest = new Map<string, number>();
-/** id → units of the in-flight request for that location. */
-const inFlight = new Map<string, Units>();
+/**
+ * id → units and start time of the in-flight request for that location. One
+ * older than `STALE_IN_FLIGHT_MS` is treated as dead (a non-forced call
+ * replaces it; the newer request wins via `latestRequest`).
+ */
+const inFlight = new Map<string, { units: Units; startedAt: number }>();
 
 /** Test helper: reset module-level request bookkeeping. */
 export function __resetWeatherRequestsForTests(): void {
@@ -99,8 +110,10 @@ export const useWeatherStore = create<WeatherState>()(
           const prior = get().byLocation[id];
 
           if (!force) {
-            // An in-flight request in other units will be discarded, so don't defer to it.
-            if (inFlight.get(id) === units) return;
+            // An in-flight request in other units will be discarded, so don't defer to it;
+            // nor to one that has stalled past every timeout.
+            const running = inFlight.get(id);
+            if (running && running.units === units && !isStaleInFlight(running.startedAt)) return;
             if (
               prior?.lastUpdated != null &&
               prior.units === units &&
@@ -112,7 +125,7 @@ export const useWeatherStore = create<WeatherState>()(
 
           const seq = ++requestCounter;
           latestRequest.set(id, seq);
-          inFlight.set(id, units);
+          inFlight.set(id, { units, startedAt: Date.now() });
           patch(id, { loading: true, error: null });
 
           const isCurrentRequest = () => latestRequest.get(id) === seq;

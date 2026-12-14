@@ -334,6 +334,11 @@ export class RadarController {
     return this._disposed;
   }
 
+  /** The engine has started (GL initialised, first timestamps requested). */
+  get started(): boolean {
+    return this._started;
+  }
+
   // ── Gesture operations (called from the gesture handlers on the JS thread) ──
 
   panBy(prevX: number, prevY: number, curX: number, curY: number): void {

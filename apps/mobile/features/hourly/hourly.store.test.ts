@@ -7,6 +7,7 @@ import {
   queryKey,
   useHourlyStore,
 } from './hourly.store';
+import { STALE_IN_FLIGHT_MS } from '../../shared/lib/fetchWithTimeout';
 import { makeHourly } from './hourly.fixture';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -99,5 +100,28 @@ describe('hourly store', () => {
     expect(mockApi.getHourly).toHaveBeenCalledTimes(2);
     await useHourlyStore.getState().refresh('nobody');
     expect(mockApi.getHourly).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a same-query load older than STALE_IN_FLIGHT_MS as dead and replaces it', async () => {
+    let t = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => t);
+    try {
+      let first: (v: Awaited<ReturnType<typeof api.getHourly>>) => void = () => {};
+      mockApi.getHourly.mockReturnValueOnce(new Promise((r) => (first = r)));
+      const p1 = useHourlyStore.getState().fetchHourly('home', Q);
+      t += 10_000;
+      await useHourlyStore.getState().fetchHourly('home', Q);
+      expect(mockApi.getHourly).toHaveBeenCalledTimes(1);
+      t += STALE_IN_FLIGHT_MS;
+      mockApi.getHourly.mockResolvedValueOnce({ covered: true, data: makeHourly({ office: 'NEW' }) });
+      await useHourlyStore.getState().fetchHourly('home', Q);
+      expect(mockApi.getHourly).toHaveBeenCalledTimes(2);
+      expect(entry('home')).toMatchObject({ loading: false });
+      first({ covered: true, data: makeHourly({ office: 'OLD' }) });
+      await p1;
+      expect(entry('home').data?.office).toBe('NEW');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   NOWCAST_FRESH_MS,
   __resetNowcastRequestsForTests,
 } from './nowcast.store';
+import { STALE_IN_FLIGHT_MS } from '../../shared/lib/fetchWithTimeout';
 import { makeNowcast } from './nowcast.fixture';
 
 jest.mock('./nowcast.api');
@@ -89,5 +90,29 @@ describe('nowcast store', () => {
     mockApi.getLatestFrameTimestamp.mockRejectedValueOnce(new Error('down'));
     await useNowcastStore.getState().refreshIfNewFrame('home', 38.5, -98);
     expect(mockApi.getNowcast).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a same-point load older than STALE_IN_FLIGHT_MS as dead and replaces it', async () => {
+    let t = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => t);
+    try {
+      let resolveFirst: (v: ReturnType<typeof makeNowcast>) => void = () => {};
+      mockApi.getNowcast.mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)));
+      const { fetchNowcast } = useNowcastStore.getState();
+      const first = fetchNowcast('home', 38.5, -98);
+      t += 10_000;
+      await fetchNowcast('home', 38.5, -98);
+      expect(mockApi.getNowcast).toHaveBeenCalledTimes(1);
+      t += STALE_IN_FLIGHT_MS;
+      mockApi.getNowcast.mockResolvedValueOnce(makeNowcast({ summary: 'second' }));
+      await fetchNowcast('home', 38.5, -98);
+      expect(mockApi.getNowcast).toHaveBeenCalledTimes(2);
+      resolveFirst(makeNowcast({ summary: 'first' }));
+      await first;
+      expect(entry('home').data?.summary).toBe('second');
+      expect(entry('home').loading).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

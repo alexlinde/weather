@@ -8,6 +8,7 @@ import {
   useWarningsStore,
   WARNINGS_STORAGE_KEY,
 } from './warnings.store';
+import { STALE_IN_FLIGHT_MS } from '../../shared/lib/fetchWithTimeout';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -67,7 +68,7 @@ describe('warnings.store', () => {
     const fetchMock = mockFetch(async () => ({ ok: true, json: async () => body }));
     await Promise.all([state().load('http://api'), state().load('http://api')]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]).toEqual(['http://api/api/alerts/active']);
+    expect((fetchMock.mock.calls[0] as unknown[])[0]).toBe('http://api/api/alerts/active');
     expect(state().warnings.map((w) => w.id)).toEqual(['tor']);
     expect(state().updated).toBe(body.updated);
     // A second non-forced load right away is skipped; a forced one goes out.
@@ -94,5 +95,33 @@ describe('warnings.store', () => {
   it('hides warnings while disabled', () => {
     expect(selectVisibleWarnings({ enabled: true, warnings: body.alerts })).toHaveLength(1);
     expect(selectVisibleWarnings({ enabled: false, warnings: body.alerts })).toEqual([]);
+  });
+
+  it('replaces a shared request older than STALE_IN_FLIGHT_MS; the dead one never applies or clears', async () => {
+    let t = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockImplementation(() => t);
+    try {
+      let resolveFirst: (v: unknown) => void = () => {};
+      const fetchMock = mockFetch(() => new Promise((r) => (resolveFirst = r)));
+      const first = state().load('http://api');
+      t += 10_000;
+      void state().load('http://api');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      t += STALE_IN_FLIGHT_MS;
+      let resolveSecond: (v: unknown) => void = () => {};
+      fetchMock.mockImplementationOnce(() => new Promise((r) => (resolveSecond = r)));
+      const second = state().load('http://api');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The dead request lands first: dropped, and the newer one is still shared.
+      resolveFirst({ ok: true, json: async () => ({ ...body, updated: 'old' }) });
+      await first;
+      expect(state().updated).toBeNull();
+      expect(state().load('http://api')).toBe(second);
+      resolveSecond({ ok: true, json: async () => body });
+      await second;
+      expect(state().updated).toBe(body.updated);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { HourlyForecast } from '@weather-cloud/shared';
 import { getHourly, type HourlyQuery } from './hourly.api';
 import { useLocationsStore } from '../locations/locations.store';
+import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
 
 /** Data younger than this is reused for the same query unless forced. */
 export const HOURLY_FRESH_MS = 10 * 60 * 1000;
@@ -20,6 +21,8 @@ export interface LocationHourly {
   key: string | null;
   /** The last query, for refresh(). */
   query: HourlyQuery | null;
+  /** Epoch ms the current load started (a load past `STALE_IN_FLIGHT_MS` is dead). */
+  loadingSince?: number | null;
 }
 
 export const EMPTY_LOCATION_HOURLY: LocationHourly = {
@@ -73,14 +76,23 @@ export const useHourlyStore = create<HourlyState>()((set, get) => {
       const key = queryKey(query);
       const entry = get().byLocation[locationId];
       const fresh = entry?.key === key && entry.fetchedAt !== null && Date.now() - entry.fetchedAt < HOURLY_FRESH_MS;
-      if (!opts.force && (fresh || (entry?.loading && entry.query && queryKey(entry.query) === key))) return;
+      const sameQueryRunning =
+        entry?.loading &&
+        entry.query &&
+        queryKey(entry.query) === key &&
+        (entry.loadingSince == null || !isStaleInFlight(entry.loadingSince));
+      if (!opts.force && (fresh || sameQueryRunning)) return;
 
       const req = ++requestCounter;
       latestRequest.set(locationId, req);
       // Another point drops the old data at once; other units / station keep it
       // on screen (it carries its own units) until the new data lands.
       const samePoint = entry?.query && pointKey(entry.query.lat, entry.query.lon) === pointKey(query.lat, query.lon);
-      patch(locationId, samePoint ? { loading: true, query } : { ...EMPTY_LOCATION_HOURLY, loading: true, query });
+      const loadingSince = Date.now();
+      patch(
+        locationId,
+        samePoint ? { loading: true, loadingSince, query } : { ...EMPTY_LOCATION_HOURLY, loading: true, loadingSince, query },
+      );
       try {
         const res = await getHourly(query);
         if (latestRequest.get(locationId) !== req) return;

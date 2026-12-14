@@ -16,6 +16,9 @@ import { Platform } from 'react-native';
 
 import { selectVisibleWarnings, useWarningsStore, WARNINGS_REFRESH_MS } from '../alerts/warnings.store';
 import { useSchemeStore } from '../../shared/theme/scheme.store';
+import { fetchJson } from '../../shared/lib/fetchWithTimeout';
+import { retryWithBackoff, type RetryHandle } from '../../shared/lib/retryWithBackoff';
+import { useAppForeground } from '../../shared/lib/useAppForeground';
 import { RadarController, type GLHostContext } from './RadarController';
 import { RADAR_PRESETS } from './RadarEngine';
 import { frameIndexForTime, RADAR_VIEW_DEFAULTS, useRadarViewStore, type RadarViewSnapshot } from './radarView.store';
@@ -136,8 +139,15 @@ export function useRadarController(opts: UseRadarControllerOpts) {
   const products = useRadarProductStore((s) => s.registry);
   const activeProduct = useRadarProductStore(selectActiveProduct);
 
+  // Registry: retried with backoff (2 s → 60 s) until it loads.
+  const registryRetry = useRef<RetryHandle | null>(null);
   useEffect(() => {
-    void useRadarProductStore.getState().loadRegistry(opts.apiBase);
+    const handle = retryWithBackoff(() => useRadarProductStore.getState().loadRegistry(opts.apiBase));
+    registryRetry.current = handle;
+    return () => {
+      handle.cancel();
+      registryRetry.current = null;
+    };
   }, [opts.apiBase]);
 
   // Apply the product to the scene. Products are 2D only: a non-reflectivity
@@ -234,20 +244,34 @@ export function useRadarController(opts: UseRadarControllerOpts) {
     pendingFrame.current = !applySharedFrame(controller, v);
   }, [controller, active]);
 
-  // Fetch basemap config and apply it once.
+  // Fetch basemap config and apply it once; retried with backoff (2 s → 60 s)
+  // on any failure (non-OK, empty body, timeout, network) until it succeeds.
+  const configRetry = useRef<RetryHandle | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch(`${opts.apiBase}/api/config`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((cfg: RadarConfig | null) => {
-        if (cancelled || !cfg) return;
-        controller.setConfig(cfg);
-      })
-      .catch(() => {});
+    const handle = retryWithBackoff(async () => {
+      const cfg = await fetchJson<RadarConfig | null>(`${opts.apiBase}/api/config`);
+      if (!cfg) return false;
+      if (!cancelled) controller.setConfig(cfg);
+      return true;
+    });
+    configRetry.current = handle;
     return () => {
       cancelled = true;
+      handle.cancel();
+      configRetry.current = null;
     };
   }, [controller, opts.apiBase]);
+
+  // Back in the foreground: retry config / registry at once if still missing,
+  // and refresh the timestamps of the active view (a suspended one refreshes on resume).
+  useAppForeground(() => {
+    configRetry.current?.retryNow();
+    registryRetry.current?.retryNow();
+    if (activeRef.current && controller.started && !controller.suspended && !controller.disposed) {
+      void controller.engine.refresh();
+    }
+  });
 
   // Follow the app color scheme (basemap style + GL chrome colors).
   const scheme = useSchemeStore((s) => s.scheme);

@@ -11,6 +11,12 @@ interface AlertRowsProps {
   max?: number;
   /** Show every alert (driven by the header pill, which carries the count). */
   expanded?: boolean;
+  /**
+   * Alerts could not be loaded and never have been: with no alerts, one muted
+   * "Alerts unavailable" row (tap retries via `onRetry`) instead of nothing.
+   */
+  unavailable?: boolean;
+  onRetry?: () => void;
   testID?: string;
 }
 
@@ -18,11 +24,39 @@ interface AlertRowsProps {
  * Compact alert rows under the header (36 pt each): hazard bar and icon,
  * event, right-aligned until-time; tap opens the alert detail. At most `max`
  * rows unless `expanded`; there is no "N more" row (the header pill has the
- * count and toggles the expansion). Renders nothing without alerts.
+ * count and toggles the expansion). Renders nothing without alerts, except one
+ * "Alerts unavailable" row when `unavailable`.
  */
-export function AlertRows({ alerts, max = 2, expanded = false, testID = 'alert-rows' }: AlertRowsProps) {
+export function AlertRows({
+  alerts,
+  max = 2,
+  expanded = false,
+  unavailable = false,
+  onRetry,
+  testID = 'alert-rows',
+}: AlertRowsProps) {
   const router = useRouter();
-  if (alerts.length === 0) return null;
+  if (alerts.length === 0) {
+    if (!unavailable) return null;
+    return (
+      <View className="mx-4 overflow-hidden rounded-lg bg-surface" testID={testID}>
+        <Pressable
+          onPress={onRetry}
+          disabled={!onRetry}
+          className="h-9 flex-row items-center gap-2 px-2"
+          accessibilityRole="button"
+          accessibilityLabel="Alerts unavailable. Tap to retry"
+          testID="alerts-unavailable"
+        >
+          <Icon name="alert-outline" size={16} role="text-3" />
+          <Text className="flex-1 text-label text-text-2" numberOfLines={1}>
+            Alerts unavailable
+          </Text>
+          {onRetry ? <Icon name="refresh" size={16} role="text-3" /> : null}
+        </Pressable>
+      </View>
+    );
+  }
   const visible = expanded ? [...alerts] : truncateAlertRows(alerts, max).visible;
 
   return (

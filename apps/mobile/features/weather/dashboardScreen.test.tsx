@@ -4,11 +4,11 @@
  * across the desktop breakpoint (a remount would dispose its GL context).
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
-import { render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
-import { EMPTY_LOCATION_WEATHER, useWeatherStore } from './weather.store';
+import { EMPTY_LOCATION_WEATHER, ERROR_RETRY_MS, LOADING_RETRY_AFTER_MS, useWeatherStore, WEATHER_POLL_MS } from './weather.store';
 import { useLocationsStore } from '../locations/locations.store';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -55,7 +55,7 @@ jest.mock('../locations/components/LocationHeader', () => mockStub('LocationHead
 jest.mock('../alerts/components/AlertRows', () => mockStub('AlertRows'));
 jest.mock('../nowcast/components/NowcastCard', () => mockStub('NowcastCard'));
 jest.mock('../hourly/components/HourlySection', () => mockStub('HourlySection'));
-jest.mock('../alerts/usePointAlerts', () => ({ usePointAlerts: () => [] }));
+jest.mock('../alerts/usePointAlerts', () => ({ usePointAlerts: () => [], usePointAlertsUnavailable: () => false }));
 
 import WeatherScreen from '../../app/index';
 
@@ -137,5 +137,120 @@ describe('dashboard layout', () => {
     expect(screen.getByTestId('dashboard-top-right')).toBeTruthy();
     expect(mockMap.mounts).toBe(1);
     expect(mockMap.unmounts).toBe(0);
+  });
+});
+
+describe('loading screen', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('offers Retry after 10 s of loading, which force-refreshes the selected location', async () => {
+    const refreshSelected = jest.fn(async () => {});
+    useWeatherStore.setState({
+      refreshSelected,
+      byLocation: { home: { ...EMPTY_LOCATION_WEATHER, loading: true } },
+    });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('loading-indicator')).toBeTruthy();
+    expect(screen.queryByTestId('loading-retry-button')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(LOADING_RETRY_AFTER_MS - 1);
+    });
+    expect(screen.queryByTestId('loading-retry-button')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    fireEvent.press(screen.getByTestId('loading-retry-button'));
+    expect(refreshSelected).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the Retry when loading ends and restarts the 10 s timer next time', async () => {
+    useWeatherStore.setState({ byLocation: { home: { ...EMPTY_LOCATION_WEATHER, loading: true } } });
+    await render(<WeatherScreen />);
+    await act(async () => {
+      jest.advanceTimersByTime(LOADING_RETRY_AFTER_MS);
+    });
+    expect(screen.getByTestId('loading-retry-button')).toBeTruthy();
+    await act(async () => {
+      useWeatherStore.setState({ byLocation: { home: { ...EMPTY_LOCATION_WEATHER, loading: false, error: 'down' } } });
+    });
+    expect(screen.getByTestId('retry-button')).toBeTruthy();
+    await act(async () => {
+      useWeatherStore.setState({ byLocation: { home: { ...EMPTY_LOCATION_WEATHER, loading: true } } });
+    });
+    expect(screen.queryByTestId('loading-retry-button')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(LOADING_RETRY_AFTER_MS);
+    });
+    expect(screen.getByTestId('loading-retry-button')).toBeTruthy();
+  });
+});
+
+describe('periodic refresh', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('re-requests the selected location (non-forced) every 10 min while focused', async () => {
+    const fetchLocation = jest.fn(async (_l: unknown, _o?: unknown) => {});
+    useWeatherStore.setState({ fetchLocation });
+    const { unmount } = await render(<WeatherScreen />);
+    expect(fetchLocation).toHaveBeenCalledTimes(1); // the mount fetch
+    await act(async () => {
+      jest.advanceTimersByTime(WEATHER_POLL_MS);
+    });
+    expect(fetchLocation).toHaveBeenCalledTimes(2);
+    expect(fetchLocation.mock.calls[1][1]).toBeUndefined();
+    await unmount();
+    await act(async () => {
+      jest.advanceTimersByTime(WEATHER_POLL_MS * 2);
+    });
+    expect(fetchLocation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('error screen', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('retries (non-forced) every 30 s while nothing has loaded, and stops once data arrives', async () => {
+    const fetchLocation = jest.fn(async (_l: unknown, _o?: unknown) => {});
+    useWeatherStore.setState({
+      fetchLocation,
+      byLocation: { home: { ...EMPTY_LOCATION_WEATHER, error: 'Request timed out' } },
+    });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('retry-button')).toBeTruthy();
+    expect(screen.getByTestId('error-auto-retry-hint')).toBeTruthy();
+    const afterMount = fetchLocation.mock.calls.length;
+    await act(async () => {
+      jest.advanceTimersByTime(ERROR_RETRY_MS - 1);
+    });
+    expect(fetchLocation).toHaveBeenCalledTimes(afterMount);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(fetchLocation).toHaveBeenCalledTimes(afterMount + 1);
+    expect(fetchLocation.mock.calls[afterMount][1]).toBeUndefined();
+    await act(async () => {
+      useWeatherStore.setState({
+        byLocation: { home: { ...EMPTY_LOCATION_WEATHER, forecast: [] as ForecastDay[], loading: true } },
+      });
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(ERROR_RETRY_MS * 3);
+    });
+    expect(fetchLocation).toHaveBeenCalledTimes(afterMount + 1);
   });
 });

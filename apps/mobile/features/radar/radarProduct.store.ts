@@ -20,8 +20,8 @@ interface RadarProductState {
   registry: RadarProduct[] | null;
   setProduct: (id: ProductId) => void;
   setRegistry: (products: RadarProduct[]) => void;
-  /** Fetch the registry once (no-op if loaded). */
-  loadRegistry: (apiBase: string) => Promise<void>;
+  /** Fetch the registry once (no-op if loaded). Resolves true once loaded, false on failure (the caller may retry). */
+  loadRegistry: (apiBase: string) => Promise<boolean>;
 }
 
 export const useRadarProductStore = create<RadarProductState>()(
@@ -39,12 +39,14 @@ export const useRadarProductStore = create<RadarProductState>()(
         set({ registry: products, product: known ? product : REFLECTIVITY });
       },
       loadRegistry: async (apiBase) => {
-        if (get().registry) return;
+        if (get().registry) return true;
         try {
           get().setRegistry(await fetchRadarProducts(apiBase));
+          return true;
         } catch (err) {
           // eslint-disable-next-line no-console
           console.warn('radar product registry load failed', err);
+          return false;
         }
       },
     }),

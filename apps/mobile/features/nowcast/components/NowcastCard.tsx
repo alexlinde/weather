@@ -14,6 +14,7 @@ import {
 } from '../nowcast.utils';
 import { useTheme } from '../../../shared/theme/theme';
 import { Icon } from '../../../shared/ui/Icon';
+import { useAppForeground } from '../../../shared/lib/useAppForeground';
 
 interface NowcastCardProps {
   locationId: string;
@@ -113,6 +114,11 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
     const timer = setInterval(() => void refreshIfNewFrame(locationId, lat, lon), NOWCAST_POLL_MS);
     return () => clearInterval(timer);
   }, [locationId, lat, lon, fetchNowcast, refreshIfNewFrame]);
+
+  // Back in the foreground: pick up a newer radar frame right away.
+  useAppForeground(() => {
+    if (lat !== null && lon !== null) void refreshIfNewFrame(locationId, lat, lon);
+  });
 
   if (!hasPoint) return null;
   const { data, loading, error } = entry;

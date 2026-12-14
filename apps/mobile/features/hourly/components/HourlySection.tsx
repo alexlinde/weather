@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
+import { useAppForeground } from '../../../shared/lib/useAppForeground';
 import type { Units } from '../../weather/weather.utils';
 import { EMPTY_LOCATION_HOURLY, HOURLY_POLL_MS, useHourlyStore } from '../hourly.store';
 import { HourlyChart } from './HourlyChart';
@@ -35,6 +36,11 @@ export function HourlySection({ locationId, lat, lon, units, stationId, nowMs, t
     const timer = setInterval(run, HOURLY_POLL_MS);
     return () => clearInterval(timer);
   }, [locationId, lat, lon, units, stationId, fetchHourly]);
+
+  // Back in the foreground: the same non-forced run (fresh data is reused).
+  useAppForeground(() => {
+    if (lat !== null && lon !== null) void fetchHourly(locationId, { lat, lon, units, stationId });
+  });
 
   if (lat === null || lon === null) return null;
   const { data, covered, loading, error } = entry;

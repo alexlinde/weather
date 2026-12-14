@@ -6,6 +6,7 @@
  * RadarScene (the three.js renderer) and emits state changes to any UI layer.
  */
 
+import { fetchWithTimeout } from '../../shared/lib/fetchWithTimeout';
 import type { RadarProduct } from './radarProducts.utils';
 import type { RadarScene } from './RadarScene';
 import type {
@@ -164,9 +165,13 @@ export class RadarEngine {
 
     this._emit('status', { state: 'loading', message: 'Loading timestamps\u2026' });
     try {
-      const resp = await fetch(`${this._apiBase}/api/radar/timestamps`, {
-        signal: this._fetchAbort.signal,
-      });
+      // The timeout covers the body; a timeout is a TimeoutError (shown as an
+      // error status), only our own abort is an AbortError (silent).
+      const resp = await fetchWithTimeout(
+        `${this._apiBase}/api/radar/timestamps`,
+        async (r) => ({ status: r.status, ok: r.ok, data: r.ok ? ((await r.json()) as TimestampsResponse) : null }),
+        { signal: this._fetchAbort.signal },
+      );
       if (resp.status === 503) {
         this._timestampFetchRetries++;
         if (this._timestampFetchRetries < MAX_503_RETRIES) {
@@ -178,8 +183,8 @@ export class RadarEngine {
         return false;
       }
       this._timestampFetchRetries = 0;
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = (await resp.json()) as TimestampsResponse;
+      if (!resp.ok || !resp.data) throw new Error(`HTTP ${resp.status}`);
+      const data = resp.data;
 
       this.timestamps = data.timestamps;
       this.currentAnimationTime = this.timestamps.length - 1;

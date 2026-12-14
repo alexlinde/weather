@@ -7,6 +7,7 @@ import {
   EMPTY_LOCATION_WEATHER,
   __resetWeatherRequestsForTests,
 } from './weather.store';
+import { STALE_IN_FLIGHT_MS } from '../../shared/lib/fetchWithTimeout';
 import {
   useLocationsStore,
   makeHomeLocation,
@@ -473,5 +474,26 @@ describe('weather store', () => {
       error: null,
       lastUpdated: null,
     });
+  });
+
+  it('replaces an in-flight request stalled past STALE_IN_FLIGHT_MS; the dead one never applies', async () => {
+    const d = deferred<CurrentObservation>();
+    mockApi.getCurrentObservation.mockReturnValueOnce(d.promise);
+    const p1 = useWeatherStore.getState().fetchLocation(reno);
+    // Still young: a non-forced call defers to it.
+    now += 10_000;
+    await useWeatherStore.getState().fetchLocation(reno);
+    expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(1);
+    // Past the stale threshold: a non-forced call starts a new request.
+    now += STALE_IN_FLIGHT_MS;
+    mockApi.getCurrentObservation.mockResolvedValueOnce(obs({ stationId: 'KNVRENO99', temp: 41 }));
+    await useWeatherStore.getState().fetchLocation(reno);
+    expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(2);
+    expect(weatherOf('reno')).toMatchObject({ loading: false, error: null });
+    expect(weatherOf('reno').current?.temp).toBe(41);
+    // The dead request finally lands: ignored.
+    d.resolve(obs({ stationId: 'KNVRENO99', temp: 10 }));
+    await p1;
+    expect(weatherOf('reno').current?.temp).toBe(41);
   });
 });

@@ -4,6 +4,7 @@
  */
 import { create } from 'zustand';
 
+import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
 import { getPointAlerts } from './alerts.api';
 import type { PointAlert } from './alerts.utils';
 
@@ -28,7 +29,17 @@ export function pointKey(lat: number, lon: number): string {
   return `${lat.toFixed(3)},${lon.toFixed(3)}`;
 }
 
-const inflight = new Map<string, Promise<void>>();
+interface Inflight {
+  promise: Promise<void>;
+  startedAt: number;
+}
+
+/**
+ * Shared request per point. One older than `STALE_IN_FLIGHT_MS` is dead: the
+ * next load starts a new one, and only the request currently in the map may
+ * apply its result or clear the entry (a late dead one is dropped).
+ */
+const inflight = new Map<string, Inflight>();
 
 export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
   byPoint: {},
@@ -37,10 +48,15 @@ export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
   load: (lat, lon) => {
     const key = pointKey(lat, lon);
     const running = inflight.get(key);
-    if (running) return running;
-    const p = (async () => {
+    if (running && !isStaleInFlight(running.startedAt)) return running.promise;
+    // Registered before the request starts so `isCurrent` holds even if it fails synchronously.
+    const entry: Inflight = { promise: Promise.resolve(), startedAt: Date.now() };
+    inflight.set(key, entry);
+    const isCurrent = () => inflight.get(key) === entry;
+    entry.promise = (async () => {
       try {
         const res = await getPointAlerts(lat, lon);
+        if (!isCurrent()) return;
         set({
           byPoint: {
             ...get().byPoint,
@@ -48,6 +64,7 @@ export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
           },
         });
       } catch (err) {
+        if (!isCurrent()) return;
         const prev = get().byPoint[key];
         set({
           byPoint: {
@@ -61,11 +78,10 @@ export const usePointAlertsStore = create<PointAlertsState>((set, get) => ({
           },
         });
       } finally {
-        inflight.delete(key);
+        if (isCurrent()) inflight.delete(key);
       }
     })();
-    inflight.set(key, p);
-    return p;
+    return entry.promise;
   },
 }));
 

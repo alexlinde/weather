@@ -1,8 +1,8 @@
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import { ScrollView, RefreshControl, View, Text, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useWeatherStore } from '../features/weather/weather.store';
+import { ERROR_RETRY_MS, LOADING_RETRY_AFTER_MS, useWeatherStore, WEATHER_POLL_MS } from '../features/weather/weather.store';
 import { useLocationsStore } from '../features/locations/locations.store';
 import { useSelectedLocationWeather } from '../features/weather/useSelectedLocationWeather';
 import { HeroModule } from '../features/weather/components/HeroModule';
@@ -22,13 +22,14 @@ import { REFLECTIVITY } from '../features/radar/radarProducts.utils';
 import { radarHref } from '../features/radar/radarRoute.utils';
 import { useNow } from '../features/radar/useNow';
 import { AlertRows } from '../features/alerts/components/AlertRows';
-import { usePointAlerts } from '../features/alerts/usePointAlerts';
+import { usePointAlerts, usePointAlertsUnavailable } from '../features/alerts/usePointAlerts';
 import { usePointAlertsStore } from '../features/alerts/pointAlerts.store';
 import { alertColor } from '../features/alerts/alerts.utils';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
 import { HourlySection } from '../features/hourly/components/HourlySection';
 import { useHourlyStore } from '../features/hourly/hourly.store';
 import { useTheme } from '../shared/theme/theme';
+import { useAppForeground } from '../shared/lib/useAppForeground';
 
 export default function WeatherScreen() {
   // Wait for both persisted stores: fetching before `units` hydrates would
@@ -53,6 +54,10 @@ export default function WeatherScreen() {
   const lat = location.lat ?? current?.lat ?? null;
   const lon = location.lon ?? current?.lon ?? null;
   const alerts = usePointAlerts(lat, lon);
+  const alertsUnavailable = usePointAlertsUnavailable(lat, lon);
+  const retryAlerts = useCallback(() => {
+    if (lat != null && lon != null) void usePointAlertsStore.getState().load(lat, lon);
+  }, [lat, lon]);
   // The header pill toggles the full alert list (shared with AlertRows); collapse on location change.
   const alertsExpanded = usePointAlertsStore((s) => s.rowsExpanded);
   const setAlertsExpanded = usePointAlertsStore((s) => s.setRowsExpanded);
@@ -68,6 +73,20 @@ export default function WeatherScreen() {
     if (!hasHydrated) return;
     void fetchLocation(location);
   }, [hasHydrated, location.id, fetchLocation]);
+
+  // Re-request while focused (every 10 min) and on return to the foreground.
+  // Non-forced: data within FRESH_MS is reused, and a request stalled past every
+  // timeout is replaced (the store's stale in-flight guard).
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  useEffect(() => {
+    if (!hasHydrated || !focused) return;
+    const id = setInterval(() => void fetchLocation(locationRef.current), WEATHER_POLL_MS);
+    return () => clearInterval(id);
+  }, [hasHydrated, focused, location.id, fetchLocation]);
+  useAppForeground(() => {
+    if (hasHydrated) void fetchLocation(locationRef.current);
+  });
 
   // Log pressure per station for the tendency arrow.
   const record = usePressureTrendStore((s) => s.record);
@@ -94,12 +113,50 @@ export default function WeatherScreen() {
   }, [router]);
 
   const hasData = current !== null || forecast.length > 0;
+  const showLoading = !hasData && (loading || !error);
 
-  if (!hasData && (loading || !error)) {
+  // After 10 s on the full-screen loading state, offer a Retry (forced: the
+  // newer request wins). Restarts when the loading state ends or the location changes.
+  const [slowLoading, setSlowLoading] = useState(false);
+  useEffect(() => {
+    if (!showLoading) return;
+    const id = setTimeout(() => setSlowLoading(true), LOADING_RETRY_AFTER_MS);
+    return () => {
+      clearTimeout(id);
+      setSlowLoading(false);
+    };
+  }, [showLoading, location.id]);
+
+  // Nothing loaded and the last attempt failed: retry every 30 s while focused, so
+  // the screen recovers by itself when the connection comes back. Each attempt
+  // flips to the loading state, so the next one is 30 s after it fails.
+  const showError = !hasData && !loading && error !== null;
+  useEffect(() => {
+    if (!showError || !focused || !hasHydrated) return;
+    const id = setInterval(() => void fetchLocation(locationRef.current), ERROR_RETRY_MS);
+    return () => clearInterval(id);
+  }, [showError, focused, hasHydrated, location.id, fetchLocation]);
+
+  if (showLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-bg">
+      <View className="flex-1 items-center justify-center bg-bg px-8">
         <ActivityIndicator size="large" color={colors['text-2']} testID="loading-indicator" />
         <Text className="mt-4 text-body text-text-2">Loading weather…</Text>
+        {slowLoading ? (
+          <>
+            <Text className="mt-2 text-center text-label text-text-3" testID="loading-slow-hint">
+              Slow connection…
+            </Text>
+            <Text
+              className="mt-2 px-4 py-3 text-body font-semibold text-accent"
+              onPress={() => void refreshSelected()}
+              accessibilityRole="button"
+              testID="loading-retry-button"
+            >
+              Retry
+            </Text>
+          </>
+        ) : null}
       </View>
     );
   }
@@ -117,6 +174,9 @@ export default function WeatherScreen() {
           testID="retry-button"
         >
           Retry
+        </Text>
+        <Text className="mt-1 text-center text-label text-text-3" testID="error-auto-retry-hint">
+          Retrying automatically
         </Text>
       </View>
     );
@@ -151,7 +211,15 @@ export default function WeatherScreen() {
               testID="location-header"
             />
           }
-          alerts={<AlertRows alerts={alerts} expanded={alertsExpanded} testID="alert-rows" />}
+          alerts={
+            <AlertRows
+              alerts={alerts}
+              expanded={alertsExpanded}
+              unavailable={alertsUnavailable}
+              onRetry={retryAlerts}
+              testID="alert-rows"
+            />
+          }
           error={
             error ? (
               <View className="mx-4 mt-1 rounded-lg border border-danger px-3 py-2" testID="location-error-banner">
@@ -167,7 +235,7 @@ export default function WeatherScreen() {
                 condition={todayCondition(forecast[0], now)}
                 trend={trend?.dir ?? null}
                 now={now}
-                topGap={alerts.length > 0 || error ? 8 : 4}
+                topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
                 testID="hero-module"
               />
             ) : null

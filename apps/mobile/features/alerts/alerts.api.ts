@@ -4,13 +4,12 @@
  * - GET /api/alerts/point:  all alerts affecting a point (dashboard banner).
  */
 import { apiFetch } from '../../shared/lib/api-client';
+import { fetchJson } from '../../shared/lib/fetchWithTimeout';
 import type { ActiveWarningsResponse, PointAlertsResponse } from './alerts.utils';
 
 /** The radar takes an explicit API base (like its other endpoints). */
 export async function getActiveWarnings(apiBase: string): Promise<ActiveWarningsResponse> {
-  const res = await fetch(`${apiBase}/api/alerts/active`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as ActiveWarningsResponse;
+  const body = await fetchJson<ActiveWarningsResponse>(`${apiBase}/api/alerts/active`);
   if (!Array.isArray(body?.alerts)) throw new Error('Malformed warnings response');
   return body;
 }

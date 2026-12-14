@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { NowcastResponse } from '@weather-cloud/shared';
 import { getLatestFrameTimestamp, getNowcast } from './nowcast.api';
+import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
 
 /** A nowcast younger than this is reused for the same point unless forced. */
 export const NOWCAST_FRESH_MS = 2 * 60 * 1000;
@@ -16,6 +17,8 @@ export interface LocationNowcast {
   fetchedAt: number | null;
   /** "lat,lon" the data was fetched for (a moved location refetches). */
   point: string | null;
+  /** Epoch ms the current load started (a load past `STALE_IN_FLIGHT_MS` is dead). */
+  loadingSince?: number | null;
 }
 
 export const EMPTY_LOCATION_NOWCAST: LocationNowcast = {
@@ -72,12 +75,19 @@ export const useNowcastStore = create<NowcastState>()((set, get) => {
         entry?.point === point &&
         entry.fetchedAt !== null &&
         Date.now() - entry.fetchedAt < NOWCAST_FRESH_MS;
-      if (!opts.force && (fresh || (entry?.loading && entry.point === point))) return;
+      const samePointRunning = entry?.loading && entry.point === point && (entry.loadingSince == null || !isStaleInFlight(entry.loadingSince));
+      if (!opts.force && (fresh || samePointRunning)) return;
 
       const req = ++requestCounter;
       latestRequest.set(locationId, req);
       // A different point invalidates the old data immediately.
-      patch(locationId, entry?.point === point ? { loading: true } : { ...EMPTY_LOCATION_NOWCAST, loading: true, point });
+      const loadingSince = Date.now();
+      patch(
+        locationId,
+        entry?.point === point
+          ? { loading: true, loadingSince }
+          : { ...EMPTY_LOCATION_NOWCAST, loading: true, loadingSince, point },
+      );
       try {
         const data = await getNowcast(lat, lon);
         if (latestRequest.get(locationId) !== req) return;

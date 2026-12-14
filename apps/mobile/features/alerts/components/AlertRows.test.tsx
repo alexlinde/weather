@@ -52,4 +52,19 @@ describe('AlertRows', () => {
     await fireEvent.press(screen.getByTestId('alert-rows-item-0'));
     expect(mockPush).toHaveBeenCalledWith('/alert?id=urn%3A1');
   });
+
+  it('shows one "Alerts unavailable" row when the load failed and none are known; tap retries', async () => {
+    const onRetry = jest.fn();
+    await render(<AlertRows alerts={[]} unavailable onRetry={onRetry} />);
+    expect(screen.getByTestId('alerts-unavailable')).toHaveTextContent(/Alerts unavailable/);
+    fireEvent.press(screen.getByTestId('alerts-unavailable'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('keeps showing known alerts even when unavailable is set', async () => {
+    await render(<AlertRows alerts={[pa('a', 'Wind Advisory')]} unavailable />);
+    expect(screen.queryByTestId('alerts-unavailable')).toBeNull();
+    expect(screen.getByTestId('alert-rows-item-0-event')).toHaveTextContent('Wind Advisory');
+  });
 });

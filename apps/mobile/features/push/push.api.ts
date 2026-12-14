@@ -3,31 +3,21 @@
  * talks to the Expo push service.
  */
 import type { ApiComponents } from '@weather-cloud/shared';
-import { APIError } from '../../shared/lib/api-client';
 import { API_BASE_URL } from '../../shared/lib/constants';
+import { fetchJson } from '../../shared/lib/fetchWithTimeout';
 import type { RegisterRequest } from './push.utils';
 
 type RegisterResponse = ApiComponents['schemas']['RegisterResponse'];
 type UnregisterResponse = ApiComponents['schemas']['UnregisterResponse'];
 type TestPushResponse = ApiComponents['schemas']['TestPushResponse'];
 
-async function send<T>(method: 'POST' | 'DELETE', path: string, body: unknown): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+/** Non-2xx throws `APIError` (FastAPI `{detail}`); 15 s timeout. */
+function send<T>(method: 'POST' | 'DELETE', path: string, body: unknown): Promise<T> {
+  return fetchJson<T>(`${API_BASE_URL}${path}`, {
     method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const json = (await res.json()) as { detail?: unknown };
-      if (typeof json.detail === 'string' && json.detail) message = json.detail;
-    } catch {
-      // ignore
-    }
-    throw new APIError(message, res.status);
-  }
-  return res.json() as Promise<T>;
 }
 
 export function registerPush(req: RegisterRequest): Promise<RegisterResponse> {
