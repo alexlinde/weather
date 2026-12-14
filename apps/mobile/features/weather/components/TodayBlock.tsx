@@ -19,25 +19,36 @@ interface TodayBlockProps {
 }
 
 /**
- * Forecast row columns (pt): label 64 (axis B at 80) / icon 24 / precip 32 (right-aligned) / amount 64 (drop or
+ * Forecast row columns (pt): label 64 (axis B at 80) / icon 24 / precip 40 (right-aligned, one line: "100%") /
+ * amount 56 (4 pt gap, then drop or
  * snowflake + value; snow wins when both; no unit text: metric "15–25cm" would not fit, the 5-day header and the
  * accessibility label carry it) / H|L 56 / phrase (flex).
  */
 function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
-  const id = `today-row-${row.label.toLowerCase()}`;
+  const id = `today-row-${row.part}`;
   return (
     <View className={`min-h-5 flex-row items-start ${index > 0 ? 'mt-0.5' : ''}`} testID={id}>
-      <Text className="w-16 text-label font-semibold leading-5 text-text-2" numberOfLines={1}>
+      <Text
+        className="w-16 text-label font-semibold leading-5 text-text-2"
+        numberOfLines={1}
+        accessibilityLabel={row.spokenLabel}
+        testID={`${id}-label`}
+      >
         {row.label}
       </Text>
       <View className="h-5 w-6 justify-center">
         {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
       </View>
-      <Text style={TNUM} className="w-8 text-right text-label leading-5 text-precip" testID={`${id}-precip`}>
+      <Text
+        style={TNUM}
+        className="w-10 text-right text-label leading-5 text-precip"
+        numberOfLines={1}
+        testID={`${id}-precip`}
+      >
         {row.precip !== null ? `${row.precip}%` : ''}
       </Text>
       <View
-        className="h-5 w-16 flex-row items-center pl-2"
+        className="h-5 w-14 flex-row items-center pl-1"
         accessible={!!row.amount}
         accessibilityLabel={row.amount ? `${row.amount.kind} ${row.amount.value} ${row.amount.unit}` : undefined}
         testID={`${id}-amount`}
@@ -73,7 +84,7 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
 
 /**
  * Forecast below the hairline: two rows on fixed columns (Today + Tonight
- * until sunset, then Tonight + Tomorrow), then the nowcast. Sun and moon
+ * until sunset, then Tonight + tomorrow by day name), then the nowcast. Sun and moon
  * times live in `SunMoonSection` below the fold.
  */
 export function TodayBlock({ forecast, now, units = 'e', nowcast, testID }: TodayBlockProps) {
@@ -85,7 +96,7 @@ export function TodayBlock({ forecast, now, units = 'e', nowcast, testID }: Toda
       {rows.length > 0 && (
         <View testID="today-rows">
           {rows.map((r, i) => (
-            <ForecastRowView key={r.label} row={r} index={i} />
+            <ForecastRowView key={r.part} row={r} index={i} />
           ))}
         </View>
       )}

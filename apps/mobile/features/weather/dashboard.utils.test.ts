@@ -247,25 +247,25 @@ describe('forecastRows', () => {
   const evening = Date.parse('2026-12-11T18:00:00-08:00');
   const days = [
     fd({ dayPhrase: 'Partly Cloudy', dayIcon: 30, dayPrecipChance: 2, nightPhrase: 'Snow', nightIcon: 16, nightPrecipChance: 20, tempHigh: 4, tempLow: -6 }),
-    fd({ validDate: '2026-12-12', dayPhrase: 'Sunny', dayIcon: 32, dayPrecipChance: 0, tempHigh: 7 }),
+    fd({ validDate: '2026-12-12', dayOfWeek: 'Saturday', dayPhrase: 'Sunny', dayIcon: 32, dayPrecipChance: 0, tempHigh: 7 }),
   ];
 
   it('Today (H) + Tonight (L) before sunset', () => {
     expect(forecastRows(days, noon)).toEqual([
-      { label: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' }, amount: null },
-      { label: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' }, amount: null },
+      { part: 'today', label: 'Today', spokenLabel: 'Today', icon: 'weather-partly-cloudy', phrase: 'Partly Cloudy', precip: 2, temp: { kind: 'H', value: '4°' }, amount: null },
+      { part: 'tonight', label: 'Tonight', spokenLabel: 'Tonight', icon: 'weather-snowy', phrase: 'Snow', precip: 20, temp: { kind: 'L', value: '−6°' }, amount: null },
     ]);
   });
 
-  it('Tonight (L) + Tomorrow (H) after sunset, with a blank precip at 0', () => {
+  it('Tonight (L) + tomorrow (H, by day name) after sunset, with a blank precip at 0', () => {
     const rows = forecastRows(days, evening);
-    expect(rows.map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
-    expect(rows[1]).toEqual({ label: 'Tomorrow', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' }, amount: null });
+    expect(rows.map((r) => r.label)).toEqual(['Tonight', 'Sat']);
+    expect(rows[1]).toEqual({ part: 'tomorrow', label: 'Sat', spokenLabel: 'Saturday', icon: 'weather-sunny', phrase: 'Sunny', precip: null, temp: { kind: 'H', value: '7°' }, amount: null });
   });
 
   it('switches early once the day part has been dropped; empty without a forecast', () => {
     const dropped = [fd({ ...days[0], dayPhrase: null, dayIcon: null, tempHigh: null }), days[1]];
-    expect(forecastRows(dropped, noon).map((r) => r.label)).toEqual(['Tonight', 'Tomorrow']);
+    expect(forecastRows(dropped, noon).map((r) => r.part)).toEqual(['tonight', 'tomorrow']);
     expect(forecastRows([], noon)).toEqual([]);
   });
 });

@@ -20,9 +20,9 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    station line (id, distance, "7 min ago") bottom-aligned; missing rows leave space. Then the strip (`stripCells`,
    columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain rate, Total (today's
    precip); null → "—". Wind always shows its label ("—" without a wind sensor).
-4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 32 / amount 64 / H|L 56 / phrase flex; amount = drop or snowflake + value,
+4. `TodayBlock` — hairline, then forecast rows (`forecastRows`, columns label 64 / icon 24 / precip 40 (one line) / amount 56 / H|L 56 / phrase flex; amount = drop or snowflake + value,
    one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth), else rain; no unit text): Today (H) + Tonight (L) until
-   sunset, Tonight + Tomorrow after; phrases wrap inside their column. Then
+   sunset, Tonight + tomorrow after, labelled with its 3-letter day name ("Sat"; "Tomorrow" truncated on iOS), spoken in full; phrases wrap inside their column. Then
    `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart when wet. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440; desktop 420–640), expand → `/radar`; a reset button
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default

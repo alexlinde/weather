@@ -433,7 +433,12 @@ export function significantPrecip(
 // ── Today block ─────────────────────────────────────────────────────────────
 
 export interface ForecastRow {
-  label: 'Today' | 'Tonight' | 'Tomorrow';
+  /** Which day part the row shows (stable: keys and test ids). */
+  part: 'today' | 'tonight' | 'tomorrow';
+  /** Shown label: "Today", "Tonight", or tomorrow's 3-letter day name ("Sat"). */
+  label: string;
+  /** Spoken label: as `label`, but tomorrow's full day name ("Saturday"). */
+  spokenLabel: string;
   icon: ConditionIconName | null;
   phrase: string | null;
   /** Precip chance (%), null when 0 or unknown (the cell stays, blank). */
@@ -491,7 +496,8 @@ const pct = (p: number | null | undefined) => (p !== null && p !== undefined && 
 /**
  * The two forecast rows under the hairline: Today (day part, high) + Tonight
  * (night part, low) until sunset; after sunset (or once the day part has been
- * dropped) Tonight + Tomorrow (`forecast[1]` day part, its high).
+ * dropped) Tonight + tomorrow (`forecast[1]` day part, its high), labelled
+ * with its 3-letter day name.
  */
 export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, units: Units = 'e'): ForecastRow[] {
   const today = forecast[0];
@@ -500,7 +506,9 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, un
   const afterSunset = Number.isFinite(sunsetMs) && nowMs >= sunsetMs;
   const hasDay = today.dayIcon !== null || today.dayPhrase !== null;
   const tonight: ForecastRow = {
+    part: 'tonight',
     label: 'Tonight',
+    spokenLabel: 'Tonight',
     icon: getWeatherIcon(today.nightIcon),
     phrase: today.nightPhrase,
     precip: pct(today.nightPrecipChance),
@@ -510,7 +518,9 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, un
   const hasNight = tonight.icon !== null || tonight.phrase !== null;
   if (!afterSunset && hasDay) {
     const day: ForecastRow = {
+      part: 'today',
       label: 'Today',
+      spokenLabel: 'Today',
       icon: getWeatherIcon(today.dayIcon),
       phrase: today.dayPhrase,
       precip: pct(today.dayPrecipChance),
@@ -523,7 +533,10 @@ export function forecastRows(forecast: readonly ForecastDay[], nowMs: number, un
   const next = forecast[1];
   if (next && (next.dayIcon !== null || next.dayPhrase !== null)) {
     rows.push({
-      label: 'Tomorrow',
+      // The day name, not "Tomorrow": that truncated in the 64 pt label column on iOS.
+      part: 'tomorrow',
+      label: next.dayOfWeek ? next.dayOfWeek.slice(0, 3) : 'Tmrw',
+      spokenLabel: next.dayOfWeek || 'Tomorrow',
       icon: getWeatherIcon(next.dayIcon),
       phrase: next.dayPhrase,
       precip: pct(next.dayPrecipChance),

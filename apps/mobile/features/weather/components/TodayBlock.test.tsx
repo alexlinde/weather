@@ -31,7 +31,7 @@ const today: ForecastDay = {
   moonset: null,
 };
 
-const tomorrow: ForecastDay = { ...today, validDate: '2026-12-12', dayIcon: 30, dayPhrase: 'Partly Cloudy', dayPrecipChance: 10, tempHigh: 44 };
+const tomorrow: ForecastDay = { ...today, validDate: '2026-12-12', dayOfWeek: 'Saturday', dayIcon: 30, dayPhrase: 'Partly Cloudy', dayPrecipChance: 10, tempHigh: 44 };
 const NOON = Date.parse('2026-12-11T12:00:00-08:00');
 const EVENING = Date.parse('2026-12-11T18:00:00-08:00');
 
@@ -50,12 +50,16 @@ describe('TodayBlock', () => {
     expect(screen.getByTestId('nc')).toBeTruthy();
   });
 
-  it('switches to Tonight + Tomorrow after sunset', async () => {
+  it('switches to Tonight + tomorrow (day name) after sunset', async () => {
     await render(<TodayBlock forecast={[today, tomorrow]} now={EVENING} />);
     expect(screen.queryByTestId('today-row-today')).toBeNull();
     expect(screen.getByTestId('today-row-tonight')).toBeTruthy();
     expect(screen.getByTestId('today-row-tomorrow-phrase')).toHaveTextContent('Partly Cloudy');
     expect(screen.getByTestId('today-row-tomorrow-temp')).toHaveTextContent('H 44°');
+    // Day name, not "Tomorrow" (truncated in the label column on iOS); spoken in full.
+    const label = screen.getByTestId('today-row-tomorrow-label');
+    expect(label).toHaveTextContent(tomorrow.dayOfWeek.slice(0, 3));
+    expect(label.props.accessibilityLabel).toBe(tomorrow.dayOfWeek);
   });
 
   it('never shows day length', async () => {
