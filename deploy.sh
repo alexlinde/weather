@@ -208,17 +208,32 @@ cmd_deploy() {
 
   local S; S=$(_sudo_prefix)
 
-  echo "==> Pulling latest code..."
-  gce_ssh "$S git -C $APP_DIR pull"
+  # The image is built by Cloud Build, never on the VM (building the web export next to the live
+  # app ran the VM out of memory on 2026-12-14). It builds what is committed at HEAD, so local
+  # edits are never shipped by accident; HEAD must be pushed (the VM pulls compose/Caddyfile).
+  local sha; sha=$(git -C "$SCRIPT_DIR" rev-parse --short HEAD)
+  if [[ -n "$(git -C "$SCRIPT_DIR" log --oneline origin/main..HEAD 2>/dev/null)" ]]; then
+    echo "ERROR: HEAD ($sha) is not pushed to origin/main; push first." >&2
+    exit 1
+  fi
+  local src; src=$(mktemp -d)
+  git -C "$SCRIPT_DIR" archive HEAD | tar -x -C "$src"
+  echo "==> Building image $sha with Cloud Build..."
+  gcloud builds submit "$src" --config "$src/cloudbuild.yaml" --substitutions=_TAG="$sha" \
+    --project="$PROJECT_ID" --region=us-east4 || { rm -rf "$src"; echo "ERROR: Cloud Build failed; nothing deployed." >&2; exit 1; }
+  rm -rf "$src"
 
-  echo "==> Rebuilding and restarting containers..."
-  gce_ssh "cd $APP_DIR && $S docker compose -f docker-compose.prod.yml up -d --build" || {
-    echo "ERROR: build failed; the previous container is still running. Check disk: ./deploy.sh ssh, then df -h /" >&2
+  echo "==> Pulling latest code..."
+  gce_ssh "$S git -C $APP_DIR pull --ff-only"
+
+  echo "==> Pulling image and restarting..."
+  gce_ssh "cd $APP_DIR && $S docker compose -f docker-compose.prod.yml pull app && $S docker compose -f docker-compose.prod.yml up -d" || {
+    echo "ERROR: pull/restart failed; check ./deploy.sh status" >&2
     exit 1
   }
 
-  echo "==> Pruning old images and build cache (the VM disk is 20 GB)..."
-  gce_ssh "$S docker image prune -f >/dev/null; $S docker builder prune -f --keep-storage 2GB >/dev/null; df -h / | tail -1"
+  echo "==> Pruning old images..."
+  gce_ssh "$S docker image prune -f >/dev/null; $S docker builder prune -af >/dev/null; df -h / | tail -1"
 
   echo "==> Waiting for health check..."
   sleep 5
