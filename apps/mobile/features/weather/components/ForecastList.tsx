@@ -29,7 +29,7 @@ const deg = (n: number | null) => (n !== null ? `${Math.round(n)}°` : '');
  * 5-day forecast as rows: day, condition icon, precip % (only when ≥ 20 %),
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
- * Columns (pt, gap 6): day 38 / icon 22 / precip 40 / rain 36 / snow 32 / low 38 / bar flex (min 16) / high 38.
+ * Columns (pt, gap 6): day 38 / icon 22 / precip 46 / rain 36 / snow 32 / low 38 / bar flex (min 16) / high 38.
  * Number columns (precip %, rain, snow, low) are right-aligned; the rain / snow column marks are icon-only,
  * right-aligned over the digits, with the units in the section header ("rain in · snow in").
  */
@@ -92,7 +92,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
                 {name}
               </Text>
               <View className="w-[22px] items-center">{glyph && <Icon name={glyph} size={22} role="text-1" />}</View>
-              <Text style={TNUM} className="w-10 text-right text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
+              <Text style={TNUM} className="w-[46px] text-right text-label text-precip" numberOfLines={1} testID={`forecast-precip-${day.validDate}`}>
                 {precip !== null ? `${precip}%` : ''}
               </Text>
               <Text style={TNUM} className="w-9 text-right text-label text-text-1" numberOfLines={1} testID={`forecast-rain-${day.validDate}`}>

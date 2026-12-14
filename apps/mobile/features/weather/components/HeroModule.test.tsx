@@ -54,9 +54,9 @@ describe('HeroModule', () => {
     await render(<HeroModule current={uk} units="h" />);
     expect(screen.getByTestId('hero-unit')).toHaveTextContent('°C');
     expect(screen.getByTestId('hero-wind-value')).toHaveTextContent(/NW 14 G 25.*mph/);
-    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro hPa1012\.4/);
-    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain mm/hr0.6');
-    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent('Total mm2.2');
+    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro1012 hPa/);
+    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain (hr)0.6 mm');
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent('Rain (today)2.2 mm');
   });
 
   it('leaves the location name to the header', async () => {
@@ -64,14 +64,14 @@ describe('HeroModule', () => {
     expect(screen.queryByText('Denver Tech Center')).toBeNull();
   });
 
-  it('renders the strip cells on fixed columns with units in the labels', async () => {
+  it('renders the strip cells on fixed columns with units after the values', async () => {
     await render(<HeroModule current={mockCurrent} units="e" trend="rising" />);
     expect(screen.getByTestId('hero-strip-dew')).toHaveTextContent('Dew42°');
     expect(screen.getByTestId('hero-strip-rh')).toHaveTextContent('RH35%');
-    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro inHg29\.95/);
+    expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro29\.95 inHg/);
     expect(screen.getByTestId('hero-strip-trend-rising', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain in/hr0.00');
-    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent(/^Total in\d/);
+    expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain (hr)0.00 in');
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent(/^Rain \(today\)\d\.\d\d in/);
     expect(screen.queryByTestId('hero-data-line')).toBeNull();
   });
 

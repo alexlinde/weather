@@ -350,10 +350,12 @@ export type PressureTrend = 'rising' | 'falling' | 'steady';
 
 export interface StripCell {
   key: 'dew' | 'rh' | 'pressure' | 'rain' | 'total';
-  /** Caption label, with the unit where there is one ("Baro hPa", "Rain mm/hr"). */
+  /** Caption label, no unit ("Baro", "Rain (hr)"). */
   label: string;
   /** Mono value; null renders "—" (keeps the column). */
   value: string | null;
+  /** Unit shown after the value in caption size ("inHg", "mm"); omitted for Dew / RH. */
+  unit?: string;
   trend?: PressureTrend | null;
 }
 
@@ -374,19 +376,27 @@ export function stripCells(
     { key: 'rh', label: 'RH', value: current.humidity !== null ? `${Math.round(current.humidity)}%` : null },
     {
       key: 'pressure',
-      label: `Baro ${l.pressure}`,
-      value: current.pressure !== null ? current.pressure.toFixed(pressureDecimals(units)) : null,
+      label: 'Baro',
+      // hPa rounds to whole numbers so value + unit + trend fit the 96 pt column.
+      value:
+        current.pressure !== null
+          ? current.pressure.toFixed(imperialMeasures(units) ? pressureDecimals(units) : 0)
+          : null,
+      unit: l.pressure,
       trend: current.pressure !== null ? (opts.trend ?? null) : null,
     },
     {
       key: 'rain',
-      label: `Rain ${l.precipRate}`,
+      label: 'Rain (hr)',
       value: current.precipRate !== null ? Math.max(0, current.precipRate).toFixed(rd) : null,
+      unit: l.precip,
     },
     {
       key: 'total',
-      label: `Total ${l.precip}`,
+      // The station's since-midnight total, not a rolling 24 h.
+      label: 'Rain (today)',
       value: current.precipTotal !== null ? Math.max(0, current.precipTotal).toFixed(rd) : null,
+      unit: l.precip,
     },
   ];
   return cells;

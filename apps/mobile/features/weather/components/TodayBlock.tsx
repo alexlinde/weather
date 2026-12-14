@@ -19,7 +19,7 @@ interface TodayBlockProps {
 }
 
 /**
- * Forecast row columns (pt): label 64 (axis B at 80) / icon 24 / precip 40 (right-aligned, one line: "100%") /
+ * Forecast row columns (pt): label 64 (axis B at 80) / icon 20 / precip 44 (right-aligned, one line: "100%") /
  * amount 56 (4 pt gap, then drop or
  * snowflake + value; snow wins when both; no unit text: metric "15–25cm" would not fit, the 5-day header and the
  * accessibility label carry it) / H|L 56 / phrase (flex).
@@ -36,12 +36,12 @@ function ForecastRowView({ row, index }: { row: ForecastRow; index: number }) {
       >
         {row.label}
       </Text>
-      <View className="h-5 w-6 justify-center">
+      <View className="h-5 w-5 justify-center">
         {row.icon && <Icon name={row.icon} size={20} role="text-1" />}
       </View>
       <Text
         style={TNUM}
-        className="w-10 text-right text-label leading-5 text-precip"
+        className="w-11 text-right text-label leading-5 text-precip"
         numberOfLines={1}
         testID={`${id}-precip`}
       >

@@ -70,6 +70,7 @@ function StripCellView({ cell, width }: { cell: StripCell; width?: number }) {
         {cell.value !== null ? (
           <Text style={TNUM} className="text-body text-text-1" testID={`hero-strip-${cell.key}-value`}>
             {cell.value}
+            {cell.unit ? <Text className="text-caption text-text-2">{` ${cell.unit}`}</Text> : null}
           </Text>
         ) : (
           <Text style={TNUM} className="text-body text-text-3" testID={`hero-strip-${cell.key}-value`}>

@@ -133,12 +133,12 @@ describe('unit helpers', () => {
     const uk: CurrentObservation = { ...current, units: 'h', temp: 8, dewPoint: 4, pressure: 1013.25, precipRate: 1.24, precipTotal: 3.3, windSpeed: 12, windGust: 20 };
     expect(formatWindSummary(uk, 'h')).toBe('SW 12 G 20 mph');
     expect(obsLines(uk, 'h', NOW).wind).toEqual({ value: 'SW 12 G 20', unit: 'mph' });
-    expect(stripCells(uk, 'h').map((c) => [c.label, c.value])).toEqual([
-      ['Dew', '4°'],
-      ['RH', '56%'],
-      ['Baro hPa', '1013.3'],
-      ['Rain mm/hr', '1.2'],
-      ['Total mm', '3.3'],
+    expect(stripCells(uk, 'h').map((c) => [c.label, c.value, c.unit])).toEqual([
+      ['Dew', '4°', undefined],
+      ['RH', '56%', undefined],
+      ['Baro', '1013', 'hPa'],
+      ['Rain (hr)', '1.2', 'mm'],
+      ['Rain (today)', '3.3', 'mm'],
     ]);
     expect(partAmount(2.5, 0, null, 'h')).toEqual({ kind: 'rain', value: '2.5', unit: 'mm' });
     expect(partAmount(0, 3, '2-4', 'h')).toEqual({ kind: 'snow', value: '2–4', unit: 'cm' });
@@ -173,17 +173,17 @@ describe('obsLines', () => {
 });
 
 describe('stripCells', () => {
-  it('lists dew, RH, baro (+ trend), rain rate and today\'s total with units in the labels', () => {
+  it('lists dew, RH, baro (+ trend), rain rate and today\'s total with units after the values', () => {
     const cells = stripCells(current, 'e', { trend: 'falling' });
-    expect(cells.map((c) => [c.label, c.value])).toEqual([
-      ['Dew', '25°'],
-      ['RH', '56%'],
-      ['Baro inHg', '30.07'],
-      ['Rain in/hr', '0.00'],
-      ['Total in', '0.00'],
+    expect(cells.map((c) => [c.label, c.value, c.unit])).toEqual([
+      ['Dew', '25°', undefined],
+      ['RH', '56%', undefined],
+      ['Baro', '30.07', 'inHg'],
+      ['Rain (hr)', '0.00', 'in'],
+      ['Rain (today)', '0.00', 'in'],
     ]);
     expect(cells[2].trend).toBe('falling');
-    expect(stripCells(current, 'm').map((c) => c.label)).toEqual(['Dew', 'RH', 'Baro hPa', 'Rain mm/hr', 'Total mm']);
+    expect(stripCells(current, 'm').map((c) => c.unit)).toEqual([undefined, undefined, 'hPa', 'mm', 'mm']);
   });
 
   it('keeps null sensors as empty cells (columns never shift)', () => {
