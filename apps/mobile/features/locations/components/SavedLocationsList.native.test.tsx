@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { SavedLocationsList } from './SavedLocationsList.native';
-import { makeHomeLocation, type SavedLocation } from '../locations.store';
+import { makeCurrentLocation, makeHomeLocation, type SavedLocation } from '../locations.store';
 import { promptRename } from '../renamePrompt';
 
 // SwiftUI views do not render under jest: simple RN stand-ins that pass presses, deletes and
@@ -55,7 +55,7 @@ jest.mock('@expo/ui/swift-ui', () => {
     HStack: Pass,
     VStack: Pass,
     Spacer: () => null,
-    Text: ({ children }: MockP) => <RNText>{children}</RNText>,
+    Text: ({ children, testID }: MockP) => <RNText testID={testID}>{children}</RNText>,
     Label: ({ title }: { title?: string }) => <RNText>{title}</RNText>,
     Image: ({ testID }: MockP) => <View testID={testID} />,
     Button,
@@ -86,8 +86,8 @@ const prompt = promptRename as jest.MockedFunction<typeof promptRename>;
 
 const locations: SavedLocation[] = [
   makeHomeLocation(),
-  { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false },
-  { id: 'b', name: 'Reno', context: 'NV', lat: 39.5, lon: -119.8, stationId: null, isHome: false },
+  { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, isCurrent: false },
+  { id: 'b', name: 'Reno', context: 'NV', lat: 39.5, lon: -119.8, stationId: null, isHome: false, isCurrent: false },
 ];
 
 const onSelect = jest.fn<(id: string) => void>();
@@ -181,5 +181,28 @@ describe('SavedLocationsList (iOS)', () => {
     await renderList();
     await fireEvent.press(screen.getByTestId('add-location'));
     expect(onAdd).toHaveBeenCalled();
+  });
+
+  it('the current location: arrow icon, no delete, no rename, state subtitles', async () => {
+    const withCurrent = [makeHomeLocation(), makeCurrentLocation(), locations[1]];
+    const props = { selectedId: 'home', onSelect, onDelete, onRename, onAdd };
+    const { rerender } = await render(<SavedLocationsList locations={withCurrent} locationPermission="granted" {...props} />);
+    expect(screen.getByTestId('current-location-icon')).toBeTruthy();
+    expect(screen.getByTestId('saved-location-subtitle-current').props.children).toBe('Locating…');
+    expect(screen.queryByTestId('delete-location-current')).toBeNull();
+    expect(screen.queryByTestId('menu-delete-current')).toBeNull();
+    expect(screen.queryByTestId('rename-location-current')).toBeNull();
+    expect(screen.queryByTestId('menu-rename-current')).toBeNull();
+    expect(rowModifiers('current')).toContainEqual({ $type: 'deleteDisabled', args: [true] });
+    await fireEvent.press(screen.getByTestId('foreach-delete-1'));
+    expect(onDelete).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('saved-location-current'));
+    expect(onSelect).toHaveBeenCalledWith('current');
+
+    await rerender(<SavedLocationsList locations={withCurrent} locationPermission="denied" {...props} />);
+    expect(screen.getByTestId('saved-location-subtitle-current').props.children).toBe('Location access off');
+    const located = [makeHomeLocation(), { ...makeCurrentLocation(), lat: 39.5, lon: -119.8, context: 'Reno, Nevada' }];
+    await rerender(<SavedLocationsList locations={located} locationPermission="granted" {...props} />);
+    expect(screen.getByTestId('saved-location-subtitle-current').props.children).toBe('Reno, Nevada');
   });
 });

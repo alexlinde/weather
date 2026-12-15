@@ -50,7 +50,15 @@
       ],
       "expo-status-bar",
       "expo-notifications",
-      "expo-updates"
+      "expo-updates",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Wx uses your location to show the weather where you are.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

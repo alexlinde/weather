@@ -3,12 +3,15 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { getPersistStorage } from '../../shared/lib/persist-storage';
 import type { LocationResult } from '@weather-cloud/shared';
 import { DEFAULT_STATION_ID } from '../../shared/lib/constants';
+import { distanceKm } from './locations.utils';
 
 /**
- * A user-saved location.
+ * A saved location.
  * - `stationId` set   → pinned personal weather station.
  * - `stationId` null  → nearest-station mode, resolved by the backend from lat/lon.
- * Home starts with null lat/lon; they are filled in from its first observation.
+ * Two built-ins: home (first; starts pinned to the default station with null lat/lon,
+ * filled in from its first observation or set on the welcome screen) and the current
+ * location (second; always automatic, coordinates from the device, null until a fix).
  */
 export interface SavedLocation {
   id: string;
@@ -18,9 +21,15 @@ export interface SavedLocation {
   lon: number | null;
   stationId: string | null;
   isHome: boolean;
+  /** The built-in device location (`CURRENT_ID`). */
+  isCurrent: boolean;
 }
 
 export const HOME_ID = 'home';
+export const CURRENT_ID = 'current';
+export const CURRENT_LOCATION_NAME = 'Current location';
+/** The current location's coordinates are rewritten only when the device moved this far. */
+export const CURRENT_MOVE_KM = 1;
 
 /** Two locations closer than this (in degrees, on both axes) are the same place. */
 export const DEDUPE_DEGREES = 0.01;
@@ -36,12 +45,42 @@ export function makeHomeLocation(): SavedLocation {
     lon: null,
     stationId: DEFAULT_STATION_ID,
     isHome: true,
+    isCurrent: false,
   };
+}
+
+export function makeCurrentLocation(): SavedLocation {
+  return {
+    id: CURRENT_ID,
+    name: CURRENT_LOCATION_NAME,
+    context: null,
+    lat: null,
+    lon: null,
+    stationId: null,
+    isHome: false,
+    isCurrent: true,
+  };
+}
+
+/** The two built-ins, in order (a fresh install's list). */
+export function makeDefaultLocations(): SavedLocation[] {
+  return [makeHomeLocation(), makeCurrentLocation()];
+}
+
+export interface HomeUpdate {
+  lat: number;
+  lon: number;
+  /** Place text shown for home (Settings → Home location). */
+  context: string | null;
+  /** Pinned station, or null for automatic (nearest reporting station). */
+  stationId: string | null;
 }
 
 interface PersistedLocations {
   locations: SavedLocation[];
   selectedId: string;
+  /** The first-run home setup was completed or skipped. */
+  onboarded: boolean;
 }
 
 export interface LocationsState extends PersistedLocations {
@@ -50,9 +89,12 @@ export interface LocationsState extends PersistedLocations {
 
   /** Save a search result and select it. Returns the id (of an existing near-duplicate if any). */
   addLocation: (result: LocationResult) => string;
-  /** Remove a location. Home cannot be removed. Removing the selected one selects home. */
+  /** Remove a location. The built-ins cannot be removed. Removing the selected one selects home. */
   removeLocation: (id: string) => void;
-  /** Rename a location. Returns false (no-op) if the trimmed name is empty or the id is unknown. */
+  /**
+   * Rename a location. Returns false (no-op) if the trimmed name is empty, the id is
+   * unknown or it is the current location.
+   */
   renameLocation: (id: string, name: string) => boolean;
   /** Select a location. Unknown ids are ignored. */
   selectLocation: (id: string) => void;
@@ -61,9 +103,26 @@ export interface LocationsState extends PersistedLocations {
   /**
    * Pin a station (trimmed, uppercased) or go automatic (`null`: nearest reporting
    * station, needs coordinates). Returns false (no-op) for an unknown id, an empty
-   * id, or automatic without coordinates; true otherwise (including unchanged).
+   * id, automatic without coordinates, or a pin on the current location (always
+   * automatic); true otherwise (including unchanged).
    */
   setStation: (id: string, stationId: string | null) => boolean;
+  /**
+   * Set home's place (welcome screen): coordinates, place text and station, then
+   * select home and mark onboarding done, in one update. Home keeps its name.
+   * Returns false (no-op) for non-finite coordinates or an empty station id.
+   */
+  setHome: (update: HomeUpdate) => boolean;
+  /** First-run home setup done (or skipped). */
+  completeOnboarding: () => void;
+  /**
+   * A device fix for the current location. Written only when it has no
+   * coordinates yet or moved at least `CURRENT_MOVE_KM`; a move clears the place
+   * text (see `setCurrentContext`). Returns true when written.
+   */
+  setCurrentCoordinates: (lat: number, lon: number) => boolean;
+  /** The current location's place text (reverse geocoded), for the fix at lat/lon only. */
+  setCurrentContext: (lat: number, lon: number, context: string | null) => void;
 }
 
 /** Canonical form of a typed station id ("kcatruck306 " → "KCATRUCK306"); null when empty. */
@@ -96,19 +155,24 @@ function sanitizeLocation(raw: unknown): SavedLocation | null {
     lon: lat !== null && lon !== null ? lon : null,
     stationId: typeof r.stationId === 'string' && r.stationId ? r.stationId : null,
     isHome: r.id === HOME_ID,
+    isCurrent: r.id === CURRENT_ID,
   };
 }
 
 /**
  * Repair persisted (possibly stale or corrupt) state so the invariants hold:
  * every entry is well-formed, ids are unique, home exists (first) and is the
- * only `isHome`, every non-home location is resolvable (station or lat/lon),
- * and `selectedId` refers to an existing location.
+ * only `isHome`, the current location exists (second; automatic, fixed name),
+ * every other location is resolvable (station or lat/lon), and `selectedId`
+ * refers to an existing location. `onboarded` defaults to true for installs
+ * that already have saved locations (state from before the welcome screen) and
+ * false for a fresh install (nothing persisted).
  */
 export function repairLocations(persisted: unknown): PersistedLocations {
   const p = (typeof persisted === 'object' && persisted !== null ? persisted : {}) as {
     locations?: unknown;
     selectedId?: unknown;
+    onboarded?: unknown;
   };
   const rawList = Array.isArray(p.locations) ? p.locations : [];
   const seen = new Set<string>();
@@ -116,7 +180,7 @@ export function repairLocations(persisted: unknown): PersistedLocations {
   for (const raw of rawList) {
     const loc = sanitizeLocation(raw);
     if (!loc || seen.has(loc.id)) continue;
-    if (!loc.isHome && loc.stationId === null && loc.lat === null) continue;
+    if (!loc.isHome && !loc.isCurrent && loc.stationId === null && loc.lat === null) continue;
     seen.add(loc.id);
     locations.push(loc);
   }
@@ -131,16 +195,27 @@ export function repairLocations(persisted: unknown): PersistedLocations {
     locations.unshift(home);
   }
 
+  const currentIdx = locations.findIndex((l) => l.id === CURRENT_ID);
+  const current =
+    currentIdx === -1
+      ? makeCurrentLocation()
+      : { ...locations.splice(currentIdx, 1)[0], name: CURRENT_LOCATION_NAME, stationId: null };
+  locations.splice(1, 0, current);
+
   const selectedId =
     typeof p.selectedId === 'string' && locations.some((l) => l.id === p.selectedId)
       ? p.selectedId
       : HOME_ID;
 
-  return { locations, selectedId };
+  const onboarded = typeof p.onboarded === 'boolean' ? p.onboarded : Array.isArray(p.locations);
+
+  return { locations, selectedId, onboarded };
 }
 
+/** Same place for dedupe; the current location never counts (saving where you are is legitimate). */
 function isNear(loc: SavedLocation, lat: number, lon: number): boolean {
   return (
+    !loc.isCurrent &&
     loc.lat !== null &&
     loc.lon !== null &&
     Math.abs(loc.lat - lat) < DEDUPE_DEGREES &&
@@ -151,8 +226,9 @@ function isNear(loc: SavedLocation, lat: number, lon: number): boolean {
 export const useLocationsStore = create<LocationsState>()(
   persist(
     (set, get) => ({
-      locations: [makeHomeLocation()],
+      locations: makeDefaultLocations(),
       selectedId: HOME_ID,
+      onboarded: false,
       hasHydrated: false,
 
       addLocation: (result) => {
@@ -170,13 +246,14 @@ export const useLocationsStore = create<LocationsState>()(
           lon: result.lon,
           stationId: null,
           isHome: false,
+          isCurrent: false,
         };
         set((s) => ({ locations: [...s.locations, loc], selectedId: loc.id }));
         return loc.id;
       },
 
       removeLocation: (id) => {
-        if (id === HOME_ID) return;
+        if (id === HOME_ID || id === CURRENT_ID) return;
         const { locations, selectedId } = get();
         if (!locations.some((l) => l.id === id)) return;
         set({
@@ -190,7 +267,7 @@ export const useLocationsStore = create<LocationsState>()(
         if (!trimmed) return false;
         const { locations } = get();
         const target = locations.find((l) => l.id === id);
-        if (!target) return false;
+        if (!target || target.isCurrent) return false;
         if (target.name !== trimmed) {
           set({ locations: locations.map((l) => (l.id === id ? { ...l, name: trimmed } : l)) });
         }
@@ -217,6 +294,7 @@ export const useLocationsStore = create<LocationsState>()(
         if (!target) return false;
         let next: string | null = null;
         if (stationId !== null) {
+          if (target.isCurrent) return false; // always automatic
           next = normalizeStationId(stationId);
           if (next === null) return false;
         } else if (target.lat === null || target.lon === null) {
@@ -227,12 +305,66 @@ export const useLocationsStore = create<LocationsState>()(
         }
         return true;
       },
+
+      setHome: ({ lat, lon, context, stationId }) => {
+        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return false;
+        let station: string | null = null;
+        if (stationId !== null) {
+          station = normalizeStationId(stationId);
+          if (station === null) return false;
+        }
+        const ctx = context?.trim() ? context.trim() : null;
+        set((s) => ({
+          locations: s.locations.map((l) =>
+            l.id === HOME_ID ? { ...l, lat, lon, context: ctx, stationId: station } : l,
+          ),
+          selectedId: HOME_ID,
+          onboarded: true,
+        }));
+        return true;
+      },
+
+      completeOnboarding: () => {
+        if (!get().onboarded) set({ onboarded: true });
+      },
+
+      setCurrentCoordinates: (lat, lon) => {
+        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return false;
+        const { locations } = get();
+        const current = locations.find((l) => l.id === CURRENT_ID);
+        if (!current) return false;
+        if (
+          current.lat !== null &&
+          current.lon !== null &&
+          distanceKm(current.lat, current.lon, lat, lon) < CURRENT_MOVE_KM
+        ) {
+          return false;
+        }
+        set({
+          locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, lat, lon, context: null } : l)),
+        });
+        return true;
+      },
+
+      setCurrentContext: (lat, lon, context) => {
+        const { locations } = get();
+        const current = locations.find((l) => l.id === CURRENT_ID);
+        // A later fix moved it on: this place text belongs to the old one.
+        if (!current || current.lat !== lat || current.lon !== lon) return;
+        const ctx = context?.trim() ? context.trim() : null;
+        if (current.context === ctx) return;
+        set({ locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, context: ctx } : l)) });
+      },
     }),
     {
       name: LOCATIONS_STORAGE_KEY,
       version: 1,
       storage: createJSONStorage(getPersistStorage),
-      partialize: (s): PersistedLocations => ({ locations: s.locations, selectedId: s.selectedId }),
+      partialize: (s): PersistedLocations => ({
+        locations: s.locations,
+        selectedId: s.selectedId,
+        onboarded: s.onboarded,
+      }),
       merge: (persisted, current) => ({ ...current, ...repairLocations(persisted) }),
       onRehydrateStorage: () => () => {
         // Runs on success and on failure; either way the app can proceed.

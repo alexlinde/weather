@@ -15,6 +15,7 @@ import { SunMoonSection } from '../features/weather/components/SunMoonSection';
 import { todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
 import { LocationHeader } from '../features/locations/components/LocationHeader';
+import { CurrentLocationPending } from '../features/locations/components/CurrentLocationPending';
 import { dashboardRadarHeight, RadarMap } from '../features/radar/RadarMap';
 import { useRadarViewStore } from '../features/radar/radarView.store';
 import { useRadarProductStore } from '../features/radar/radarProduct.store';
@@ -38,6 +39,7 @@ export default function WeatherScreen() {
   const locationsHydrated = useLocationsStore((s) => s.hasHydrated);
   const unitsHydrated = useWeatherStore((s) => s.hasHydrated);
   const hasHydrated = locationsHydrated && unitsHydrated;
+  const onboarded = useLocationsStore((s) => s.onboarded);
   const fetchLocation = useWeatherStore((s) => s.fetchLocation);
   const refreshSelected = useWeatherStore((s) => s.refreshSelected);
   const { location, weather, units } = useSelectedLocationWeather();
@@ -51,6 +53,19 @@ export default function WeatherScreen() {
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const onMapInteraction = useCallback((active: boolean) => setScrollEnabled(!active), []);
   const layout = useDashboardLayout();
+
+  // First run: open the home setup once storage has hydrated (never during the
+  // static web export, where effects don't run and storage is a no-op).
+  const welcomeOpened = useRef(false);
+  useEffect(() => {
+    if (!locationsHydrated || onboarded || welcomeOpened.current) return;
+    welcomeOpened.current = true;
+    router.push('/welcome');
+  }, [locationsHydrated, onboarded, router]);
+
+  // The current location before its first device fix: a locating / permission
+  // state instead of the weather (nothing to fetch yet).
+  const awaitingFix = location.isCurrent && (location.lat === null || location.lon === null);
 
   const lat = location.lat ?? current?.lat ?? null;
   const lon = location.lon ?? current?.lon ?? null;
@@ -137,6 +152,17 @@ export default function WeatherScreen() {
     const id = setInterval(() => void fetchLocation(locationRef.current), ERROR_RETRY_MS);
     return () => clearInterval(id);
   }, [showError, focused, hasHydrated, location.id, fetchLocation]);
+
+  if (awaitingFix) {
+    return (
+      <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
+        <View className="w-full max-w-[720px] self-center">
+          <LocationHeader name={location.name} alertCount={0} testID="location-header" />
+        </View>
+        <CurrentLocationPending testID="current-location-pending" />
+      </SafeAreaView>
+    );
+  }
 
   if (showLoading) {
     return (
@@ -237,7 +263,8 @@ export default function WeatherScreen() {
                 trend={trend?.dir ?? null}
                 now={now}
                 topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
-                onStationPress={() => router.push(stationHref(location.id))}
+                // The current location is always automatic: no station to pick.
+                onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
                 testID="hero-module"
               />
             ) : null

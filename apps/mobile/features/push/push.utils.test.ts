@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { makeHomeLocation, type SavedLocation } from '../locations/locations.store';
+import { makeCurrentLocation, makeHomeLocation, type SavedLocation } from '../locations/locations.store';
 import {
   MAX_PUSH_LOCATIONS,
   parseAlertNotificationData,
@@ -14,13 +14,20 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 function saved(id: string, name: string, lat: number | null = 40, lon: number | null = -74): SavedLocation {
-  return { id, name, context: null, lat, lon, stationId: null, isHome: false };
+  return { id, name, context: null, lat, lon, stationId: null, isHome: false, isCurrent: false };
 }
 
 describe('toPushLocations', () => {
   it('keeps only locations with coordinates', () => {
     expect(toPushLocations([makeHomeLocation(), saved('a', ' Brooklyn ')])).toEqual([
       { id: 'a', name: 'Brooklyn', lat: 40, lon: -74 },
+    ]);
+  });
+
+  it('includes the current location only once it has a fix, as "Current location"', () => {
+    expect(toPushLocations([makeHomeLocation(), makeCurrentLocation()])).toEqual([]);
+    expect(toPushLocations([{ ...makeCurrentLocation(), lat: 39.5, lon: -119.8 }])).toEqual([
+      { id: 'current', name: 'Current location', lat: 39.5, lon: -119.8 },
     ]);
   });
 

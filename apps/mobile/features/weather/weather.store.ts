@@ -124,6 +124,9 @@ export const useWeatherStore = create<WeatherState>()(
         fetchLocation: async (location, opts) => {
           const id = location.id;
           const force = opts?.force ?? false;
+          // The current location without a device fix has nothing to fetch (the
+          // dashboard shows its locating state); its first fix triggers the fetch.
+          if (location.isCurrent && (location.lat === null || location.lon === null)) return;
           const units = get().units;
           const prior = get().byLocation[id];
 
@@ -162,13 +165,14 @@ export const useWeatherStore = create<WeatherState>()(
 
           // Fill in a pinned location's (e.g. home's) coordinates from its station;
           // never from a fallback station (its coordinates are not the pinned one's).
-          if (
-            current &&
-            location.stationId &&
-            !current.fallbackFrom &&
-            (location.lat === null || location.lon === null)
-          ) {
-            useLocationsStore.getState().setCoordinates(id, current.lat, current.lon);
+          // Only while this is still the newest request and the location is still
+          // that station without coordinates (e.g. the welcome screen may have set
+          // home elsewhere meanwhile).
+          if (current && location.stationId && !current.fallbackFrom && isCurrentRequest()) {
+            const live = useLocationsStore.getState().locations.find((l) => l.id === id);
+            if (live && live.stationId === location.stationId && (live.lat === null || live.lon === null)) {
+              useLocationsStore.getState().setCoordinates(id, current.lat, current.lon);
+            }
           }
 
           const lat = location.lat ?? current?.lat ?? null;
@@ -259,7 +263,23 @@ export const useWeatherStore = create<WeatherState>()(
   ),
 );
 
+/** Ids whose coordinates moved (both before and after known, and different); a first fill-in is not a move. */
+export function movedLocationIds(prev: readonly SavedLocation[], next: readonly SavedLocation[]): string[] {
+  const before = new Map(prev.map((l) => [l.id, l]));
+  const out: string[] = [];
+  for (const l of next) {
+    const p = before.get(l.id);
+    if (!p || p.lat === null || p.lon === null || l.lat === null || l.lon === null) continue;
+    if (p.lat !== l.lat || p.lon !== l.lon) out.push(l.id);
+  }
+  return out;
+}
+
 // Drop cached data (and invalidate in-flight requests) for removed locations.
+// A moved location (the current location after a new fix, home set elsewhere)
+// must not show the old place's weather: its in-flight request is invalidated,
+// and its data is dropped, or, while it is selected, kept on screen only as
+// stale (lastUpdated null) until the refetch that the mover starts lands.
 useLocationsStore.subscribe((state, prev) => {
   if (state.locations === prev.locations) return;
   const ids = new Set(state.locations.map((l) => l.id));
@@ -268,12 +288,19 @@ useLocationsStore.subscribe((state, prev) => {
   for (const id of inFlight.keys()) {
     if (!ids.has(id)) removed.push(id);
   }
-  if (removed.length === 0) return;
-  for (const id of removed) {
+  const moved = movedLocationIds(prev.locations, state.locations);
+  if (removed.length === 0 && moved.length === 0) return;
+  const next = { ...byLocation };
+  for (const id of [...removed, ...moved]) {
     latestRequest.delete(id);
     inFlight.delete(id);
   }
-  const next = { ...byLocation };
   for (const id of removed) delete next[id];
+  for (const id of moved) {
+    const entry = next[id];
+    if (!entry) continue;
+    if (id === state.selectedId) next[id] = { ...entry, loading: false, lastUpdated: null };
+    else delete next[id];
+  }
   useWeatherStore.setState({ byLocation: next });
 });

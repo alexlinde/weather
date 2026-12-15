@@ -12,7 +12,9 @@ import { STALE_IN_FLIGHT_MS } from '../../shared/lib/fetchWithTimeout';
 import {
   useLocationsStore,
   makeHomeLocation,
+  makeCurrentLocation,
   HOME_ID,
+  CURRENT_ID,
   type SavedLocation,
 } from '../locations/locations.store';
 import type { Units } from './weather.utils';
@@ -99,7 +101,7 @@ const reno: SavedLocation = {
   lat: 39.53,
   lon: -119.81,
   stationId: null,
-  isHome: false,
+  isHome: false, isCurrent: false,
 };
 
 interface Deferred<T> {
@@ -540,6 +542,68 @@ describe('weather store', () => {
       await useWeatherStore.getState().fetchLocation(home());
       expect(home()).toMatchObject({ lat: null, lon: null });
       expect(weatherOf(HOME_ID).current?.fallbackFrom).toBe('KCATRUCK306');
+    });
+  });
+
+  describe('moved locations and the current location', () => {
+    it('does nothing for the current location without a fix (no error)', async () => {
+      await useWeatherStore.getState().fetchLocation(makeCurrentLocation(), { force: true });
+      expect(mockApi.getCurrentObservation).not.toHaveBeenCalled();
+      expect(weatherOf(CURRENT_ID)).toBeUndefined();
+    });
+
+    it('fetches the current location by lat/lon once it has a fix', async () => {
+      const cur = { ...makeCurrentLocation(), lat: 39.5, lon: -119.8 };
+      await useWeatherStore.getState().fetchLocation(cur);
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledWith({ lat: 39.5, lon: -119.8 }, 'e');
+    });
+
+    it('drops data of an unselected location that moved, and ignores its in-flight result', async () => {
+      useLocationsStore.setState({ locations: [makeHomeLocation(), { ...makeCurrentLocation(), lat: 39.5, lon: -119.8 }] });
+      const cur = () => useLocationsStore.getState().locations[1];
+      await useWeatherStore.getState().fetchLocation(cur());
+      expect(weatherOf(CURRENT_ID)?.current).not.toBeNull();
+
+      const d = deferred<CurrentObservation>();
+      mockApi.getCurrentObservation.mockReturnValueOnce(d.promise);
+      const p = useWeatherStore.getState().fetchLocation(cur(), { force: true });
+      useLocationsStore.getState().setCurrentCoordinates(39.33, -120.18);
+      expect(weatherOf(CURRENT_ID)).toBeUndefined();
+      d.resolve(obs({ stationId: 'KOLD' }));
+      await p;
+      expect(weatherOf(CURRENT_ID)).toBeUndefined();
+    });
+
+    it('keeps the selected moved location visible but stale until its refetch lands', async () => {
+      useLocationsStore.setState({
+        locations: [makeHomeLocation(), { ...makeCurrentLocation(), lat: 39.5, lon: -119.8 }],
+        selectedId: CURRENT_ID,
+      });
+      const cur = () => useLocationsStore.getState().locations[1];
+      await useWeatherStore.getState().fetchLocation(cur());
+      useLocationsStore.getState().setCurrentCoordinates(39.33, -120.18);
+      expect(weatherOf(CURRENT_ID)).toMatchObject({ lastUpdated: null, loading: false });
+      expect(weatherOf(CURRENT_ID).current).not.toBeNull();
+      // Non-forced fetch now refetches (no longer fresh), at the new point.
+      await useWeatherStore.getState().fetchLocation(cur());
+      expect(mockApi.getCurrentObservation).toHaveBeenLastCalledWith({ lat: 39.33, lon: -120.18 }, 'e');
+      expect(weatherOf(CURRENT_ID).lastUpdated).toBe(now);
+    });
+
+    it('filling in coordinates for the first time is not a move', async () => {
+      await useWeatherStore.getState().fetchLocation(reno);
+      useLocationsStore.getState().setCoordinates(HOME_ID, 39.34, -120.23);
+      expect(weatherOf('reno')).toBeDefined();
+    });
+
+    it("an old pinned-home request never overwrites coordinates set meanwhile (welcome screen)", async () => {
+      const d = deferred<CurrentObservation>();
+      mockApi.getCurrentObservation.mockReturnValueOnce(d.promise);
+      const p = useWeatherStore.getState().fetchLocation(home());
+      useLocationsStore.getState().setHome({ lat: 40, lon: -105, context: 'Boulder, Colorado', stationId: 'KCOBOULD1' });
+      d.resolve(obs());
+      await p;
+      expect(home()).toMatchObject({ lat: 40, lon: -105, stationId: 'KCOBOULD1' });
     });
   });
 });

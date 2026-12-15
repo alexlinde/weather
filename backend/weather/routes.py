@@ -111,6 +111,24 @@ async def search_locations(
     return LocationSearchResponse(data=data)
 
 
+@router.get("/locations/point", response_model=LocationSearchResponse)
+async def locate_point(
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+) -> LocationSearchResponse:
+    """Reverse geocode a coordinate: 0 or 1 results, carrying the requested lat/lon."""
+    api_key = _api_key()
+    try:
+        data = await cache.with_cache(
+            f"locpoint:{lat:.2f}:{lon:.2f}",
+            86400,
+            lambda: service.locate_point(lat, lon, api_key),
+        )
+    except service.WeatherAPIError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return LocationSearchResponse(data=data)
+
+
 @router.get("/forecast", response_model=ForecastResponse)
 async def forecast(
     lat: float = Query(...),

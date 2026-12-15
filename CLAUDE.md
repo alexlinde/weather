@@ -16,9 +16,10 @@ weather/
     grib2/                 # custom pure-Python GRIB2 decoder (see docs/GRIB2.md)
     weather/               # Weather Company proxy (routes, service, cache, schemas); nws.py (NWS hourly), forecast_log.py
   apps/mobile/             # Expo RN app (see apps/mobile/CLAUDE.md)
-    app/                   # expo-router: index.tsx (dashboard), locations.tsx + settings.tsx (modals), radar.tsx, alert.tsx, +html.tsx
+    app/                   # expo-router: index.tsx (dashboard), locations.tsx + settings.tsx (modals), welcome.tsx (home setup), radar.tsx, alert.tsx, +html.tsx
     features/weather/      # dashboard + per-location weather store
-    features/locations/    # saved locations, search, switcher
+    features/locations/    # saved locations (home, current location, added), search, switcher
+    features/onboarding/   # first-run home setup (/welcome)
     features/radar/        # GL radar map (three.js + expo-gl), WarningsLayer
     features/alerts/       # NWS alert banner + warning/point-alert stores
     features/nowcast/      # NowcastCard (rain in N minutes)
@@ -76,7 +77,7 @@ pick excluding it, with `fallbackFrom` = pinned id; if no fallback is found the 
 when it was fetched, else the fallback's error). Usable = observation within 30 min AND `temp` not null
 (`service.is_usable`). `stations/near?lat=&lon=` lists the 8 nearest QC-passing stations in distance order
 (`NearbyStation`: neighborhood, distanceMi, observationEpoch, temp, `reporting` = usable), sharing the
-`near:` (24 h) and `current:{id}:{units}` (300 s) caches. Also `locations/search`, `forecast`, `history`.
+`near:` (24 h) and `current:{id}:{units}` (300 s) caches. Also `locations/search`, `locations/point` (reverse geocode: `lat`+`lon` → 0 or 1 `LocationResult`), `forecast`, `history`.
 Home station is `KCATRUCK306` (`WU_DEFAULT_STATION`).
 
 Units (`units` param, `Units` in `backend/weather/schemas.py` / `UnitsSchema` in packages/shared): `e` imperial,
@@ -90,9 +91,12 @@ distance; km in metric). Exceptions only where a unit is customary regardless of
 
 ## Multi-location
 
-`features/locations/` holds the persisted store (home + added locations, selection), search
-API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
-`app/locations.tsx` modal: saved list, check on the selected one, "+ Add location" search). Settings
+`features/locations/` holds the persisted store (built-ins + added locations, selection, `onboarded`), search /
+reverse-geocode API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
+`app/locations.tsx` modal: saved list, check on the selected one, "+ Add location" search). Two built-ins, never deletable:
+home (first) and "Current location" (second; device location via `expo-location`, always automatic, coordinates rewritten only
+on a ≥ 1 km move, permission asked only when it is selected). First run opens `/welcome` (`features/onboarding/`: set home from
+GPS or an address search, nearest reporting station pinned; Skip keeps the default); Settings → Home location reopens it. Settings
 (appearance, units, push alerts, help) are a separate sheet: `features/settings/` `SettingsScreen`, `app/settings.tsx`, opened by the header gear. The weather store is keyed per location (`byLocation`);
 components read the selected one through `useSelectedLocationWeather`.
 Weather station per location: pinned (`stationId`) or automatic (null: nearest reporting station from lat/lon). A pinned

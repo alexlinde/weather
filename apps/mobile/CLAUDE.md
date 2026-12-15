@@ -85,7 +85,9 @@ on web the URL follows the camera so it is bookmarkable; close = history back, o
 `app/alert.tsx` (`AlertDetailScreen`: headline, area, times, impact tags, text, "Show on radar" → `/radar?alert=<id>`,
 which fits the warning polygon clear of the floating chrome, or centers on the location for alerts without one).
 Push taps open `/alert?id=`. `app/station.tsx` (modal, `features/stations/components/StationPickerScreen`; param
-`locationId`, default the selected location; see Weather stations).
+`locationId`, default the selected location; see Weather stations). `app/welcome.tsx` (`features/onboarding/components/HomeSetupScreen`,
+see Built-in locations): first run `/welcome` (full screen, no swipe-dismiss, Skip), from Settings `/welcome?mode=edit` (sheet, Done);
+`app/_layout.tsx` picks the presentation from the `mode` param.
 
 Radar views share state, not GL: each mounted view (dashboard map, radar screen) has its own GL context and
 `RadarController`; `radarView.store.ts` holds camera, paused frame / play state, mode, preset / opacity / dBZ range,
@@ -146,16 +148,17 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
 
-`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: the saved list, or search after "Add location"). The saved list is `SavedLocationsList` (props in `SavedLocationsList.types.ts`; the screen wires the store and closes on select): on iOS (`.native.tsx`) a SwiftUI inset-grouped `List` from `@expo/ui/swift-ui` in a `Host` (flex 1; list bg `bg`, rows `surface`, text `text-1` / `text-2`, accent tint): tap selects (checkmark), swipe left deletes (explicit destructive swipe action; `List.ForEach` `onDelete` + `deleteDisabled` on home, which has no delete), swipe right or long-press context menu renames via `promptRename` (`features/locations/renamePrompt.ts`, `Alert.prompt` prefilled; an empty name is ignored), "Add location" is the group's last row; on web the React Native rows (check on the selected one, inline Rename editor, Delete, footer "+ Add location"). `LocationsScreen.test.tsx` mocks `./SavedLocationsList` with the web file so it drives real rows; `SavedLocationsList.native.test.tsx` mocks `@expo/ui/swift-ui` with RN stand-ins. `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Home station row (home's id or "Automatic" → `/station?locationId=home`), Alerts (`PushSettings`), Help row). Both close via `shared/lib/closeModal.ts`. The Locations, Settings, Station, Help and Alert sheets share `shared/ui/SheetHeader` (`doneLabel` for a spoken Done label): on iOS (`.native.tsx`) it configures the native navigation bar through `<Stack.Screen options>` (centered title, Done as a system bar button item via `unstable_headerRightItems` (a React view in `headerRight` got an iOS 26 glass capsule hugging the text), optional two-line `headerTitle` for the station subtitle; shared bar styling is `sheetOptions` in `app/_layout.tsx`), and the screens' `SafeAreaView` drops the top edge (`SHEET_EDGES`); on web it is the custom title row + Done. Tests mock `expo-router`'s `Stack.Screen` with `shared/test/mockStackScreen.tsx`, which renders the header slots inline (Done's testID is the item's `identifier`). `app/+html.tsx` is the web root HTML (web-only).
+`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: the saved list, or search after "Add location"). The saved list is `SavedLocationsList` (props in `SavedLocationsList.types.ts`; the screen wires the store and closes on select): on iOS (`.native.tsx`) a SwiftUI inset-grouped `List` from `@expo/ui/swift-ui` in a `Host` (flex 1; list bg `bg`, rows `surface`, text `text-1` / `text-2`, accent tint): tap selects (checkmark), swipe left deletes (explicit destructive swipe action; `List.ForEach` `onDelete` + `deleteDisabled` on the built-ins, which have no delete; `canDelete` / `canRename` in the types file; the current location has no rename either and a `location.fill` arrow, `crosshairs-gps` on web), swipe right or long-press context menu renames via `promptRename` (`features/locations/renamePrompt.ts`, `Alert.prompt` prefilled; an empty name is ignored), "Add location" is the group's last row; on web the React Native rows (check on the selected one, inline Rename editor, Delete, footer "+ Add location"). `LocationsScreen.test.tsx` mocks `./SavedLocationsList` with the web file so it drives real rows; `SavedLocationsList.native.test.tsx` mocks `@expo/ui/swift-ui` with RN stand-ins. `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Home location row (home's `context` or "Not set" → `/welcome?mode=edit`) and Home station row (home's id or "Automatic" → `/station?locationId=home`), Alerts (`PushSettings`), Help row). The location search (debounced input + results) is shared by Locations and the home setup: `LocationSearch.tsx` (`useLocationSearch`, `LocationSearchInput`, `LocationSearchResults`). Both close via `shared/lib/closeModal.ts`. The Locations, Settings, Station, Help and Alert sheets share `shared/ui/SheetHeader` (`doneLabel` for a spoken Done label): on iOS (`.native.tsx`) it configures the native navigation bar through `<Stack.Screen options>` (centered title, Done as a system bar button item via `unstable_headerRightItems` (a React view in `headerRight` got an iOS 26 glass capsule hugging the text), optional two-line `headerTitle` for the station subtitle; shared bar styling is `sheetOptions` in `app/_layout.tsx`), and the screens' `SafeAreaView` drops the top edge (`SHEET_EDGES`); on web it is the custom title row + Done. Tests mock `expo-router`'s `Stack.Screen` with `shared/test/mockStackScreen.tsx`, which renders the header slots inline (Done's testID is the item's `identifier`). `app/+html.tsx` is the web root HTML (web-only).
 
 ## Key files
 
 - `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`), persisted global `units` (`'e' | 'm' | 'h'` = Imperial / Metric / British, picked in Settings via `setUnits`; unknown persisted values load as `'e'`), `hasHydrated`
 - `features/weather/useSelectedLocationWeather.ts` — selected location + its weather + render units
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
-- `features/locations/locations.store.ts` — persisted saved locations (home + added) and selection
+- `features/locations/locations.store.ts` — persisted saved locations (home, current location, added), selection, `onboarded`
+- `features/locations/currentLocation.ts` (+ `currentLocation.store.ts`, `useCurrentLocation.ts`) — device location (expo-location; `navigator.geolocation` on web), see Built-in locations
 - `features/stations/` — `StationPickerScreen` (`/station`), `stations.api.ts` (`getNearbyStations` → `/api/weather/stations/near`), `stations.utils.ts` (`stationHref`, `isReportingObservation`: ≤ 30 min old with a temp)
-- `features/locations/locations.api.ts` — location search via backend (`/api/weather/locations/search`)
+- `features/locations/locations.api.ts` — location search and reverse geocoding via backend (`/api/weather/locations/search`, `reverseGeocode` → `/api/weather/locations/point`)
 - `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
 - `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
 - `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarLayersPanel`, warning lines in `RadarReadout`
@@ -167,6 +170,31 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - App identity / distribution: `app.json` (name Wx, `com.somefamilies.weather`, scheme `wx`, `expo-updates`), `eas.json` channels; see `docs/IOS.md`. Icon: line-art sun (`assets/images/icon.png` light, `icon-dark.png` / `icon-tinted.png` for iOS 18+ dark and tinted home screens via `ios.icon`; Android `adaptive-icon.png`, `splash-icon.png`, `favicon.png`), generated by a Pillow script (ring + 8 round-capped rays). Web: `<title>Wx · Weather & Radar</title>` and `public/apple-touch-icon.png` in `app/+html.tsx`.
 - `shared/lib/` — `api-client.ts`, `fetchWithTimeout.ts`, `retryWithBackoff.ts`, `useAppForeground.ts` (see Network resilience), `constants.ts` (API base URL, default station), `persist-storage.ts`
 - Types/schemas come from `@weather-cloud/shared` (`packages/shared`); never hand-write API types.
+
+## Built-in locations
+
+Two built-ins, guaranteed by `repairLocations` on hydrate: home (`HOME_ID`, first) and the current location (`CURRENT_ID`,
+"Current location", second, `isCurrent`). Neither can be deleted; the current location can't be renamed or pinned either
+(`setStation` refuses; always automatic) and is ignored by `addLocation`'s dedupe. Its `lat` / `lon` are null until a device fix;
+`context` holds its reverse-geocoded place (`placeText`: "Truckee, California").
+- Tracking (`useCurrentLocation`, mounted once in `app/_layout.tsx`, after the locations store hydrates): a fix on start and on
+  foreground without ever prompting; selecting the current location calls `refreshCurrentLocation({ prompt: true })`, which requests
+  permission when undetermined. A fix = last known (≤ 10 min) then `getCurrentPositionAsync` Balanced (15 s timeout). Coordinates are
+  written only when missing or moved ≥ 1 km (`setCurrentCoordinates`, haversine `distanceKm`); a write clears `context`, starts a
+  best-effort `reverseGeocode`, and force-refetches the weather if it is selected. Permission / locating / error live in the session
+  store `useCurrentLocationStore` (subtitles "Locating…", "Allow location access", "Location access off").
+- A moved location (current after a fix, home set elsewhere): the weather store drops its data (or, while selected, keeps it stale
+  until the refetch lands) and ignores its in-flight request. Hourly, nowcast and point alerts key on the rounded point and the
+  dashboard map recenters on coordinate change, so they follow by themselves. `fetchLocation` is a no-op for the current location
+  without a fix; the dashboard then shows `CurrentLocationPending` (header + "Finding your location…", "Allow location access", or
+  "Location access is off" with Open Settings on native) instead of the error state. The hero station line is not a button there.
+- Push registers it only with coordinates (`toPushLocations`), as "Current location".
+- First run (`onboarded` false: nothing persisted; existing installs repair to true): the dashboard pushes `/welcome` once hydrated.
+  `HomeSetupScreen`: "Use current location" (`getDeviceFix`, permission prompt; denied → inline note + Settings, search stays) or the
+  shared address search; the place becomes home via `setHome({lat, lon, context, stationId})` (one update: coordinates, place text,
+  the first `reporting` station from `getNearbyStations` or automatic when none, select home, `onboarded`), then a forced refetch and
+  close. Station-lookup errors are inline with Retry; Skip = `completeOnboarding()`, home unchanged.
+- iOS needs `NSLocationWhenInUseUsageDescription` (the `expo-location` plugin in `app.json`): a new native build, not an OTA update.
 
 ## Weather stations
 

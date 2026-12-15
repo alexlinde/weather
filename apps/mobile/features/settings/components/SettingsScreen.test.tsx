@@ -16,7 +16,7 @@ jest.mock('expo-router', () => ({
   },
   useRouter: () => ({
     back: mockBack,
-    push: (h: string) => mockPush(h),
+    push: (h: unknown) => mockPush(h),
     replace: mockReplace,
     canGoBack: () => mockCanGoBack,
   }),
@@ -100,5 +100,20 @@ describe('SettingsScreen home station', () => {
     });
     await render(<SettingsScreen />);
     expect(screen.getByTestId('settings-home-station-value')).toHaveTextContent('Automatic');
+  });
+
+  it('shows "Not set" for a home without a place and opens the home setup as a sheet', async () => {
+    await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-home-location-value')).toHaveTextContent('Not set');
+    await fireEvent.press(screen.getByTestId('settings-home-location'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/welcome', params: { mode: 'edit' } });
+  });
+
+  it("shows home's place", async () => {
+    useLocationsStore.setState({
+      locations: [{ ...makeHomeLocation(), lat: 39.3, lon: -120.2, context: 'Truckee, California' }],
+    });
+    await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-home-location-value')).toHaveTextContent('Truckee, California');
   });
 });

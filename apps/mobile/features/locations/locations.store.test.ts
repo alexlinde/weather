@@ -4,9 +4,12 @@ import type { LocationResult } from '@weather-cloud/shared';
 import {
   useLocationsStore,
   makeHomeLocation,
+  makeCurrentLocation,
+  makeDefaultLocations,
   repairLocations,
   selectSelectedLocation,
   HOME_ID,
+  CURRENT_ID,
   LOCATIONS_STORAGE_KEY,
 } from './locations.store';
 import { DEFAULT_STATION_ID } from '../../shared/lib/constants';
@@ -56,7 +59,7 @@ describe('locations store', () => {
         lat: null,
         lon: null,
         stationId: DEFAULT_STATION_ID,
-        isHome: true,
+        isHome: true, isCurrent: false,
       },
     ]);
     expect(state().selectedId).toBe('home');
@@ -76,7 +79,7 @@ describe('locations store', () => {
         lat: 39.5296,
         lon: -119.8138,
         stationId: null,
-        isHome: false,
+        isHome: false, isCurrent: false,
       });
     });
 
@@ -151,7 +154,7 @@ describe('locations store', () => {
 
     it('can rename home', () => {
       expect(state().renameLocation(HOME_ID, 'Cabin')).toBe(true);
-      expect(state().locations[0]).toMatchObject({ name: 'Cabin', isHome: true });
+      expect(state().locations[0]).toMatchObject({ name: 'Cabin', isHome: true, isCurrent: false });
     });
   });
 
@@ -226,7 +229,7 @@ describe('locations store', () => {
   });
 
   describe('persistence', () => {
-    it('persists only locations and selectedId, with version 1', async () => {
+    it('persists only locations, selectedId and onboarded, with version 1', async () => {
       const id = state().addLocation(result());
       const raw = await AsyncStorage.getItem(LOCATIONS_STORAGE_KEY);
       expect(raw).not.toBeNull();
@@ -235,7 +238,7 @@ describe('locations store', () => {
         version: number;
       };
       expect(stored.version).toBe(1);
-      expect(Object.keys(stored.state).sort()).toEqual(['locations', 'selectedId']);
+      expect(Object.keys(stored.state).sort()).toEqual(['locations', 'onboarded', 'selectedId']);
       expect(stored.state.selectedId).toBe(id);
     });
 
@@ -247,10 +250,11 @@ describe('locations store', () => {
       // Restore what was saved before the reset above overwrote it.
       await AsyncStorage.setItem(
         LOCATIONS_STORAGE_KEY,
-        JSON.stringify({ state: { locations: saved, selectedId: id }, version: 1 }),
+        JSON.stringify({ state: { locations: saved, selectedId: id, onboarded: true }, version: 1 }),
       );
       await useLocationsStore.persist.rehydrate();
-      expect(state().locations).toEqual(saved);
+      // A v1 list without the current location gets it inserted after home.
+      expect(state().locations).toEqual([saved[0], makeCurrentLocation(), ...saved.slice(1)]);
       expect(state().selectedId).toBe(id);
       expect(state().hasHydrated).toBe(true);
     });
@@ -263,30 +267,75 @@ describe('locations store', () => {
         lat: 39.5,
         lon: -119.8,
         stationId: null,
-        isHome: true, // wrong: only `home` may be home
+        isHome: true, isCurrent: false, // wrong: only `home` may be home
       };
       await AsyncStorage.setItem(
         LOCATIONS_STORAGE_KEY,
         JSON.stringify({ state: { locations: [other], selectedId: 'gone' }, version: 1 }),
       );
       await useLocationsStore.persist.rehydrate();
-      expect(state().locations.map((l) => l.id)).toEqual([HOME_ID, 'loc_x']);
-      expect(state().locations[1].isHome).toBe(false);
+      expect(state().locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID, 'loc_x']);
+      expect(state().locations[2].isHome).toBe(false);
       expect(state().selectedId).toBe(HOME_ID);
     });
   });
 
   describe('repairLocations', () => {
-    it('seeds home from nothing', () => {
+    it('seeds home and the current location from nothing (fresh install: not onboarded)', () => {
       expect(repairLocations(undefined)).toEqual({
-        locations: [makeHomeLocation()],
+        locations: [makeHomeLocation(), makeCurrentLocation()],
         selectedId: HOME_ID,
+        onboarded: false,
       });
+    });
+
+    it('treats a v1 state (locations, no onboarded flag) as onboarded and adds the current location', () => {
+      const v1 = {
+        locations: [
+          { id: 'home', name: 'Home', context: null, lat: 39.3, lon: -120.2, stationId: 'KX1', isHome: true },
+          { id: 'a', name: 'A', context: null, lat: 1, lon: 2, stationId: null, isHome: false },
+        ],
+        selectedId: 'a',
+      };
+      const repaired = repairLocations(v1);
+      expect(repaired.onboarded).toBe(true);
+      expect(repaired.locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID, 'a']);
+      expect(repaired.locations[1]).toEqual(makeCurrentLocation());
+      expect(repaired.selectedId).toBe('a');
+    });
+
+    it('keeps a persisted onboarded flag', () => {
+      expect(repairLocations({ locations: [], onboarded: false }).onboarded).toBe(false);
+      expect(repairLocations({ onboarded: true }).onboarded).toBe(true);
+    });
+
+    it('moves the current location to index 1 with its fixed name, automatic, coordinates kept', () => {
+      const repaired = repairLocations({
+        locations: [
+          { id: 'a', name: 'A', context: null, lat: 1, lon: 2, stationId: null },
+          { id: CURRENT_ID, name: 'Renamed', context: 'Reno, Nevada', lat: 39.5, lon: -119.8, stationId: 'KX9' },
+          makeHomeLocation(),
+        ],
+        selectedId: CURRENT_ID,
+      });
+      expect(repaired.locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID, 'a']);
+      expect(repaired.locations[1]).toEqual({
+        ...makeCurrentLocation(),
+        context: 'Reno, Nevada',
+        lat: 39.5,
+        lon: -119.8,
+      });
+      expect(repaired.selectedId).toBe(CURRENT_ID);
+    });
+
+    it('keeps the current location without coordinates (exempt from the resolvable rule)', () => {
+      const repaired = repairLocations({ locations: [makeHomeLocation(), makeCurrentLocation()] });
+      expect(repaired.locations).toEqual(makeDefaultLocations());
     });
 
     it('drops malformed, duplicate and unresolvable entries and moves home first', () => {
       const home = { ...makeHomeLocation(), lat: 39.3, lon: -120.2 };
-      const good = { id: 'a', name: 'A', context: null, lat: 1, lon: 2, stationId: null, isHome: false };
+      const good = { id: 'a', name: 'A', context: null, lat: 1, lon: 2, stationId: null, isHome: false, isCurrent: false };
       const repaired = repairLocations({
         locations: [
           good,
@@ -299,11 +348,119 @@ describe('locations store', () => {
         ],
         selectedId: 'a',
       });
-      expect(repaired.locations.map((l) => l.id)).toEqual([HOME_ID, 'a', 'd']);
+      expect(repaired.locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID, 'a', 'd']);
       expect(repaired.locations[0]).toEqual(home);
       // Half a coordinate pair is discarded.
-      expect(repaired.locations[2]).toMatchObject({ lat: null, lon: null, stationId: 'KXYZ1' });
+      expect(repaired.locations[3]).toMatchObject({ lat: null, lon: null, stationId: 'KXYZ1' });
       expect(repaired.selectedId).toBe('a');
+    });
+  });
+
+  describe('built-in current location', () => {
+    beforeEach(() => {
+      useLocationsStore.setState({ locations: makeDefaultLocations(), selectedId: HOME_ID, onboarded: true });
+    });
+    const cur = () => state().locations.find((l) => l.id === CURRENT_ID)!;
+
+    it('cannot be removed, renamed or pinned', () => {
+      state().removeLocation(CURRENT_ID);
+      expect(state().locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID]);
+      expect(state().renameLocation(CURRENT_ID, 'Here')).toBe(false);
+      expect(cur().name).toBe('Current location');
+      state().setCurrentCoordinates(39.5, -119.8);
+      expect(state().setStation(CURRENT_ID, 'KX1')).toBe(false);
+      expect(cur().stationId).toBeNull();
+      expect(state().setStation(CURRENT_ID, null)).toBe(true);
+    });
+
+    it('addLocation does not dedupe against it', () => {
+      state().setCurrentCoordinates(39.5296, -119.8138);
+      const id = state().addLocation(result());
+      expect(id).not.toBe(CURRENT_ID);
+      expect(state().locations).toHaveLength(3);
+      expect(state().selectedId).toBe(id);
+    });
+
+    it('setCurrentCoordinates writes the first fix, then only moves of at least 1 km', () => {
+      expect(state().setCurrentCoordinates(39.5, -119.8)).toBe(true);
+      expect(cur()).toMatchObject({ lat: 39.5, lon: -119.8 });
+      const before = state().locations;
+      // ~0.55 km north: ignored.
+      expect(state().setCurrentCoordinates(39.505, -119.8)).toBe(false);
+      expect(state().locations).toBe(before);
+      // ~1.1 km north: written.
+      expect(state().setCurrentCoordinates(39.51, -119.8)).toBe(true);
+      expect(cur()).toMatchObject({ lat: 39.51, lon: -119.8 });
+    });
+
+    it('a move clears the place text; setCurrentContext applies only to the matching fix', () => {
+      state().setCurrentCoordinates(39.5, -119.8);
+      state().setCurrentContext(39.5, -119.8, 'Reno, Nevada');
+      expect(cur().context).toBe('Reno, Nevada');
+      state().setCurrentCoordinates(39.33, -120.18);
+      expect(cur().context).toBeNull();
+      state().setCurrentContext(39.5, -119.8, 'Reno, Nevada'); // stale lookup
+      expect(cur().context).toBeNull();
+      state().setCurrentContext(39.33, -120.18, 'Truckee, California');
+      expect(cur().context).toBe('Truckee, California');
+    });
+
+    it('ignores non-finite fixes', () => {
+      expect(state().setCurrentCoordinates(Number.NaN, 1)).toBe(false);
+      expect(cur().lat).toBeNull();
+    });
+
+    it('removing the selected added location still selects home', () => {
+      const id = state().addLocation(result());
+      state().removeLocation(id);
+      expect(state().selectedId).toBe(HOME_ID);
+      expect(state().locations.map((l) => l.id)).toEqual([HOME_ID, CURRENT_ID]);
+    });
+  });
+
+  describe('setHome / completeOnboarding', () => {
+    beforeEach(() => {
+      useLocationsStore.setState({ locations: makeDefaultLocations(), selectedId: CURRENT_ID, onboarded: false });
+    });
+    const home = () => state().locations[0];
+
+    it('sets coordinates, place text and station, selects home and completes onboarding in one update', () => {
+      const listener = jest.fn();
+      const unsub = useLocationsStore.subscribe(listener);
+      expect(
+        state().setHome({ lat: 39.33, lon: -120.18, context: ' Truckee, California ', stationId: 'ktrk12 ' }),
+      ).toBe(true);
+      unsub();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(home()).toEqual({
+        ...makeHomeLocation(),
+        lat: 39.33,
+        lon: -120.18,
+        context: 'Truckee, California',
+        stationId: 'KTRK12',
+      });
+      expect(state().selectedId).toBe(HOME_ID);
+      expect(state().onboarded).toBe(true);
+    });
+
+    it('keeps a renamed home name and allows automatic', () => {
+      state().renameLocation(HOME_ID, 'Cabin');
+      expect(state().setHome({ lat: 1, lon: 2, context: null, stationId: null })).toBe(true);
+      expect(home()).toMatchObject({ name: 'Cabin', stationId: null, lat: 1, lon: 2, context: null });
+    });
+
+    it('rejects non-finite coordinates and an empty station id', () => {
+      expect(state().setHome({ lat: Number.NaN, lon: 2, context: null, stationId: null })).toBe(false);
+      expect(state().setHome({ lat: 1, lon: 2, context: null, stationId: '  ' })).toBe(false);
+      expect(home()).toEqual(makeHomeLocation());
+      expect(state().onboarded).toBe(false);
+    });
+
+    it('completeOnboarding keeps home as it is', () => {
+      state().completeOnboarding();
+      expect(state().onboarded).toBe(true);
+      expect(home()).toEqual(makeHomeLocation());
+      expect(state().selectedId).toBe(CURRENT_ID);
     });
   });
 });

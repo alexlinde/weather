@@ -37,7 +37,7 @@ beforeEach(() => {
     selectedId: 'home',
     locations: [
       makeHomeLocation(),
-      { id: 'cabin', name: 'Cabin', context: null, lat: 39.3, lon: -120.2, stationId: null, isHome: false },
+      { id: 'cabin', name: 'Cabin', context: null, lat: 39.3, lon: -120.2, stationId: null, isHome: false, isCurrent: false },
     ],
   });
 });

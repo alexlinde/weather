@@ -659,3 +659,103 @@ def test_stations_near_order_and_failure(monkeypatch):
     assert sorted(calls) == list("ABCDEFGH")
     assert _client().get("/api/weather/stations/near?lat=95&lon=2").status_code == 422
     cache.clear()
+
+
+# ── Reverse geocode: /locations/point ────────────────────────────────────────
+
+
+def _point_raw(**over):
+    loc = {
+        "latitude": 39.33,
+        "longitude": -120.181,
+        "displayName": "Historic Truckee",
+        "neighborhood": "Church Street",
+        "adminDistrict": "California",
+        "country": "United States",
+        "ianaTimeZone": "America/Los_Angeles",
+        "placeId": "abc123",
+    }
+    loc.update(over)
+    return {"location": loc}
+
+
+def test_locations_point_happy_path_uses_requested_coords(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    cache.clear()
+    seen = {}
+
+    async def fake(url, params):
+        seen.update(params, url=url)
+        return _point_raw()
+
+    monkeypatch.setattr(service, "_weather_fetch", fake)
+    r = _client().get("/api/weather/locations/point?lat=39.331&lon=-120.17")
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert len(data) == 1
+    assert data[0]["name"] == "Church Street"
+    assert data[0]["context"] == "Historic Truckee, California, United States"
+    assert data[0]["lat"] == 39.331 and data[0]["lon"] == -120.17
+    assert data[0]["timezone"] == "America/Los_Angeles"
+    assert data[0]["placeId"] == "abc123"
+    assert seen["url"].endswith("/v3/location/point")
+    assert seen["geocode"] == "39.331,-120.17"
+
+
+def test_locations_point_no_neighborhood_uses_display(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    cache.clear()
+
+    async def fake(url, params):
+        return _point_raw(neighborhood=None, displayName="Truckee")
+
+    monkeypatch.setattr(service, "_weather_fetch", fake)
+    d = _client().get("/api/weather/locations/point?lat=39.33&lon=-120.18").json()["data"]
+    assert d[0]["name"] == "Truckee"
+    assert d[0]["context"] == "California, United States"
+
+
+def test_locations_point_404_is_empty_other_errors_propagate(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    cache.clear()
+
+    async def nf(url, params):
+        raise service.WeatherAPIError("HTTP 404", 404)
+
+    monkeypatch.setattr(service, "_weather_fetch", nf)
+    r = _client().get("/api/weather/locations/point?lat=0&lon=0")
+    assert r.status_code == 200 and r.json() == {"data": []}
+
+    cache.clear()
+
+    async def boom(url, params):
+        raise service.WeatherAPIError("HTTP 500", 500)
+
+    monkeypatch.setattr(service, "_weather_fetch", boom)
+    assert _client().get("/api/weather/locations/point?lat=1&lon=1").status_code == 500
+
+
+def test_locations_point_validation(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    c = _client()
+    for q in ("", "?lat=40", "?lon=40", "?lat=91&lon=0", "?lat=-91&lon=0",
+              "?lat=0&lon=181", "?lat=0&lon=-181", "?lat=x&lon=0"):
+        assert c.get(f"/api/weather/locations/point{q}").status_code == 422, q
+
+
+def test_locations_point_cache_hit_rounds_to_2_decimals(monkeypatch):
+    monkeypatch.setenv("WU_API_KEY", "test")
+    cache.clear()
+    calls = []
+
+    async def fake(url, params):
+        calls.append(params["geocode"])
+        return _point_raw()
+
+    monkeypatch.setattr(service, "_weather_fetch", fake)
+    c = _client()
+    c.get("/api/weather/locations/point?lat=39.331&lon=-120.171")
+    c.get("/api/weather/locations/point?lat=39.334&lon=-120.174")
+    assert len(calls) == 1
+    c.get("/api/weather/locations/point?lat=39.35&lon=-120.17")
+    assert len(calls) == 2

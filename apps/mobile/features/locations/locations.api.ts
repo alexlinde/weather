@@ -16,3 +16,12 @@ export async function searchLocations(query: string): Promise<LocationResult[]> 
   const parsed = LocationSearchResponseSchema.parse(raw);
   return parsed.data;
 }
+
+/**
+ * Reverse geocode a point via the backend (`/api/weather/locations/point`): the
+ * place there (its lat/lon are the requested point), or null when there is none.
+ */
+export async function reverseGeocode(lat: number, lon: number): Promise<LocationResult | null> {
+  const raw = await apiFetch('/api/weather/locations/point', { lat: lat.toString(), lon: lon.toString() });
+  return LocationSearchResponseSchema.parse(raw).data[0] ?? null;
+}

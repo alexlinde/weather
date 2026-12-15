@@ -342,35 +342,86 @@ def _reshape_locations(raw: dict[str, Any]) -> list[LocationResult]:
     n = len(loc.get("latitude") or [])
     out: list[LocationResult] = []
     for i in range(n):
-        lat, lon = get("latitude", i), get("longitude", i)
-        display = get("displayName", i)
-        neighborhood = get("neighborhood", i)
-        name = neighborhood or display
-        if lat is None or lon is None or not name:
-            continue
-        # For neighborhoods displayName is the parent city ("Brooklyn"); keep
-        # it as context: "Brooklyn, New York, United States".
-        parts: list[str] = []
-        for part in (
-            display if neighborhood else None,
-            get("adminDistrict", i),
-            get("country", i),
-        ):
-            if part and part != name and part not in parts:
-                parts.append(part)
-        out.append(
-            LocationResult(
-                name=name,
-                context=", ".join(parts) or None,
-                lat=lat,
-                lon=lon,
-                timezone=get("ianaTimeZone", i),
-                placeId=get("placeId", i),
-            )
+        result = _location_result(
+            lat=get("latitude", i),
+            lon=get("longitude", i),
+            display=get("displayName", i),
+            neighborhood=get("neighborhood", i),
+            admin=get("adminDistrict", i),
+            country=get("country", i),
+            timezone=get("ianaTimeZone", i),
+            place_id=get("placeId", i),
         )
+        if result is None:
+            continue
+        out.append(result)
         if len(out) >= MAX_SEARCH_RESULTS:
             break
     return out
+
+
+def _location_result(
+    *,
+    lat: Any,
+    lon: Any,
+    display: Any,
+    neighborhood: Any,
+    admin: Any,
+    country: Any,
+    timezone: Any,
+    place_id: Any,
+) -> Optional[LocationResult]:
+    """One LocationResult from scalar fields (shared by search and point lookup)."""
+    name = neighborhood or display
+    if lat is None or lon is None or not name:
+        return None
+    # For neighborhoods displayName is the parent city ("Brooklyn"); keep
+    # it as context: "Brooklyn, New York, United States".
+    parts: list[str] = []
+    for part in (display if neighborhood else None, admin, country):
+        if part and part != name and part not in parts:
+            parts.append(part)
+    return LocationResult(
+        name=name,
+        context=", ".join(parts) or None,
+        lat=lat,
+        lon=lon,
+        timezone=timezone,
+        placeId=place_id,
+    )
+
+
+async def locate_point(lat: float, lon: float, api_key: str) -> list[LocationResult]:
+    """Reverse geocode (``/v3/location/point``): 0 or 1 results, at the requested
+    coordinates (not upstream's snapped ones)."""
+    try:
+        raw = await _weather_fetch(
+            f"{BASE_URL}/v3/location/point",
+            {
+                "geocode": f"{lat},{lon}",
+                "language": "en-US",
+                "format": "json",
+                "apiKey": api_key,
+            },
+        )
+    except WeatherAPIError as exc:
+        if exc.status_code == 404:  # upstream 404 == nothing here
+            return []
+        raise
+    loc = raw.get("location") if isinstance(raw, dict) else None
+    if not isinstance(loc, dict):
+        return []
+    result = _location_result(
+        lat=lat,
+        lon=lon,
+        display=loc.get("displayName"),
+        neighborhood=loc.get("neighborhood"),
+        admin=loc.get("adminDistrict"),
+        country=loc.get("country"),
+        timezone=loc.get("ianaTimeZone"),
+        place_id=loc.get("placeId"),
+    )
+    return [result] if result else []
 
 
 # ── 5-day forecast ───────────────────────────────────────────────────────────

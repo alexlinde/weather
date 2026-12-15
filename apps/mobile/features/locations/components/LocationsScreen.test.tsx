@@ -2,7 +2,8 @@ import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import type { LocationResult } from '@weather-cloud/shared';
 import { LocationsScreen } from './LocationsScreen';
-import { useLocationsStore, makeHomeLocation } from '../locations.store';
+import { useLocationsStore, makeHomeLocation, makeCurrentLocation } from '../locations.store';
+import { useCurrentLocationStore } from '../currentLocation.store';
 import { searchLocations } from '../locations.api';
 
 const mockBack = jest.fn();
@@ -41,7 +42,8 @@ beforeEach(() => {
     selectedId: 'home',
     locations: [
       makeHomeLocation(),
-      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false },
+      makeCurrentLocation(),
+      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, isCurrent: false },
     ],
   });
 });
@@ -73,7 +75,7 @@ describe('LocationsScreen', () => {
     await act(async () => useLocationsStore.getState().selectLocation('a'));
     expect(screen.getByTestId('selected-check-a')).toBeTruthy();
     expect(screen.queryByTestId('selected-check-home')).toBeNull();
-    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home', 'a']);
+    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home', 'current', 'a']);
   });
 
   it('has no settings content', async () => {
@@ -98,7 +100,28 @@ describe('LocationsScreen', () => {
   it('deletes a saved location', async () => {
     await render(<LocationsScreen />);
     await fireEvent.press(screen.getByTestId('delete-location-a'));
-    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home']);
+    expect(useLocationsStore.getState().locations.map((l) => l.id)).toEqual(['home', 'current']);
+  });
+
+  it('the current location has no delete or rename; its subtitle follows the permission', async () => {
+    useCurrentLocationStore.setState({ permission: 'undetermined' });
+    await render(<LocationsScreen />);
+    expect(screen.getByTestId('current-location-icon')).toBeTruthy();
+    expect(screen.queryByTestId('delete-location-current')).toBeNull();
+    expect(screen.queryByTestId('rename-location-current')).toBeNull();
+    expect(screen.getByTestId('rename-location-home')).toBeTruthy();
+    expect(screen.getByText('Allow location access')).toBeTruthy();
+    await act(async () => useCurrentLocationStore.setState({ permission: 'denied' }));
+    expect(screen.getByText('Location access off')).toBeTruthy();
+    await act(async () => useCurrentLocationStore.setState({ permission: 'granted' }));
+    expect(screen.getByText('Locating…')).toBeTruthy();
+  });
+
+  it('selecting the current location selects it and closes', async () => {
+    await render(<LocationsScreen />);
+    await fireEvent.press(screen.getByTestId('saved-location-current'));
+    expect(useLocationsStore.getState().selectedId).toBe('current');
+    expect(mockBack).toHaveBeenCalled();
   });
 
   it('selecting a saved row goes back', async () => {
@@ -166,7 +189,7 @@ describe('LocationsScreen', () => {
     await fireEvent.changeText(screen.getByTestId('rename-input-a'), 'BK');
     await fireEvent.press(screen.getByTestId('rename-save-a'));
     expect(screen.queryByTestId('rename-input-a')).toBeNull();
-    expect(useLocationsStore.getState().locations[1].name).toBe('BK');
+    expect(useLocationsStore.getState().locations[2].name).toBe('BK');
   });
 
   it('rename cancel keeps the old name', async () => {
@@ -174,7 +197,7 @@ describe('LocationsScreen', () => {
     await fireEvent.press(screen.getByTestId('rename-location-a'));
     await fireEvent.changeText(screen.getByTestId('rename-input-a'), 'X');
     await fireEvent.press(screen.getByTestId('rename-cancel-a'));
-    expect(useLocationsStore.getState().locations[1].name).toBe('Brooklyn');
+    expect(useLocationsStore.getState().locations[2].name).toBe('Brooklyn');
   });
 
   it('done goes to the dashboard when opened by deep link', async () => {

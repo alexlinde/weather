@@ -9,7 +9,9 @@ import { Platform } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
 import { EMPTY_LOCATION_WEATHER, ERROR_RETRY_MS, LOADING_RETRY_AFTER_MS, useWeatherStore, WEATHER_POLL_MS } from './weather.store';
-import { useLocationsStore } from '../locations/locations.store';
+import { CURRENT_ID, HOME_ID, makeDefaultLocations, useLocationsStore } from '../locations/locations.store';
+import { useCurrentLocationStore } from '../locations/currentLocation.store';
+import { refreshCurrentLocation } from '../locations/currentLocation';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -21,7 +23,9 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ width: mockWindow.width, height: mockWindow.height, scale: 2, fontScale: 1 }),
 }));
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }), useIsFocused: () => true }));
+jest.mock('../locations/currentLocation', () => ({ refreshCurrentLocation: jest.fn(async () => undefined) }));
 
 const mockMap = { mounts: 0, unmounts: 0, heights: [] as number[] };
 jest.mock('../radar/RadarMap', () => {
@@ -89,7 +93,8 @@ beforeEach(() => {
   mockMap.mounts = 0;
   mockMap.unmounts = 0;
   mockMap.heights.length = 0;
-  useLocationsStore.setState({ hasHydrated: true });
+  mockPush.mockClear();
+  useLocationsStore.setState({ hasHydrated: true, onboarded: true, locations: makeDefaultLocations(), selectedId: HOME_ID });
   useWeatherStore.setState({
     hasHydrated: true,
     fetchLocation: async () => {},
@@ -252,5 +257,76 @@ describe('error screen', () => {
       jest.advanceTimersByTime(ERROR_RETRY_MS * 3);
     });
     expect(fetchLocation).toHaveBeenCalledTimes(afterMount + 1);
+  });
+});
+
+describe('first run', () => {
+  it('opens the home setup once when not onboarded', async () => {
+    useLocationsStore.setState({ onboarded: false });
+    const { rerender } = await render(<WeatherScreen />);
+    expect(mockPush).toHaveBeenCalledWith('/welcome');
+    await rerender(<WeatherScreen />);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open it when onboarded, or before the locations store hydrates', async () => {
+    await render(<WeatherScreen />);
+    useLocationsStore.setState({ hasHydrated: false, onboarded: false });
+    await render(<WeatherScreen />);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('current location without a fix', () => {
+  const fetchLocation = jest.fn(async (_l: unknown, _o?: unknown) => {});
+  beforeEach(() => {
+    fetchLocation.mockClear();
+    jest.mocked(refreshCurrentLocation).mockClear();
+    useLocationsStore.setState({ selectedId: CURRENT_ID });
+    useWeatherStore.setState({ fetchLocation, byLocation: {} });
+  });
+
+  it('shows the header and "Finding your location…", not an error or the weather', async () => {
+    useCurrentLocationStore.setState({ permission: 'granted', checked: true, locating: true, error: null });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('current-location-pending')).toBeTruthy();
+    expect(screen.getByTestId('location-header')).toBeTruthy();
+    expect(screen.getByTestId('current-location-locating')).toBeTruthy();
+    expect(screen.queryByTestId('error-message')).toBeNull();
+    expect(screen.queryByTestId('loading-indicator')).toBeNull();
+    expect(screen.queryByTestId('radar-map')).toBeNull();
+  });
+
+  it('undetermined: a button that requests permission', async () => {
+    useCurrentLocationStore.setState({ permission: 'undetermined', checked: true, locating: false, error: null });
+    await render(<WeatherScreen />);
+    await fireEvent.press(screen.getByTestId('current-location-allow'));
+    expect(refreshCurrentLocation).toHaveBeenCalledWith({ prompt: true });
+  });
+
+  it('denied: "Location access is off"', async () => {
+    useCurrentLocationStore.setState({ permission: 'denied', checked: true, locating: false, error: null });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('current-location-denied')).toBeTruthy();
+    // Web (this suite): try again; native offers Open Settings instead.
+    expect(screen.getByTestId('current-location-retry')).toBeTruthy();
+  });
+
+  it('a failed fix offers a retry', async () => {
+    useCurrentLocationStore.setState({ permission: 'granted', checked: true, locating: false, error: 'Could not find your location' });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('current-location-failed')).toHaveTextContent('Could not find your location');
+  });
+
+  it('shows the dashboard once the current location has coordinates', async () => {
+    useLocationsStore.setState({
+      locations: makeDefaultLocations().map((l) => (l.id === CURRENT_ID ? { ...l, lat: 39.5, lon: -119.8 } : l)),
+    });
+    useWeatherStore.setState({
+      byLocation: { current: { ...EMPTY_LOCATION_WEATHER, forecast: [day], units: 'e', lastUpdated: Date.now() } },
+    });
+    await render(<WeatherScreen />);
+    expect(screen.queryByTestId('current-location-pending')).toBeNull();
+    expect(screen.getByTestId('radar-map')).toBeTruthy();
   });
 });
