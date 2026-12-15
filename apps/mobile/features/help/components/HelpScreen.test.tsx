@@ -21,7 +21,7 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
   // The native header's slots render inline so Done can be pressed.
   Stack: {
-    Screen: ({ options }: { options?: { headerRight?: () => unknown } }) => options?.headerRight?.() ?? null,
+    Screen: (p: object) => require('../../../shared/test/mockStackScreen').HeaderRightItems(p),
   },
   Redirect: ({ href }: { href: string }) => {
     const { Text } = require('react-native');

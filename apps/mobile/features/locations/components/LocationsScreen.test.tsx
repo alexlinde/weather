@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-import { Text } from 'react-native';
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import type { LocationResult } from '@weather-cloud/shared';
@@ -10,18 +8,11 @@ import { searchLocations } from '../locations.api';
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
-// Renders the native-header slots inline so the Done / subtitle testIDs stay queryable.
-function mockStackScreen({ options }: { options?: { title?: string; headerTitle?: () => ReactNode; headerRight?: () => ReactNode } }) {
-  return (
-    <>
-      {options?.headerTitle ? options.headerTitle() : <Text>{options?.title}</Text>}
-      {options?.headerRight?.()}
-    </>
-  );
-}
-
 jest.mock('expo-router', () => ({
-  Stack: { Screen: mockStackScreen },
+// Renders the native-header slots inline so the Done / subtitle testIDs stay queryable.
+  Stack: {
+    Screen: (p: object) => require('../../../shared/test/mockStackScreen').MockStackScreen(p),
+  },
   useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => mockCanGoBack }),
 }));
 // jest-expo resolves `.native.tsx` (SwiftUI list); exercise the real React Native rows instead.

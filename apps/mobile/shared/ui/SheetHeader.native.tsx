@@ -1,4 +1,4 @@
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { closeModal } from '../lib/closeModal';
 import { useTheme } from '../theme/theme';
@@ -34,17 +34,21 @@ export function SheetHeader({ title, subtitle, subtitleTestID, doneTestID, doneL
                   </Text>
                 </View>
               ),
-        headerRight: () => (
-          <TouchableOpacity
-            onPress={() => closeModal(router)}
-            accessibilityRole="button"
-            accessibilityLabel={doneLabel}
-            testID={doneTestID}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Text style={{ fontSize: 17, fontWeight: '600', color: colors.accent }}>Done</Text>
-          </TouchableOpacity>
-        ),
+        // A system bar button item (not a custom view): iOS sizes its glass capsule with
+        // standard padding; a React view in headerRight gets a capsule hugging its bounds.
+        // Native items take no testID; `identifier` carries it (tests render it, see
+        // shared/test/mockStackScreen.tsx).
+        unstable_headerRightItems: () => [
+          {
+            type: 'button',
+            label: 'Done',
+            variant: 'plain',
+            tintColor: colors.accent,
+            onPress: () => closeModal(router),
+            accessibilityLabel: doneLabel,
+            identifier: doneTestID,
+          },
+        ],
       }}
     />
   );
