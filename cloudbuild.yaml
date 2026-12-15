@@ -14,6 +14,7 @@ steps:
         set -euo pipefail
         docker buildx create --use --driver docker-container >/dev/null
         docker buildx build --push \
+          --build-arg GIT_SHA=${_TAG} \
           -t ${_IMAGE}:${_TAG} -t ${_IMAGE}:latest \
           --cache-from type=registry,ref=${_IMAGE}:buildcache \
           --cache-to type=registry,ref=${_IMAGE}:buildcache,mode=max \

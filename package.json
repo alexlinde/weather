@@ -10,7 +10,9 @@
     "build:web": "pnpm --filter mobile exec expo export --platform web --output-dir ../../backend/web",
     "test": "pnpm -r test",
     "test:mobile": "pnpm --filter mobile test",
-    "gen:types": "pnpm --filter @weather-cloud/shared gen:types"
+    "gen:types": "pnpm --filter @weather-cloud/shared gen:types",
+    "release:ios": "pnpm --filter mobile release:ios",
+    "version:minor": "pnpm --filter mobile version:minor"
   },
   "devDependencies": {
     "turbo": "^2.11.14"

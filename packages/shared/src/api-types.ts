@@ -460,7 +460,8 @@ export interface paths {
         };
         /**
          * Api Config
-         * @description Return frontend configuration (basemap tile API keys, default station).
+         * @description Return frontend configuration (basemap tile API keys, default station,
+         *     minimum supported native app version).
          */
         get: operations["api_config_api_config_get"];
         put?: never;

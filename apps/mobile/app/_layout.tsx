@@ -1,11 +1,15 @@
+// First: Sentry.init before anything else runs (no-op without EXPO_PUBLIC_SENTRY_DSN).
+import '../shared/lib/sentry';
+import * as Sentry from '@sentry/react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { ErrorBoundary as ExpoRouterErrorBoundary, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { UpdateGate } from '../features/updates/UpdateGate';
 import { usePushNotifications } from '../features/push/usePushNotifications';
 import { useCurrentLocation } from '../features/locations/useCurrentLocation';
 import { useApplyAppearance } from '../shared/theme/appearance';
@@ -15,7 +19,10 @@ import '../global.css';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function RootLayout() {
+/** Render errors anywhere below the root: Expo Router's fallback (Retry), reported to Sentry. */
+export const ErrorBoundary = Sentry.wrapExpoRouterErrorBoundary(ExpoRouterErrorBoundary);
+
+function RootLayout() {
   const [loaded, error] = useFonts({
     // Preload the icon font so glyphs don't pop in after first paint.
     ...MaterialCommunityIcons.font,
@@ -54,6 +61,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <UpdateGate>
       <PushNotifications />
       <CurrentLocationTracker />
       <Stack
@@ -101,9 +109,12 @@ export default function RootLayout() {
           }
         />
       </Stack>
+      </UpdateGate>
     </GestureHandlerRootView>
   );
 }
+
+export default Sentry.wrap(RootLayout);
 
 /** Keeps the built-in current location's coordinates fresh (waits for the locations store to hydrate). */
 function CurrentLocationTracker() {

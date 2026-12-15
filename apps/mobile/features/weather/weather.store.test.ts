@@ -1,10 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
 import * as api from './weather.api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   currentQueryFor,
   useWeatherStore,
   FRESH_MS,
+  RESTORE_MAX_AGE_MS,
+  WEATHER_STORAGE_KEY,
+  __resetPendingRestoreForTests,
   EMPTY_LOCATION_WEATHER,
   __resetWeatherRequestsForTests,
 } from './weather.store';
@@ -164,6 +168,8 @@ describe('weather store', () => {
       loading: false,
       error: null,
       lastUpdated: now,
+      fetchedAt: now,
+      coords: { lat: 39.34, lon: -120.23 },
     });
   });
 
@@ -484,6 +490,8 @@ describe('weather store', () => {
       loading: false,
       error: null,
       lastUpdated: null,
+      fetchedAt: null,
+      coords: null,
     });
   });
 
@@ -604,6 +612,166 @@ describe('weather store', () => {
       d.resolve(obs());
       await p;
       expect(home()).toMatchObject({ lat: 40, lon: -105, stationId: 'KCOBOULD1' });
+    });
+  });
+
+  describe('persisted data (offline cold start)', () => {
+    const stored = async () => {
+      const raw = await AsyncStorage.getItem(WEATHER_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as { state: { units: Units; byLocation: Record<string, unknown> }; version: number }) : null;
+    };
+    const renoEntry = (overrides: Record<string, unknown> = {}) => ({
+      current: obs({ stationId: 'KNVRENO99', lat: 39.54, lon: -119.81 }),
+      forecast: [day(50)],
+      history: [hist(45)],
+      units: 'e',
+      fetchedAt: now - 3 * 60 * 60 * 1000,
+      coords: { lat: 39.53, lon: -119.81 },
+      ...overrides,
+    });
+    /** Write a persisted state and rehydrate both stores' view of it (locations already hydrated). */
+    const restore = async (byLocation: Record<string, unknown>, units: Units = 'e', version = 2) => {
+      // Reset first: a set writes the store's (empty) state.
+      useWeatherStore.setState({ units: 'e', byLocation: {}, hasHydrated: false });
+      await AsyncStorage.setItem(WEATHER_STORAGE_KEY, JSON.stringify({ state: { units, byLocation }, version }));
+      await useWeatherStore.persist.rehydrate();
+    };
+
+    beforeEach(async () => {
+      __resetPendingRestoreForTests();
+      useLocationsStore.setState({ hasHydrated: true });
+      await AsyncStorage.clear();
+    });
+
+    it('round-trips data only (no loading / error / freshness) and restores it as not fresh', async () => {
+      await useWeatherStore.getState().fetchLocation(reno);
+      const saved = await stored();
+      expect(saved?.version).toBe(2);
+      expect(saved?.state.byLocation.reno).toEqual({
+        current: weatherOf('reno').current,
+        forecast: [day(50)],
+        history: [hist(45)],
+        units: 'e',
+        fetchedAt: now,
+        coords: { lat: 39.53, lon: -119.81 },
+      });
+
+      const raw = await AsyncStorage.getItem(WEATHER_STORAGE_KEY);
+      const fetched = weatherOf('reno').current;
+      useWeatherStore.setState({ byLocation: {}, hasHydrated: false });
+      await AsyncStorage.setItem(WEATHER_STORAGE_KEY, raw as string);
+      await useWeatherStore.persist.rehydrate();
+      expect(useWeatherStore.getState().hasHydrated).toBe(true);
+      expect(weatherOf('reno')).toMatchObject({
+        current: fetched,
+        forecast: [day(50)],
+        units: 'e',
+        loading: false,
+        error: null,
+        lastUpdated: null,
+      });
+      expect(weatherOf('reno').current?.stationId).toBe('KNVRENO99');
+    });
+
+    it('restored data is never fresh: the first fetch refetches', async () => {
+      await restore({ reno: renoEntry({ fetchedAt: now - 60_000 }) });
+      expect(weatherOf('reno').current).not.toBeNull();
+      await useWeatherStore.getState().fetchLocation(reno);
+      expect(mockApi.getCurrentObservation).toHaveBeenCalledTimes(1);
+      expect(weatherOf('reno').lastUpdated).toBe(now);
+    });
+
+    it('a failed refetch keeps the restored data and sets the error', async () => {
+      await restore({ reno: renoEntry() });
+      mockApi.getCurrentObservation.mockRejectedValue(new Error('Network request failed'));
+      mockApi.getForecast.mockRejectedValue(new Error('Network request failed'));
+      await useWeatherStore.getState().fetchLocation(reno);
+      expect(weatherOf('reno')).toMatchObject({ error: 'Network request failed', loading: false, lastUpdated: null });
+      expect(weatherOf('reno').forecast).toEqual([day(50)]);
+      expect(weatherOf('reno').current?.stationId).toBe('KNVRENO99');
+    });
+
+    it('drops entries with a bad shape', async () => {
+      await restore({
+        reno: renoEntry({ forecast: [{ tempHigh: 'hot' }] }),
+        [HOME_ID]: 'garbage',
+      });
+      expect(useWeatherStore.getState().byLocation).toEqual({});
+      await restore({ reno: renoEntry({ coords: null }) });
+      expect(weatherOf('reno')).toBeUndefined();
+    });
+
+    it('survives a non-object byLocation and keeps the units', async () => {
+      await restore([] as unknown as Record<string, unknown>, 'm');
+      expect(useWeatherStore.getState()).toMatchObject({ units: 'm', byLocation: {} });
+    });
+
+    it('drops entries in other units than the persisted units', async () => {
+      await restore({ reno: renoEntry({ units: 'm' }) }, 'e');
+      expect(weatherOf('reno')).toBeUndefined();
+    });
+
+    it('drops entries older than the cap', async () => {
+      await restore({ reno: renoEntry({ fetchedAt: now - RESTORE_MAX_AGE_MS - 1 }) });
+      expect(weatherOf('reno')).toBeUndefined();
+    });
+
+    it('drops entries for removed locations', async () => {
+      await restore({ boulder: renoEntry() });
+      expect(useWeatherStore.getState().byLocation).toEqual({});
+      // ... and does not persist them again.
+      expect((await stored())?.state.byLocation).toEqual({});
+    });
+
+    it('drops entries whose location moved (coordinates differ)', async () => {
+      await restore({ reno: renoEntry({ coords: { lat: 39.6, lon: -119.81 } }) });
+      expect(weatherOf('reno')).toBeUndefined();
+    });
+
+    it('restores the current location only for the same fix, and drops it on a new one', async () => {
+      useLocationsStore.setState({
+        locations: [makeHomeLocation(), { ...makeCurrentLocation(), lat: 39.5, lon: -119.8 }],
+        selectedId: HOME_ID,
+      });
+      await restore({ [CURRENT_ID]: renoEntry({ coords: { lat: 39.5, lon: -119.8 } }) });
+      expect(weatherOf(CURRENT_ID)).toBeDefined();
+      useLocationsStore.getState().setCurrentCoordinates(39.33, -120.18);
+      expect(weatherOf(CURRENT_ID)).toBeUndefined();
+    });
+
+    it('waits for the locations store before restoring', async () => {
+      useLocationsStore.setState({ hasHydrated: false, locations: [makeHomeLocation()] });
+      await restore({ reno: renoEntry() });
+      expect(weatherOf('reno')).toBeUndefined();
+      // Pending entries are not lost by writes before the locations hydrate.
+      expect((await stored())?.state.byLocation.reno).toBeDefined();
+      useLocationsStore.setState({ hasHydrated: true, locations: [makeHomeLocation(), reno] });
+      expect(weatherOf('reno')?.lastUpdated).toBeNull();
+      expect(weatherOf('reno')?.forecast).toEqual([day(50)]);
+    });
+
+    it('loads units from a version 1 state (units only)', async () => {
+      await restore({}, 'h', 1);
+      expect(useWeatherStore.getState().units).toBe('h');
+    });
+
+    it('does not persist a selected moved location\'s stale data', async () => {
+      useLocationsStore.setState({
+        locations: [makeHomeLocation(), { ...makeCurrentLocation(), lat: 39.5, lon: -119.8 }],
+        selectedId: CURRENT_ID,
+      });
+      await useWeatherStore.getState().fetchLocation(useLocationsStore.getState().locations[1]);
+      expect((await stored())?.state.byLocation[CURRENT_ID]).toBeDefined();
+      useLocationsStore.getState().setCurrentCoordinates(39.33, -120.18);
+      expect(weatherOf(CURRENT_ID).current).not.toBeNull();
+      expect((await stored())?.state.byLocation[CURRENT_ID]).toBeUndefined();
+    });
+
+    it('does not persist data in other units than the current setting', async () => {
+      await useWeatherStore.getState().fetchLocation(reno);
+      mockApi.getCurrentObservation.mockImplementation(() => new Promise(() => {}));
+      useWeatherStore.getState().setUnits('m');
+      expect((await stored())?.state.byLocation.reno).toBeUndefined();
     });
   });
 });

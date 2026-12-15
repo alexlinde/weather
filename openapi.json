@@ -1179,7 +1179,7 @@
     "/api/config": {
       "get": {
         "summary": "Api Config",
-        "description": "Return frontend configuration (basemap tile API keys, default station).",
+        "description": "Return frontend configuration (basemap tile API keys, default station,\nminimum supported native app version).",
         "operationId": "api_config_api_config_get",
         "responses": {
           "200": {

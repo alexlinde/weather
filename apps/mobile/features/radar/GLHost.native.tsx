@@ -2,6 +2,7 @@
  * Native GL host (iOS/Android): an expo-gl GLView whose context drives an
  * expo-three renderer. Native uses this; web uses GLHost.tsx (a WebGL2 canvas).
  */
+import * as Sentry from '@sentry/react-native';
 import { PixelRatio } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -12,9 +13,11 @@ import type * as THREE from 'three';
 import type { GLHostProps } from './glHostTypes';
 
 export function GLHost({ onCreated, style }: GLHostProps) {
+  // Masked in Sentry error replays: the map is centred on the user's location.
   return (
+    <Sentry.Mask style={style}>
     <GLView
-      style={style}
+      style={{ flex: 1 }}
       onContextCreate={(gl: ExpoWebGLRenderingContext) => {
         const pixelRatio = PixelRatio.get();
         const bufW = gl.drawingBufferWidth;
@@ -34,5 +37,6 @@ export function GLHost({ onCreated, style }: GLHostProps) {
         });
       }}
     />
+    </Sentry.Mask>
   );
 }

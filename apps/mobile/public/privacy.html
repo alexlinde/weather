@@ -17,7 +17,7 @@
 <h1>Wx Privacy Policy</h1>
 <p class="muted">Last updated December 15, 2026</p>
 
-<p>Wx is a weather and radar app. It has no accounts, no ads, no analytics and no tracking. This page explains the little data it handles and why.</p>
+<p>Wx is a weather and radar app. It has no accounts, no ads and no tracking. It does send crash and error reports, so problems can be found and fixed. This page explains the little data it handles and why.</p>
 
 <h2>Location</h2>
 <ul>
@@ -31,6 +31,14 @@
   <li>If you turn on push alerts, Wx sends the server your device's push token and the coordinates and names of your saved locations, so it can notify you of weather warnings there.</li>
   <li>These are kept only while alerts are on. Turning alerts off removes them; after you uninstall the app they are removed as soon as Apple reports the app is gone. Records of which alerts were sent are deleted a day after the alert ends.</li>
   <li>Notifications are delivered through Expo's push service and Apple Push Notification service.</li>
+</ul>
+
+<h2>Crash and error reports</h2>
+<ul>
+  <li>When the app crashes or hits an error, it sends a diagnostic report to Sentry (sentry.io), an error-monitoring service. A small sample of app sessions also sends timing data (how long screens and requests take).</li>
+  <li>A report contains technical details only: device model and operating system version, the app version, the error and its stack trace, and breadcrumbs of the screens visited and requests made just before it. Coordinates are removed from the request addresses before a report is sent.</li>
+  <li>On iPhone a report may include a short screen recording of the moments before the error. All text and images in it are masked, so it shows the layout of the screens, not what was on them.</li>
+  <li>Reports contain no name, email, account, saved locations or other personal data, and Wx asks Sentry not to store your IP address. They are used only to fix bugs.</li>
 </ul>
 
 <h2>Weather data providers</h2>

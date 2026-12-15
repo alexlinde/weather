@@ -57,12 +57,15 @@ Builds have `channel`s in `eas.json` (development / preview / production) and `r
 same runtime version.
 
 ```bash
-EXPO_PUBLIC_API_URL=https://wx.somefamilies.com eas update --channel production --environment production --platform ios --message "what changed"
+EXPO_PUBLIC_API_URL=https://wx.somefamilies.com \
+EXPO_PUBLIC_SENTRY_DSN=https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120 \
+eas update --channel production --environment production --platform ios --message "what changed"
+npx @sentry/expo-upload-sourcemaps dist    # source maps for this update (see Crash reporting)
 ```
 
-**Always set `EXPO_PUBLIC_API_URL`**: `eas update` does not read the build profile's `env` in `eas.json`, there is no
-`apps/mobile/.env`, and without it the bundle falls back to `http://localhost:8000` on native (every phone loses the
-backend). Check before trusting a publish: `grep -a -c wx.somefamilies.com apps/mobile/dist/_expo/static/js/ios/*.hbc`.
+**Always set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SENTRY_DSN`**: `eas update` does not read the build profile's `env` in `eas.json`, there is no
+`apps/mobile/.env`, and without them the bundle falls back to `http://localhost:8000` on native (every phone loses the
+backend) and crash reporting is off for everyone on the update. Check before trusting a publish: `grep -a -c wx.somefamilies.com apps/mobile/dist/_expo/static/js/ios/*.hbc`.
 `--environment` is required with `--non-interactive`.
 
 A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the
@@ -72,6 +75,50 @@ background, shown on the following start). A **new build is required** when you:
 - bump the runtime version (change `version` in `app.json`): old builds then stop receiving updates, by design.
 
 If an update uses a native API the installed build lacks it will crash: when in doubt, bump `version` and rebuild.
+
+## Crash reporting (Sentry)
+
+Project `somefamilies/wx-mobile` (https://sentry.io). The app reports crashes, JS errors, render errors (the root
+`ErrorBoundary`), 10 % of navigations as traces, logs, and a masked replay of the ~minute before an error. The DSN is public
+and set in `eas.json` `env` (`EXPO_PUBLIC_SENTRY_DSN`) for the `development-device`, `preview` and `production` builds; the
+simulator profile, local dev, tests and the web export have none, so Sentry is off there. The `@sentry/react-native/expo`
+plugin in `app.json` is native config: the first build with it needs a new binary (bump `version`), not an OTA update.
+
+**Readable stack traces need `SENTRY_AUTH_TOKEN`** (source maps + dSYMs). Until it exists, builds still succeed
+(`SENTRY_ALLOW_FAILURE=true` in `eas.json` turns the failed upload into a warning in the build log) and Sentry shows
+minified frames. One-time setup (owner):
+
+1. Sentry → Settings → Developer Settings → **Organization Tokens** (`somefamilies`) → Create token, name it `eas-builds`.
+   Organization tokens get the CI scope (`org:ci`), which covers release, source map and debug-file uploads. (A personal
+   token works too if it has `project:releases` and `org:read`.)
+   Copy it once; never commit it or paste it into chat.
+2. Store it in EAS for the environments of the release builds (`production`, `preview`; `development-device` is a Debug
+   build, which never uploads: Metro symbolicates there):
+   ```bash
+   cd apps/mobile
+   eas env:create --name SENTRY_AUTH_TOKEN --value <token> --visibility secret --environment production --environment preview
+   ```
+   `secret` values never leave Expo's servers: fine for EAS Build, but they cannot be pulled for the local OTA upload below.
+3. For OTA uploads, also put it in `apps/mobile/.env.local` (git-ignored by `.env*.local`):
+   `SENTRY_AUTH_TOKEN=<token>`. `npx @sentry/expo-upload-sourcemaps dist` reads it from there.
+
+Check: the next `eas build` log's Xcode phases show `sentry-cli` upload output instead of `warning: sentry-cli` lines, and
+Sentry → wx-mobile → Settings → Source Maps / Debug Files list the new build.
+
+**OTA updates**: right after `eas update` (which writes `apps/mobile/dist`), run from `apps/mobile`
+`npx @sentry/expo-upload-sourcemaps dist`. The uploaded maps match by Debug ID and have no release, which is expected
+(an update applies to several builds). Events from an update carry `expo.updates.update_id` / `expo.updates.channel`
+tags; the environment is the update channel (`production`, `preview`, `development-device`).
+
+Release / dist are the SDK defaults: `com.somefamilies.weather@<version>+<build number>`, the same values the EAS upload
+uses. Optional: connect Sentry in the Expo dashboard (Account settings → Connections) to see issues per deployment.
+
+## Forcing an update
+
+Old builds are not supported (no backward compatibility). Bump `expo.version` in `apps/mobile/app.json` for every TestFlight release.
+To force testers onto a build, set `MIN_APP_VERSION=<version>` (dotted numeric, e.g. `1.2.0`) in `/opt/weather/.env` on the VM and restart
+the backend; `/api/config` then returns `minAppVersion` and older native builds show a blocking "Update required" screen on launch / foreground
+(web is never gated). Unset or empty turns it off; a malformed value is logged and ignored.
 
 ## Push alerts
 

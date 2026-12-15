@@ -12,6 +12,9 @@ allowBuilds:
   # Optional jest-haste-map dependency; ships prebuilt platform binaries, so its
   # install script is not needed (pnpm 11 errors on unreviewed build scripts).
   '@parcel/watcher': false
+  # @sentry/react-native's CLI (source map / dSYM upload during EAS builds):
+  # its install script fetches or verifies the platform binary.
+  '@sentry/cli': true
 
 minimumReleaseAgeExclude:
   - expo-dev-client@58.0.23

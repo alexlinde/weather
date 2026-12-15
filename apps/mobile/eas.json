@@ -21,21 +21,27 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
+        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120",
+        "SENTRY_ALLOW_FAILURE": "true"
       },
       "channel": "development-device"
     },
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
+        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120",
+        "SENTRY_ALLOW_FAILURE": "true"
       },
       "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com"
+        "EXPO_PUBLIC_API_URL": "https://wx.somefamilies.com",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120",
+        "SENTRY_ALLOW_FAILURE": "true"
       },
       "channel": "production"
     }

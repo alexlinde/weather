@@ -59,9 +59,16 @@ jest.mock('../locations/components/LocationHeader', () => mockStub('LocationHead
 jest.mock('../alerts/components/AlertRows', () => mockStub('AlertRows'));
 jest.mock('../nowcast/components/NowcastCard', () => mockStub('NowcastCard'));
 jest.mock('../hourly/components/HourlySection', () => mockStub('HourlySection'));
+jest.mock('./weather.api');
 jest.mock('../alerts/usePointAlerts', () => ({ usePointAlerts: () => [], usePointAlertsUnavailable: () => false }));
 
 import WeatherScreen from '../../app/index';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as weatherApi from './weather.api';
+import { WEATHER_STORAGE_KEY } from './weather.store';
+
+// The store's own fetch, before the suites below stub it.
+const realFetchLocation = useWeatherStore.getState().fetchLocation;
 
 const day: ForecastDay = {
   dayOfWeek: 'Saturday',
@@ -328,5 +335,50 @@ describe('current location without a fix', () => {
     await render(<WeatherScreen />);
     expect(screen.queryByTestId('current-location-pending')).toBeNull();
     expect(screen.getByTestId('radar-map')).toBeTruthy();
+  });
+});
+
+describe('offline cold start', () => {
+  it('shows the restored weather with the error banner, not the full-screen error', async () => {
+    const now = Date.now();
+    useLocationsStore.setState({
+      locations: makeDefaultLocations().map((l) => (l.id === HOME_ID ? { ...l, lat: 39.34, lon: -120.23 } : l)),
+    });
+    useWeatherStore.setState({ hasHydrated: false, byLocation: {}, fetchLocation: realFetchLocation });
+    const current = {
+      stationId: 'KCATRUCK306', neighborhood: 'Tahoe Donner', observationTime: '2026-12-12T10:00:00Z',
+      observationEpoch: Math.floor(now / 1000) - 3 * 3600, lat: 39.34, lon: -120.23, temp: 30, feelsLike: 25,
+      dewPoint: 20, humidity: 60, pressure: 30.1, precipRate: 0, precipTotal: 0, windSpeed: 5, windDir: 180,
+      windGust: 8, uv: 1, solarRadiation: 100, units: 'e', distanceMi: null,
+    };
+    await AsyncStorage.setItem(
+      WEATHER_STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        state: {
+          units: 'e',
+          byLocation: {
+            home: { current, forecast: [day], history: [], units: 'e', fetchedAt: now - 3 * 3600_000, coords: { lat: 39.34, lon: -120.23 } },
+          },
+        },
+      }),
+    );
+    await useWeatherStore.persist.rehydrate();
+    const offline = new Error('Network request failed');
+    jest.mocked(weatherApi.getCurrentObservation).mockRejectedValue(offline);
+    jest.mocked(weatherApi.getForecast).mockRejectedValue(offline);
+
+    await render(<WeatherScreen />);
+    // The mount fetch runs (restored data is not fresh) and fails.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(weatherApi.getCurrentObservation).toHaveBeenCalled();
+    expect(screen.getByTestId('weather-screen')).toBeTruthy();
+    expect(screen.getByTestId('hero-module')).toBeTruthy();
+    expect(screen.getByTestId('forecast-list')).toBeTruthy();
+    expect(screen.getByTestId('location-error-banner')).toHaveTextContent('Network request failed');
+    expect(screen.queryByTestId('error-message')).toBeNull();
+    expect(screen.queryByTestId('loading-indicator')).toBeNull();
   });
 });

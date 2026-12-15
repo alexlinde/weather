@@ -7,12 +7,16 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "jest --watchAll=false"
+    "test": "jest --watchAll=false",
+    "release:ios": "node scripts/release-ios.mjs",
+    "version:minor": "node scripts/release-ios.mjs minor",
+    "version:patch": "node scripts/release-ios.mjs patch",
+    "version:major": "node scripts/release-ios.mjs major"
   },
   "jest": {
     "preset": "jest-expo",
     "transformIgnorePatterns": [
-      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|react-native-svg|react-native-gesture-handler|expo-gl|expo-three|three))",
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry|native-base|react-native-svg|react-native-gesture-handler|expo-gl|expo-three|three))",
       "/node_modules/react-native-reanimated/plugin/"
     ],
     "moduleNameMapper": {
@@ -24,6 +28,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/slider": "5.2.1",
+    "@sentry/react-native": "~8.39.0",
     "@weather-cloud/shared": "workspace:*",
     "expo": "~58.1.3",
     "expo-asset": "~58.0.21",
@@ -74,5 +79,12 @@
     "test-renderer": "^1.3.3",
     "typescript": "~6.0.3"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "install": {
+      "exclude": [
+        "@sentry/react-native"
+      ]
+    }
+  }
 }

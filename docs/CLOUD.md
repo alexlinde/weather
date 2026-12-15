@@ -254,6 +254,25 @@ History: on the original `e2-medium` (4 GB, no swap) the seed peaked at ~3.4 GB 
 
 The VM is now an `e2-highmem-2`, which costs more than the former `e2-standard-2` (~$50/month running continuously; ~$25 for the `e2-medium` before that): check current GCE pricing. Use `./deploy.sh stop` to stop the VM when not needed (no compute charges while stopped; the static IP incurs a small charge of ~$7/month when not attached to a running VM).
 
+## Monitoring
+
+Backend errors, traces and logs go to Sentry project `somefamilies/wx-server` (`backend/observability.py`,
+sentry-sdk 3.x). It is off unless `SENTRY_DSN` is set, so **`/opt/weather/.env` on the VM needs `SENTRY_DSN`**
+(project settings → Client Keys; not committed). `SENTRY_ENVIRONMENT` defaults to `production` (`development` with
+`DEV_MODE=1`); the release is `SENTRY_RELEASE` or `GIT_SHA`, which `cloudbuild.yaml` bakes into the image as the
+short commit sha (late `ARG`, so the layer cache is unaffected).
+
+- Errors: unhandled exceptions and HTTP 5xx (FastAPI integration default is 500-599; 4xx and upstream 404s are not
+  reported). `logger.exception` / `ERROR` records become issues, which covers the push poller, forecast-log poller,
+  periodic refresh and seeding (they all catch and log).
+- Logs: `WARNING` and above are sent as Sentry logs; `INFO` is only a breadcrumb.
+- Traces: development 100%; production 10% of `/api/weather/*`, `/api/alerts/*`, `/api/push/*`,
+  `/api/radar/nowcast`, 0% of everything else (radar tiles, `*-raw`, overview, motion, `/api/basemap/*`, static
+  files, `/health`).
+- No PII: user info, IPs and request bodies are not collected (`data_collection`).
+- The pollers are interval loops, not scheduled jobs; Sentry Cron Monitors could watch them (check-in per
+  successful poll) but are not set up.
+
 ## Troubleshooting
 
 **App not responding after deploy:**

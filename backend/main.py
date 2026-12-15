@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -49,6 +50,10 @@ try:
     load_dotenv(Path(__file__).parent.parent / ".env")
 except ImportError:
     pass
+
+from .observability import init_sentry  # noqa: E402
+
+init_sentry()  # no-op unless SENTRY_DSN is set
 
 
 # ── Lifespan: migrate legacy cache, evict stale files, seed frames ───────────
@@ -632,13 +637,33 @@ async def radar_refresh():
     return {"status": "refreshed", "frames": count}
 
 
+_VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
+_warned_min_version: set[str] = set()
+
+
+def min_app_version() -> str | None:
+    """MIN_APP_VERSION as a dotted numeric version, else None (unset, empty or
+    malformed; a malformed value is logged once and ignored)."""
+    raw = os.getenv("MIN_APP_VERSION", "").strip()
+    if not raw:
+        return None
+    if not _VERSION_RE.match(raw):
+        if raw not in _warned_min_version:
+            _warned_min_version.add(raw)
+            logger.warning("Ignoring malformed MIN_APP_VERSION=%r (expected e.g. 1.2.0)", raw)
+        return None
+    return raw
+
+
 @app.get("/api/config")
 async def api_config():
-    """Return frontend configuration (basemap tile API keys, default station)."""
+    """Return frontend configuration (basemap tile API keys, default station,
+    minimum supported native app version)."""
     return {
         "stadia_api_key": os.getenv("STADIA_API_KEY", ""),
         "maptiler_api_key": os.getenv("MAPTILER_API_KEY", ""),
         "default_station": os.getenv("WU_DEFAULT_STATION", "KCATRUCK306"),
+        "minAppVersion": min_app_version(),
     }
 
 

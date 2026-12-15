@@ -34,6 +34,11 @@ ENV DATA_DIR=/data
 ENV MALLOC_ARENA_MAX=2 \
     MALLOC_MMAP_THRESHOLD_=1048576
 
+# Commit sha as the Sentry release (cloudbuild.yaml passes the short sha). Declared last so a new sha
+# only invalidates this tiny layer, not the dependency installs or the web export above.
+ARG GIT_SHA=
+ENV GIT_SHA=${GIT_SHA}
+
 EXPOSE 8080
 
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8080"]

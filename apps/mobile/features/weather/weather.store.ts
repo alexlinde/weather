@@ -1,8 +1,17 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { z } from 'zod';
 import { getPersistStorage } from '../../shared/lib/persist-storage';
 import { isStaleInFlight } from '../../shared/lib/fetchWithTimeout';
-import type { CurrentObservation, ForecastDay, HistoryDay } from '@weather-cloud/shared';
+import {
+  CurrentObservationSchema,
+  ForecastDaySchema,
+  HistoryDaySchema,
+  UnitsSchema,
+  type CurrentObservation,
+  type ForecastDay,
+  type HistoryDay,
+} from '@weather-cloud/shared';
 import { getCurrentObservation, getForecast, getHistory, type CurrentQuery } from './weather.api';
 import { isUnits, type Units } from './weather.utils';
 import {
@@ -21,6 +30,8 @@ export const LOADING_RETRY_AFTER_MS = 10_000;
 export const ERROR_RETRY_MS = 30_000;
 
 export const WEATHER_STORAGE_KEY = 'weather.prefs';
+/** Persisted weather older than this is not restored on launch. */
+export const RESTORE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface LocationWeather {
   current: CurrentObservation | null;
@@ -31,8 +42,16 @@ export interface LocationWeather {
   loading: boolean;
   /** Set when the current observation could not be loaded. Prior data is kept. */
   error: string | null;
-  /** Epoch ms of the last successful current-observation load; null = never / stale. */
+  /** Epoch ms of the last successful current-observation load; null = never / stale (restored data is stale). */
   lastUpdated: number | null;
+  /** Epoch ms when data (current or forecast) last loaded; kept on restore (age cap). */
+  fetchedAt: number | null;
+  /**
+   * Coordinates the data was fetched for (the location's, else the observation's); null when
+   * unknown or no longer valid (a moved location's stale data). Only entries with coordinates
+   * are persisted, and restored only while the location still has exactly these coordinates.
+   */
+  coords: { lat: number; lon: number } | null;
 }
 
 export const EMPTY_LOCATION_WEATHER: LocationWeather = {
@@ -43,6 +62,8 @@ export const EMPTY_LOCATION_WEATHER: LocationWeather = {
   loading: false,
   error: null,
   lastUpdated: null,
+  fetchedAt: null,
+  coords: null,
 };
 
 export interface FetchLocationOptions {
@@ -202,6 +223,7 @@ export const useWeatherStore = create<WeatherState>()(
           const forecast = forecastRes.status === 'fulfilled' ? forecastRes.value : keep.forecast;
           const gotAnything = current !== null || forecastRes.status === 'fulfilled';
 
+          const coords = lat !== null && lon !== null ? { lat, lon } : null;
           if (current) {
             patch(id, {
               current,
@@ -211,6 +233,8 @@ export const useWeatherStore = create<WeatherState>()(
               loading: false,
               error: null,
               lastUpdated: Date.now(),
+              fetchedAt: Date.now(),
+              coords,
             });
           } else if (gotAnything) {
             // Current failed but the forecast loaded: show it, keep the error,
@@ -222,6 +246,8 @@ export const useWeatherStore = create<WeatherState>()(
               units,
               loading: false,
               error: currentError,
+              fetchedAt: Date.now(),
+              coords,
             });
           } else {
             patch(id, { loading: false, error: currentError });
@@ -248,20 +274,135 @@ export const useWeatherStore = create<WeatherState>()(
     },
     {
       name: WEATHER_STORAGE_KEY,
-      version: 1,
+      // 2: per-location data persisted (1 held only `units`; its `units` still loads).
+      version: 2,
       storage: createJSONStorage(getPersistStorage),
-      partialize: (s) => ({ units: s.units }),
+      partialize: (s): PersistedWeather => ({ units: s.units, byLocation: persistableEntries(s) }),
+      // Accept any version: `units` is read the same way, `byLocation` is validated entry by entry.
+      migrate: (persisted) => persisted as PersistedWeather,
       merge: (persisted, current) => {
-        const u = (persisted as { units?: unknown } | undefined)?.units;
+        const p = (typeof persisted === 'object' && persisted !== null ? persisted : {}) as {
+          units?: unknown;
+          byLocation?: unknown;
+        };
         // Unknown persisted values fall back to the default ('e').
-        return { ...current, units: isUnits(u) ? u : current.units };
+        const units = isUnits(p.units) ? p.units : current.units;
+        pendingRestore = validRestoredEntries(p.byLocation, units, Date.now());
+        return { ...current, units };
       },
       onRehydrateStorage: () => () => {
         useWeatherStore.setState({ hasHydrated: true });
+        applyPendingRestore();
       },
     },
   ),
 );
+
+// ---------------------------------------------------------------------------
+// Persisted per-location data (offline cold start)
+// ---------------------------------------------------------------------------
+
+const CoordsSchema = z.object({ lat: z.number(), lon: z.number() });
+
+/** One persisted location entry: data only, never loading / error / freshness state. */
+const PersistedEntrySchema = z.object({
+  current: CurrentObservationSchema.nullable(),
+  forecast: z.array(ForecastDaySchema),
+  history: z.array(HistoryDaySchema),
+  units: UnitsSchema,
+  fetchedAt: z.number(),
+  coords: CoordsSchema,
+});
+type PersistedEntry = z.infer<typeof PersistedEntrySchema>;
+
+interface PersistedWeather {
+  units: Units;
+  byLocation: Record<string, PersistedEntry>;
+}
+
+/**
+ * Restored entries waiting for the locations store: validated for shape, units and
+ * age in `merge`, checked against the saved locations once both stores have hydrated
+ * (`applyPendingRestore`). Null when there is nothing pending.
+ */
+let pendingRestore: Record<string, PersistedEntry> | null = null;
+
+/** Test helper: drop restored entries that have not been applied yet. */
+export function __resetPendingRestoreForTests(): void {
+  pendingRestore = null;
+}
+
+function sameCoords(a: { lat: number; lon: number }, lat: number | null, lon: number | null): boolean {
+  return lat !== null && lon !== null && Math.abs(a.lat - lat) < 1e-6 && Math.abs(a.lon - lon) < 1e-6;
+}
+
+/**
+ * The entries to persist: data in the global units, with known coordinates and less than
+ * `RESTORE_MAX_AGE_MS` old, for saved locations only (all ids while the locations store
+ * has not hydrated). Restored entries not yet applied are carried over unchanged.
+ */
+function persistableEntries(s: Pick<WeatherState, 'units' | 'byLocation'>): Record<string, PersistedEntry> {
+  const locations = useLocationsStore.getState();
+  const ids = locations.hasHydrated ? new Set(locations.locations.map((l) => l.id)) : null;
+  const now = Date.now();
+  const out: Record<string, PersistedEntry> = { ...(pendingRestore ?? {}) };
+  for (const [id, w] of Object.entries(s.byLocation)) {
+    if (ids && !ids.has(id)) continue;
+    if (w.units !== s.units || w.coords === null || w.fetchedAt === null) continue;
+    if (now - w.fetchedAt > RESTORE_MAX_AGE_MS) continue;
+    if (w.current === null && w.forecast.length === 0) continue;
+    out[id] = {
+      current: w.current,
+      forecast: w.forecast,
+      history: w.history,
+      units: w.units,
+      fetchedAt: w.fetchedAt,
+      coords: w.coords,
+    };
+  }
+  return out;
+}
+
+/** Persisted entries that parse, are in `units` and are at most `RESTORE_MAX_AGE_MS` old. */
+export function validRestoredEntries(raw: unknown, units: Units, now: number): Record<string, PersistedEntry> {
+  const out: Record<string, PersistedEntry> = {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw)) {
+    const parsed = PersistedEntrySchema.safeParse(value);
+    if (!parsed.success) continue;
+    const e = parsed.data;
+    if (e.units !== units) continue;
+    if (now - e.fetchedAt > RESTORE_MAX_AGE_MS || e.fetchedAt > now + 60_000) continue;
+    if (e.current === null && e.forecast.length === 0) continue;
+    out[id] = e;
+  }
+  return out;
+}
+
+/**
+ * Once both persisted stores have hydrated: restore pending entries for saved
+ * locations whose coordinates are still exactly the ones the data was fetched
+ * for (a removed or moved location never shows another place's weather). Restored
+ * data is never fresh (`lastUpdated` null): the first fetch always refetches.
+ */
+function applyPendingRestore(): void {
+  if (pendingRestore === null) return;
+  if (!useWeatherStore.getState().hasHydrated || !useLocationsStore.getState().hasHydrated) return;
+  const pending = pendingRestore;
+  pendingRestore = null;
+  const state = useWeatherStore.getState();
+  const byLocation = { ...state.byLocation };
+  let changed = false;
+  for (const location of useLocationsStore.getState().locations) {
+    const e = pending[location.id];
+    if (!e || byLocation[location.id]) continue; // a fetch already owns it
+    if (e.units !== state.units || !sameCoords(e.coords, location.lat, location.lon)) continue;
+    byLocation[location.id] = { ...EMPTY_LOCATION_WEATHER, ...e, lastUpdated: null };
+    changed = true;
+  }
+  // Also persists again, without the dropped entries.
+  useWeatherStore.setState(changed ? { byLocation } : {});
+}
 
 /** Ids whose coordinates moved (both before and after known, and different); a first fill-in is not a move. */
 export function movedLocationIds(prev: readonly SavedLocation[], next: readonly SavedLocation[]): string[] {
@@ -281,6 +422,7 @@ export function movedLocationIds(prev: readonly SavedLocation[], next: readonly 
 // and its data is dropped, or, while it is selected, kept on screen only as
 // stale (lastUpdated null) until the refetch that the mover starts lands.
 useLocationsStore.subscribe((state, prev) => {
+  if (state.hasHydrated && !prev.hasHydrated) applyPendingRestore();
   if (state.locations === prev.locations) return;
   const ids = new Set(state.locations.map((l) => l.id));
   const byLocation = useWeatherStore.getState().byLocation;
@@ -289,6 +431,15 @@ useLocationsStore.subscribe((state, prev) => {
     if (!ids.has(id)) removed.push(id);
   }
   const moved = movedLocationIds(prev.locations, state.locations);
+  // Data fetched for other coordinates than the location's now (e.g. the current
+  // location's first fix this session, after data restored for an older fix that
+  // was not persisted) counts as moved too.
+  for (const l of state.locations) {
+    const coords = byLocation[l.id]?.coords;
+    if (coords && l.lat !== null && l.lon !== null && !sameCoords(coords, l.lat, l.lon) && !moved.includes(l.id)) {
+      moved.push(l.id);
+    }
+  }
   if (removed.length === 0 && moved.length === 0) return;
   const next = { ...byLocation };
   for (const id of [...removed, ...moved]) {
@@ -299,7 +450,8 @@ useLocationsStore.subscribe((state, prev) => {
   for (const id of moved) {
     const entry = next[id];
     if (!entry) continue;
-    if (id === state.selectedId) next[id] = { ...entry, loading: false, lastUpdated: null };
+    // coords null: the old place's data is neither persisted nor re-checked.
+    if (id === state.selectedId) next[id] = { ...entry, loading: false, lastUpdated: null, coords: null };
     else delete next[id];
   }
   useWeatherStore.setState({ byLocation: next });

@@ -152,7 +152,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 
 ## Key files
 
-- `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`), persisted global `units` (`'e' | 'm' | 'h'` = Imperial / Metric / British, picked in Settings via `setUnits`; unknown persisted values load as `'e'`), `hasHydrated`
+- `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`, data persisted for offline start, see Network resilience), persisted global `units` (`'e' | 'm' | 'h'` = Imperial / Metric / British, picked in Settings via `setUnits`; unknown persisted values load as `'e'`), `hasHydrated`
 - `features/weather/useSelectedLocationWeather.ts` — selected location + its weather + render units
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home, current location, added), selection, `onboarded`
@@ -233,6 +233,30 @@ The backend must be running (`pnpm dev:backend`, :8000). Web defaults to same or
   documented sizes, but it grows every rem-based margin and height on iOS at once: an owner decision, not done.
 - Jest's React Native preset reports `fontScale: 2`, so `useDenseFontScale()` is at its cap (1.2) in tests unless `useWindowDimensions` is mocked.
 
+## Forced update (min app version)
+
+`features/updates/`: on native only, `UpdateGate` (wraps the Stack in `app/_layout.tsx`) fetches `/api/config` on launch and on
+foreground (`useUpdateRequired`; its own single `apiFetch`, separate from the radar controller's retrying config load) and compares
+`Constants.expoConfig.version` with `minAppVersion` (`compareVersions` in `version.utils.ts`, numeric dotted, missing parts = 0).
+Older → `UpdateRequiredScreen` replaces the app (blocking, "Open TestFlight": `itms-beta://`, falling back to the TestFlight web
+page). A failed fetch, a null minimum or web never blocks. Backend: env `MIN_APP_VERSION` (docs/IOS.md → Forcing an update).
+
+## Monitoring (Sentry)
+
+`@sentry/react-native` 8.39 (newer than Expo 58's pinned 8.28: that one can't find expo-router 58's navigation ref; `expo.install.exclude`
+in `package.json` keeps `expo install --check` quiet). `shared/lib/sentry.ts` (imported first by `app/_layout.tsx`) calls `Sentry.init` only
+when `EXPO_PUBLIC_SENTRY_DSN` is set (eas.json device profiles; not tests / local dev / web export) and never in the web export's Node render.
+Root layout: `Sentry.wrap(RootLayout)` and `export const ErrorBoundary = Sentry.wrapExpoRouterErrorBoundary(...)` (render errors show
+Expo Router's Retry screen and are reported). `expoRouterIntegration` traces navigation; traces 1.0 in dev / 0.1 in prod; `sendDefaultPii: false`;
+logs on (console capture included); environment = dev ? `development` : the EAS Update channel. Replay: native only, errors only (`replaysOnErrorSampleRate` 1,
+session 0), default full masking, and the radar GL view is wrapped in `Sentry.Mask` (`GLHost.native.tsx`; the map shows the user's location).
+`shared/lib/sentry.utils.ts` (pure, tested): `beforeSend` drops `TimeoutError` / `APIError` / `AbortError` (handled UI states), and lat / lon
+query values are replaced with `x` in breadcrumbs, spans, logs and request URLs. Web works (verified: an event reached somefamilies/wx-mobile) but
+is off in production because the Docker web build sets no DSN; web has no replay / feedback (`metro.config.js`) and no uploaded source maps.
+Metro: `getSentryExpoConfig` builds the base config, `withNativeWind` wraps it. The plugin `@sentry/react-native/expo` (app.json) is native config:
+a new build, not an OTA. Source map / dSYM upload, the auth token and OTA uploads: `docs/IOS.md` → Crash reporting. Tests never load the SDK
+(`sentry.utils.ts` has no SDK import); `@sentry` is in `transformIgnorePatterns` for any test that does.
+
 ## Network resilience
 
 - Every JSON request goes through `shared/lib/fetchWithTimeout.ts` (`fetchJson` / `fetchWithTimeout`, `DEFAULT_TIMEOUT_MS` 15 s
@@ -247,6 +271,10 @@ The backend must be running (`pnpm dev:backend`, :8000). Web defaults to same or
 - Dashboard: non-forced `fetchLocation` every `WEATHER_POLL_MS` (10 min) while focused; the full-screen loading state shows
   "Slow connection…" + Retry (`loading-retry-button`, forced) after 10 s (`LOADING_RETRY_AFTER_MS`). The full-screen error state (nothing loaded) retries non-forced every 30 s while
   focused (`ERROR_RETRY_MS`), with a "Retrying automatically" line under its Retry.
+- Offline cold start: `weather.store` persists each saved location's data (current, forecast, history, units, `fetchedAt`, `coords`;
+  ~6 KB a location; persist v2). Restore drops bad shapes (shared Zod schemas), other units, > 24 h (`RESTORE_MAX_AGE_MS`), removed
+  locations and moved ones (`coords` ≠ the location's, checked once both stores hydrate), and sets `lastUpdated` null so the first fetch
+  refetches; the hero's "3 h ago" marks it stale and a failed fetch shows the banner. Hourly, nowcast and alerts stay memory-only.
 - Radar `/api/config` and the product registry (`loadRegistry` resolves false on failure) retry with `retryWithBackoff`
   (`shared/lib/`, 2 s doubling to 60 s) until loaded, and at once on foreground.
 - A failed first point-alert load (error, `loadedAt` 0) shows one muted "Alerts unavailable" row in `AlertRows` (`alerts-unavailable`,
