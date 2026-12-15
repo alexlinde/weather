@@ -759,3 +759,32 @@ def test_locations_point_cache_hit_rounds_to_2_decimals(monkeypatch):
     assert len(calls) == 1
     c.get("/api/weather/locations/point?lat=39.35&lon=-120.17")
     assert len(calls) == 2
+
+
+# ── _weather_fetch: empty / non-JSON upstream bodies ─────────────────────────
+
+
+import httpx  # noqa: E402
+
+
+class _FakeClient:
+    def __init__(self, response):
+        self._response = response
+
+    async def get(self, url, params=None):
+        return self._response
+
+
+@pytest.mark.parametrize(
+    "response, status",
+    [
+        (httpx.Response(204), 404),
+        (httpx.Response(200, content=b""), 404),
+        (httpx.Response(200, content=b"<html>oops</html>"), 502),
+    ],
+)
+def test_weather_fetch_empty_or_invalid_body(monkeypatch, response, status):
+    monkeypatch.setattr(service, "_client", _FakeClient(response))
+    with pytest.raises(service.WeatherAPIError) as info:
+        asyncio.run(service._weather_fetch("https://example.invalid", {}))
+    assert info.value.status_code == status

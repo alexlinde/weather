@@ -72,7 +72,15 @@ async def _weather_fetch(url: str, params: dict[str, str]) -> Any:
         raise WeatherAPIError(
             f"HTTP {res.status_code} from Weather API: {body}", res.status_code
         )
-    return res.json()
+    # TWC answers 204 with an empty body when there is no data (e.g. a PWS that
+    # isn't reporting); treat that, and any non-JSON body, as an API error so
+    # callers' per-station fallbacks apply instead of a 500.
+    if res.status_code == 204 or not res.content:
+        raise WeatherAPIError("No data from Weather API.", 404)
+    try:
+        return res.json()
+    except ValueError as exc:
+        raise WeatherAPIError("Invalid JSON from Weather API.", 502) from exc
 
 
 # ── Current PWS observations ─────────────────────────────────────────────────
