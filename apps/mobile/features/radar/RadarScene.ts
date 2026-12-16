@@ -91,7 +91,7 @@ interface SceneOptions {
   camera: RadarCamera;
   apiBase: string;
   isMobile: boolean;
-  basemapTemplate: string;
+  basemapTemplate: string | null;
   requestRepaint: () => void;
   /** Called when tile/overview data finishes loading (readout re-sample). */
   onDataLoaded?: () => void;
@@ -723,7 +723,7 @@ export class RadarScene {
     this._basemapTemplate = opts.basemapTemplate;
   }
 
-  private _basemapTemplate: string;
+  private _basemapTemplate: string | null;
   private _onDataLoaded?: () => void;
 
   /**
@@ -871,7 +871,7 @@ export class RadarScene {
 
   private _theme: RadarGLTheme = radarGLTheme('dark');
 
-  setBasemapTemplate(template: string): void {
+  setBasemapTemplate(template: string | null): void {
     this._basemapTemplate = template;
     this._basemap?.setTemplate(template);
   }

@@ -68,6 +68,7 @@ export const SF_SYMBOLS: Readonly<Record<string, SFSymbol>> = {
   'skip-next': 'forward.frame.fill',
   navigation: 'location.north.line.fill',
   'crosshairs-gps': 'location',
+  'near-me': 'location.fill',
   crosshairs: 'scope',
   'layers-outline': 'square.3.layers.3d',
   'information-outline': 'info.circle',

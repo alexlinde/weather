@@ -38,6 +38,16 @@ describe('computeLocationMarkers', () => {
     expect(high.find((x) => x.id === 'a')?.showLabel).toBe(true);
   });
 
+  it('never labels the current location, selected or zoomed in', () => {
+    const withCurrent = [...locs, loc('current', 'Current location', 39, -99)];
+    for (const zoom of [LABEL_MIN_ZOOM - 1, LABEL_MIN_ZOOM + 3]) {
+      const m = computeLocationMarkers(withCurrent, 'current', project, zoom).find((x) => x.id === 'current')!;
+      expect(m).toMatchObject({ current: true, selected: true, showLabel: false });
+    }
+    const home = computeLocationMarkers(withCurrent, 'current', project, 10).find((x) => x.id === 'home')!;
+    expect(home.current).toBe(false);
+  });
+
   it('puts the selected marker last so it draws on top', () => {
     const m = computeLocationMarkers(locs, 'home', project, 10);
     expect(m[m.length - 1].id).toBe('home');

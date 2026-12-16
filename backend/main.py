@@ -103,6 +103,9 @@ async def lifespan(app: FastAPI):
     from . import disk_cache, pipeline
 
     disk_cache.migrate_legacy_cache()
+    if not os.getenv("MAPTILER_API_KEY"):
+        # Required: the app has no fallback basemap source and draws radar over a blank map.
+        logger.error("MAPTILER_API_KEY is not set: the radar map will have no basemap")
     # In dev mode we keep whatever is on disk (often old sample data) and never
     # touch S3, so skip age-based eviction that would wipe the cached frames.
     if not DEV_MODE:

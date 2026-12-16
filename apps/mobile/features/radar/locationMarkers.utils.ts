@@ -10,6 +10,8 @@ export interface LocationMarker {
   x: number;
   y: number;
   selected: boolean;
+  /** The built-in device location: an arrow pin, never a text label. */
+  current: boolean;
   /** Whether to draw the text label next to the dot. */
   showLabel: boolean;
 }
@@ -26,7 +28,8 @@ export function shortLabel(name: string): string {
 /**
  * Markers for the locations that have coordinates and project inside the
  * viewport. The selected location is always labelled and sorted last, so it
- * draws on top.
+ * draws on top. The current location is never labelled ("Current location"
+ * truncated to "Current loca…"): its arrow pin identifies it.
  */
 export function computeLocationMarkers(
   locations: readonly SavedLocation[],
@@ -40,13 +43,15 @@ export function computeLocationMarkers(
     const pt = project(loc.lon, loc.lat);
     if (!pt) continue;
     const selected = loc.id === selectedId;
+    const current = loc.isCurrent;
     out.push({
       id: loc.id,
       label: shortLabel(loc.name),
       x: pt.x,
       y: pt.y,
       selected,
-      showLabel: selected || zoom >= LABEL_MIN_ZOOM,
+      current,
+      showLabel: !current && (selected || zoom >= LABEL_MIN_ZOOM),
     });
   }
   return out.sort((a, b) => Number(a.selected) - Number(b.selected));

@@ -64,13 +64,12 @@ describe('basemapUrlTemplate', () => {
     expect(basemapUrlTemplate(cfg, 'dark', 'https://wx.example')).not.toContain('key=');
   });
 
-  it('keeps Carto direct (no proxy) without a key even when a proxy base is given', () => {
-    expect(basemapUrlTemplate(null, 'dark', 'https://wx.example')).toContain('basemaps.cartocdn.com/dark_all/');
-  });
-
-  it('falls back to Carto dark_all / light_all without a key', () => {
-    expect(basemapUrlTemplate(null, 'dark')).toContain('/dark_all/');
-    expect(basemapUrlTemplate(null, 'light')).toContain('/light_all/');
+  it('has no source until the config has loaded, and none without a key', () => {
+    const noKey = { maptiler_api_key: '', stadia_api_key: '', default_station: 'X' };
+    expect(basemapUrlTemplate(null, 'dark')).toBeNull();
+    expect(basemapUrlTemplate(null, 'light', 'https://wx.example')).toBeNull();
+    expect(basemapUrlTemplate(noKey, 'dark')).toBeNull();
+    expect(basemapUrlTemplate(noKey, 'light', 'https://wx.example')).toBeNull();
   });
 });
 
@@ -95,6 +94,19 @@ describe('BasemapLayer scheme swap', () => {
     expect(fresh.length).toBe(oldTextures.length);
     expect(fresh.every((t) => t.url.startsWith('light/'))).toBe(true);
     expect(layer.textureCount).toBe(fresh.length);
+  });
+
+  it('fetches nothing without a source, then loads once one is set', async () => {
+    const scene = new THREE.Scene();
+    const layer = new BasemapLayer(scene, { template: null, isMobile: false, requestRepaint: () => {} });
+    const cam = camera();
+    layer.update(cam);
+    expect(pending.length).toBe(0);
+    layer.setTemplate('dark/{z}/{x}/{y}');
+    layer.update(cam);
+    await flushLoads();
+    expect(created.length).toBeGreaterThan(0);
+    expect(created.every((t) => t.url.startsWith('dark/'))).toBe(true);
   });
 
   it('discards loads that finish after the swap', async () => {

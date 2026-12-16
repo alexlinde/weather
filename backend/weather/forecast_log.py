@@ -303,16 +303,32 @@ class Tracker:
             if nws.valid_station(sid) and isinstance(s, dict) and "lastRequested" in s:
                 self.stations[sid] = s
 
-    def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(
-                {"version": 1, "grids": self.grids, "stations": self.stations},
-                separators=(",", ":"),
-            )
+    def snapshot(self) -> str:
+        """tracked.json contents. Serialize on the event loop, where touch() mutates the dicts."""
+        return json.dumps(
+            {"version": 1, "grids": self.grids, "stations": self.stations},
+            separators=(",", ":"),
         )
-        os.replace(tmp, self.path)
+
+    def save(self, text: Optional[str] = None) -> None:
+        """Write tracked.json atomically. Concurrent saves (two /hourly requests at once) each use
+        their own temp file and are serialized: a shared ``tracked.tmp`` let one rename the other's
+        file away (FileNotFoundError on the second ``os.replace``)."""
+        if text is None:
+            text = self.snapshot()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with _io_lock:
+            fd, tmp = tempfile.mkstemp(prefix=f".{self.path.name}.", dir=self.path.parent)
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(text)
+                os.replace(tmp, self.path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
 
     @staticmethod
     def _cap(d: dict[str, dict[str, Any]]) -> None:
@@ -376,7 +392,7 @@ async def touch(gp: nws.GridPoint, station_id: Optional[str]) -> None:
     tracker = get_tracker()
     if tracker.touch(gp, station_id, time.time()):
         try:
-            await asyncio.to_thread(tracker.save)
+            await asyncio.to_thread(tracker.save, tracker.snapshot())
         except OSError:
             logger.exception("Could not save %s", tracker.path)
 

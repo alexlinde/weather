@@ -394,6 +394,20 @@ def test_tracker_touch_active_and_cap(tmp_path, monkeypatch):
     assert len(tracker.grids) == 2 and "OKX_2_2" in tracker.grids
 
 
+def test_tracker_concurrent_saves(tmp_path):
+    # Two /hourly requests saving at once once shared tracked.tmp: one rename moved the
+    # other's file away (Sentry WX-SERVER-4, FileNotFoundError).
+    from concurrent.futures import ThreadPoolExecutor
+
+    tracker = forecast_log.Tracker(tmp_path)
+    tracker.touch(GP, "KTEST1", time.time())
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: tracker.save(tracker.snapshot()), range(64)))
+    folder = tmp_path / "forecastlog"
+    assert [p.name for p in folder.iterdir()] == ["tracked.json"]
+    assert forecast_log.Tracker(tmp_path).active(time.time())[0] == [GP]
+
+
 def test_stats(tmp_path):
     forecast_log.write_issuance(tmp_path, GP, make_grid(), E0)
     forecast_log.merge_observations(tmp_path, "KTEST1", [obs("2026-12-11 23:45:00", "2026-12-12T07:45:00Z", 29)])

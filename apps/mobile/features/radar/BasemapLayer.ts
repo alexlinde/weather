@@ -22,27 +22,27 @@ function fallbackOrder(dz: number): number {
 }
 
 /**
- * Raster basemap per color scheme. Dark: MapTiler streets-v2-dark / Carto
- * dark_all. Light: MapTiler streets-v2-light (grayscale streets with place
- * labels; no green/yellow/blue land or water fills that would compete with the
- * radar colors) / Carto light_all.
+ * Raster basemap per color scheme: MapTiler streets-v2-dark / streets-v2-light
+ * (grayscale streets with place labels; no green/yellow/blue land or water
+ * fills that would compete with the radar colors). The backend's MapTiler key
+ * is required: there is no fallback source.
+ *
+ * Null (no tiles) until /api/config has loaded, and when it has no key. An
+ * earlier Carto fallback, used while the config loaded, flashed its "no API
+ * key" tiles on every cold start.
  */
 export function basemapUrlTemplate(
   config: RadarConfig | null,
   scheme: ColorScheme = 'dark',
   proxyBase?: string,
-): string {
-  if (config?.maptiler_api_key) {
-    const style = scheme === 'dark' ? 'streets-v2-dark' : 'streets-v2-light';
-    // Native sends no Origin header, which the origin-restricted MapTiler key
-    // rejects: go through the backend tile proxy (backend/basemap.py), which
-    // holds the key and sets the Origin. Web keeps direct MapTiler.
-    if (proxyBase) return `${proxyBase.replace(/\/+$/, '')}/api/basemap/${style}/{z}/{x}/{y}.png`;
-    return `https://api.maptiler.com/maps/${style}/{z}/{x}/{y}.png?key=${config.maptiler_api_key}`;
-  }
-  // No-key raster fallback (Carto may require a key now; see CLAUDE.md).
-  const carto = scheme === 'dark' ? 'dark_all' : 'light_all';
-  return `https://basemaps.cartocdn.com/${carto}/{z}/{x}/{y}.png`;
+): string | null {
+  if (!config?.maptiler_api_key) return null;
+  const style = scheme === 'dark' ? 'streets-v2-dark' : 'streets-v2-light';
+  // Native sends no Origin header, which the origin-restricted MapTiler key
+  // rejects: go through the backend tile proxy (backend/basemap.py), which
+  // holds the key and sets the Origin. Web keeps direct MapTiler.
+  if (proxyBase) return `${proxyBase.replace(/\/+$/, '')}/api/basemap/${style}/{z}/{x}/{y}.png`;
+  return `https://api.maptiler.com/maps/${style}/{z}/{x}/{y}.png?key=${config.maptiler_api_key}`;
 }
 
 function tileUrl(template: string, z: number, x: number, y: number): string {
@@ -74,7 +74,7 @@ function buildGroundQuad(z: number, x: number, y: number): THREE.BufferGeometry 
 
 export class BasemapLayer {
   private _scene: THREE.Scene;
-  private _template: string;
+  private _template: string | null;
   // Bumped on every clear; in-flight loads from an older generation are discarded.
   private _generation = 0;
   private _maxTextures: number;
@@ -98,7 +98,7 @@ export class BasemapLayer {
 
   constructor(
     scene: THREE.Scene,
-    opts: { template: string; isMobile: boolean; requestRepaint: () => void; tint?: number },
+    opts: { template: string | null; isMobile: boolean; requestRepaint: () => void; tint?: number },
   ) {
     this._scene = scene;
     this._template = opts.template;
@@ -114,14 +114,14 @@ export class BasemapLayer {
    * in-flight load of the old source is disposed / discarded; tiles of the new
    * source load for the current view on the next render.
    */
-  setTemplate(template: string): void {
+  setTemplate(template: string | null): void {
     if (template === this._template) return;
     this._template = template;
     this._clearAll();
     this._requestRepaint();
   }
 
-  get template(): string {
+  get template(): string | null {
     return this._template;
   }
 
@@ -277,13 +277,15 @@ export class BasemapLayer {
   }
 
   private async _load(z: number, x: number, y: number): Promise<void> {
+    if (!this._template) return; // source not known yet (config loading)
+    const template = this._template;
     const k = this._texKey(z, x, y);
     if (this._textures.has(k) || this._loading.has(k)) return;
     const failed = this._failed.get(k);
     if (failed && Date.now() < failed.retryAt) return;
     this._loading.add(k);
     const gen = this._generation;
-    const tex = await loadRasterTexture(tileUrl(this._template, z, x, y));
+    const tex = await loadRasterTexture(tileUrl(template, z, x, y));
     if (gen !== this._generation) {
       // Template changed (or layer disposed) while loading: drop the stale tile.
       tex?.dispose();

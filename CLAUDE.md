@@ -126,15 +126,15 @@ one (`fallbackFrom`, red icon on the hero station line). The station line and Se
 - Readout: tap drops a pin, long-press then drag moves it, web has a hover bar; value is sampled
   from loaded tile bytes (`RadarScene.sampleAt`), plus lat/lon and distance/bearing from the
   selected location.
-- Basemap (`BasemapLayer.ts`): MapTiler if `maptiler_api_key` is in `/api/config`, else Carto
-  (Carto now requires a key, so the fallback fails). Style per scheme: `streets-v2-dark` /
-  `streets-v2-light` (Carto `dark_all` / `light_all`), swapped at runtime with the app scheme;
+- Basemap (`BasemapLayer.ts`): MapTiler only; `MAPTILER_API_KEY` is required on the backend (no fallback
+  source: without it, or until `/api/config` loads, no basemap tiles are fetched). Style per scheme: `streets-v2-dark` /
+  `streets-v2-light`, swapped at runtime with the app scheme;
   light mode tints the basemap darker for radar legibility (`radarTheme.ts`, docs/MRMS.md).
   The MapTiler key is origin-restricted: native iOS tile requests send no Origin header and get
   403, and on web only the allowed dev origin (localhost:8081) gets tiles. **Native therefore loads tiles through the
   backend proxy** `GET /api/basemap/{style}/{z}/{x}/{y}.png` (`backend/basemap.py`: allowlisted styles, z 0-18, MapTiler
   fetched with `Origin` = `BASEMAP_ORIGIN`, memory + `DATA_DIR/basemap` cache, per-IP rate limit); web stays direct.
-  Carto fallback (no key) is unproxied. Needs a backend deploy before a native build can show the map.
+  Needs a backend deploy before a native build can show the map.
 - Radar chrome uses theme roles (`components/radarChrome.ts`; `scrim` for panels over the map,
   `accent` for every selected control); GL chrome colors come from `radarTheme.ts`.
 
@@ -232,6 +232,6 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 
 ## Environment
 
-- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY`, `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `GCP_SA_KEY` (deploy only). Memory budgets (MB; docs/CLOUD.md → Memory & Swap): `TILT_CACHE_MB` (1536), `TILE_CACHE_MB` (256), `COMPOSITE_TILE_CACHE_MB` (192), `OVERVIEW_CACHE_MB` (96); optional count caps `TILT_CACHE_SIZE` (30), `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE`. Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `MIN_APP_VERSION` (dotted version, served as `/api/config` `minAppVersion`; older native builds get a blocking "Update required" screen; unset = off), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement). Forecast log: `FORECAST_LOG`, `FORECAST_LOG_INTERVAL_S`, `FORECAST_LOG_RETENTION_DAYS`. Sentry (`backend/observability.py`, off unless set): `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (default `production`, `development` with `DEV_MODE=1`), optional `SENTRY_RELEASE` (default `GIT_SHA`, baked into the image by `cloudbuild.yaml`); see docs/CLOUD.md → Monitoring.
+- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY` (required for the map basemap), `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `GCP_SA_KEY` (deploy only). Memory budgets (MB; docs/CLOUD.md → Memory & Swap): `TILT_CACHE_MB` (1536), `TILE_CACHE_MB` (256), `COMPOSITE_TILE_CACHE_MB` (192), `OVERVIEW_CACHE_MB` (96); optional count caps `TILT_CACHE_SIZE` (30), `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE`. Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `MIN_APP_VERSION` (dotted version, served as `/api/config` `minAppVersion`; older native builds get a blocking "Update required" screen; unset = off), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement). Forecast log: `FORECAST_LOG`, `FORECAST_LOG_INTERVAL_S`, `FORECAST_LOG_RETENTION_DAYS`. Sentry (`backend/observability.py`, off unless set): `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (default `production`, `development` with `DEV_MODE=1`), optional `SENTRY_RELEASE` (default `GIT_SHA`, baked into the image by `cloudbuild.yaml`); see docs/CLOUD.md → Monitoring.
 - Mobile (`apps/mobile/.env`): `EXPO_PUBLIC_API_URL` (backend base URL; web defaults to same origin, native to `http://localhost:8000`), `EXPO_PUBLIC_DEFAULT_STATION`, `EXPO_PUBLIC_SENTRY_DSN` (Sentry on when set; eas.json sets it for device builds). Build-time only: `SENTRY_AUTH_TOKEN` (EAS secret / `apps/mobile/.env.local`; source maps + dSYMs, see docs/IOS.md).
 - Production: `.env` lives at `/opt/weather/.env` on GCE VM `weather-radar` (project `weather-radar-prod`, zone `us-east4-c`), behind Caddy (domain in `Caddyfile`). Never commit or paste secrets.
