@@ -60,7 +60,7 @@ same runtime version.
 EXPO_PUBLIC_API_URL=https://wx.somefamilies.com \
 EXPO_PUBLIC_SENTRY_DSN=https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120 \
 eas update --channel production --environment production --platform ios --message "what changed"
-npx @sentry/expo-upload-sourcemaps dist    # source maps for this update (see Crash reporting)
+npx sentry-expo-upload-sourcemaps dist     # source maps for this update (see Crash reporting)
 ```
 
 **Always set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SENTRY_DSN`**: `eas update` does not read the build profile's `env` in `eas.json`, there is no
@@ -100,13 +100,13 @@ minified frames. One-time setup (owner):
    ```
    `secret` values never leave Expo's servers: fine for EAS Build, but they cannot be pulled for the local OTA upload below.
 3. For OTA uploads, also put it in `apps/mobile/.env.local` (git-ignored by `.env*.local`):
-   `SENTRY_AUTH_TOKEN=<token>`. `npx @sentry/expo-upload-sourcemaps dist` reads it from there.
+   `SENTRY_AUTH_TOKEN=<token>`. `npx sentry-expo-upload-sourcemaps dist` reads it from there.
 
 Check: the next `eas build` log's Xcode phases show `sentry-cli` upload output instead of `warning: sentry-cli` lines, and
 Sentry → wx-mobile → Settings → Source Maps / Debug Files list the new build.
 
 **OTA updates**: right after `eas update` (which writes `apps/mobile/dist`), run from `apps/mobile`
-`npx @sentry/expo-upload-sourcemaps dist`. The uploaded maps match by Debug ID and have no release, which is expected
+`npx sentry-expo-upload-sourcemaps dist` (a bin of `@sentry/react-native`; there is no `@sentry/expo-upload-sourcemaps` package). The uploaded maps match by Debug ID and have no release, which is expected
 (an update applies to several builds). Events from an update carry `expo.updates.update_id` / `expo.updates.channel`
 tags; the environment is the update channel (`production`, `preview`, `development-device`).
 
