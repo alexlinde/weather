@@ -66,6 +66,11 @@ export function fadeOut(ok: boolean, duration: number = DURATION.fast) {
   return ok ? FadeOut.duration(duration).easing(EASING) : undefined;
 }
 
+/**
+ * Native only: on web reanimated's layout transition animates from the last measured rect, and a view
+ * measured while its screen was hidden (e.g. the dashboard under the /alert modal) has a 0×0 rect at the
+ * top-left, so it "zoomed in" from the corner on return. Web changes size instantly; fades still run.
+ */
 export function linearLayout(ok: boolean, duration: number = DURATION.base) {
-  return ok ? LinearTransition.duration(duration).easing(EASING) : undefined;
+  return ok && Platform.OS !== 'web' ? LinearTransition.duration(duration).easing(EASING) : undefined;
 }
