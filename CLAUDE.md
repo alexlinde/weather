@@ -192,10 +192,10 @@ first. Setup: `eas init`, `eas device:create`, `eas build --profile development-
 ## iOS distribution
 
 App name "Wx", bundle id `com.somefamilies.weather`, scheme `wx`, `expo-updates` (runtimeVersion policy `appVersion`,
-channels in `eas.json`), placeholder icon. TestFlight / OTA / device setup: `docs/IOS.md`. The owner runs all `eas` commands.
+channels in `eas.json`), placeholder icon. TestFlight / OTA / device setup: `docs/IOS.md`. Agents may run release commands (`pnpm release:ios`, `eas update`) when asked to release; account/credential setup (`eas init`, `eas device:create`, credentials) stays with the owner.
 
 Versioning: **a commit that adds a user-visible feature bumps the minor version** (`pnpm version:minor`, edits
-`app.json` `expo.version`; commit it with the feature). Releases go through `pnpm release:ios` (owner runs it): if the
+`app.json` `expo.version`; commit it with the feature). Releases go through `pnpm release:ios`: if the
 current version already shipped (git tag `ios-v<version>`) it bumps the patch and commits, then `eas build --auto-submit`
 and tags. The build number auto-increments in EAS. Every version is its own OTA runtime, so an OTA reaches only builds of
 that exact version.
