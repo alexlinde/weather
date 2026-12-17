@@ -1,5 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from 'react';
-import { ScrollView, RefreshControl, View, Text, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { ScrollView, RefreshControl, View, Text, useWindowDimensions } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused, useRouter } from 'expo-router';
 import { ERROR_RETRY_MS, LOADING_RETRY_AFTER_MS, useWeatherStore, WEATHER_POLL_MS } from '../features/weather/weather.store';
@@ -12,6 +13,8 @@ import { HistoryChart } from '../features/weather/components/HistoryChart';
 import { DashboardGrid } from '../features/weather/components/DashboardGrid';
 import { useDashboardLayout } from '../features/weather/useDashboardLayout';
 import { SunMoonSection } from '../features/weather/components/SunMoonSection';
+import { DashboardSkeleton } from '../features/weather/components/DashboardSkeleton';
+import { fadeIn, useMotionOK } from '../shared/ui/motion';
 import { todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
 import { LocationHeader } from '../features/locations/components/LocationHeader';
@@ -153,6 +156,16 @@ export default function WeatherScreen() {
     return () => clearInterval(id);
   }, [showError, focused, hasHydrated, location.id, fetchLocation]);
 
+  // Crossfade from the skeleton: the hero and today block fade in (150 ms) on the frame the data lands, only when the
+  // skeleton was on screen (a cached start shows content at once). The map never fades (GL; nothing animates around it).
+  const motion = useMotionOK();
+  const skeletonShown = useRef(false);
+  if (showLoading) skeletonShown.current = true;
+  const contentEntering = !showLoading && skeletonShown.current ? fadeIn(motion, 150) : undefined;
+  useEffect(() => {
+    if (!showLoading) skeletonShown.current = false;
+  }, [showLoading]);
+
   if (awaitingFix) {
     return (
       <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
@@ -166,25 +179,28 @@ export default function WeatherScreen() {
 
   if (showLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-bg px-8">
-        <ActivityIndicator size="large" color={colors['text-2']} testID="loading-indicator" />
-        <Text className="mt-4 text-body text-text-2">Loading weather…</Text>
-        {slowLoading ? (
-          <>
-            <Text className="mt-2 text-center text-label text-text-3" testID="loading-slow-hint">
-              Slow connection…
-            </Text>
-            <Text
-              className="mt-2 px-4 py-3 text-body font-semibold text-accent"
-              onPress={() => void refreshSelected()}
-              accessibilityRole="button"
-              testID="loading-retry-button"
-            >
-              Retry
-            </Text>
-          </>
-        ) : null}
-      </View>
+      <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-loading">
+        <View className="w-full max-w-[720px] self-center">
+          <LocationHeader name={location.name} alertCount={0} testID="location-header" />
+          {/* Placeholders at the hero / today heights (static), so the data lands in place. */}
+          <DashboardSkeleton testID="loading-indicator" />
+          {slowLoading ? (
+            <View className="mt-4 items-center px-8">
+              <Text className="text-center text-label text-text-3" testID="loading-slow-hint">
+                Slow connection…
+              </Text>
+              <Text
+                className="mt-2 px-4 py-3 text-body font-semibold text-accent"
+                onPress={() => void refreshSelected()}
+                accessibilityRole="button"
+                testID="loading-retry-button"
+              >
+                Retry
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </SafeAreaView>
     );
   }
 
@@ -256,27 +272,32 @@ export default function WeatherScreen() {
           }
           hero={
             current ? (
-              <HeroModule
-                current={current}
-                units={units}
-                condition={todayCondition(forecast[0], now)}
-                trend={trend?.dir ?? null}
-                now={now}
-                topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
-                // The current location is always automatic: no station to pick.
-                onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
-                testID="hero-module"
-              />
+              <Animated.View entering={contentEntering}>
+                <HeroModule
+                  current={current}
+                  units={units}
+                  condition={todayCondition(forecast[0], now)}
+                  trend={trend?.dir ?? null}
+                  now={now}
+                  topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
+                  // The current location is always automatic: no station to pick.
+                  onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
+                  flashKey={location.id}
+                  testID="hero-module"
+                />
+              </Animated.View>
             ) : null
           }
           today={
-            <TodayBlock
-              forecast={forecast}
-              now={now}
-              units={units}
-              nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
-              testID="today-block"
-            />
+            <Animated.View entering={contentEntering}>
+              <TodayBlock
+                forecast={forecast}
+                now={now}
+                units={units}
+                nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
+                testID="today-block"
+              />
+            </Animated.View>
           }
           forecast={forecast.length > 0 ? <ForecastList forecast={forecast} units={units} testID="forecast-list" /> : null}
           map={
@@ -285,6 +306,7 @@ export default function WeatherScreen() {
               lon={lon ?? -104.9}
               locationKey={location.id}
               height={dashboardRadarHeight(windowHeight, layout)}
+              compactHeight={dashboardRadarHeight(windowHeight, layout, true)}
               active={focused}
               onExpand={openRadar}
               onInteraction={onMapInteraction}

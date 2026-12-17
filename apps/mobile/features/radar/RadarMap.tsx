@@ -7,9 +7,17 @@
  * so expanding and returning keeps center, zoom, frame, product, mode and pin.
  *
  * Gestures are in `page` mode: one-finger vertical swipes scroll the dashboard.
+ *
+ * Compact when quiet (`useRadarQuiet`, Settings → Dashboard radar): with no
+ * echo ≥ 20 dBZ within 150 mi and a dry forecast the map shrinks to
+ * `dashboardRadarHeight(…, compact)` at zoom 6 (local: never published to the
+ * shared view), without the timeline, with a "No echoes …" line and a chevron
+ * that expands it in place. The height animates on a clip container; the GL
+ * surface resizes once per transition (to the larger size first, the smaller
+ * one after), staying vertically centered so the location stays put.
  */
-import { useEffect, useRef, useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { DenseText } from '../../shared/ui/DenseText';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -22,6 +30,9 @@ import { useNow } from './useNow';
 import { formatFrameAge } from './radar.utils';
 import { frameTimeLabel, makeRadarStep } from './radarTimeline.utils';
 import { productChipLabel } from './radarProducts.utils';
+import { useRadarQuiet } from './useRadarQuiet';
+import { COMPACT_RADAR_ZOOM, quietLabel } from './radarQuiet.utils';
+import { useWeatherStore } from '../weather/weather.store';
 import { Icon } from '../../shared/ui/Icon';
 import type { Palette } from '../../shared/theme/theme';
 import type { DashboardLayout } from '../weather/useDashboardLayout';
@@ -32,11 +43,18 @@ export const DASHBOARD_RADAR_ZOOM = 7;
 /** Dashboard timeline bar max width: anchored left like the radar screen's bars (phones are narrower). */
 export const DASHBOARD_CONTROLS_MAX_W = 560;
 
+/** Compact (quiet weather) dashboard map height: phone, desktop. */
+export const COMPACT_RADAR_HEIGHT = { phone: 170, desktop: 260 } as const;
+/** Height change animation (ms). */
+const RESIZE_MS = 240;
+
 /**
  * Dashboard radar height: phone layout ~40 % of the window, 300–440 px;
- * desktop layout (web ≥ 1024, full-width map) ~55 %, 420–640 px.
+ * desktop layout (web ≥ 1024, full-width map) ~55 %, 420–640 px. Compact
+ * (quiet weather): 170 px phone, 260 px desktop.
  */
-export function dashboardRadarHeight(windowHeight: number, layout: DashboardLayout = 'phone'): number {
+export function dashboardRadarHeight(windowHeight: number, layout: DashboardLayout = 'phone', compact = false): number {
+  if (compact) return COMPACT_RADAR_HEIGHT[layout];
   if (layout === 'desktop') return Math.round(Math.max(420, Math.min(640, windowHeight * 0.55)));
   return Math.round(Math.max(300, Math.min(440, windowHeight * 0.4)));
 }
@@ -48,6 +66,8 @@ interface RadarMapProps {
   locationKey?: string;
   /** Map height in px. */
   height?: number;
+  /** Compact map height in px (quiet weather); without it the map is never compact. */
+  compactHeight?: number;
   /** False while another screen covers the dashboard (the view is suspended). */
   active?: boolean;
   /** Open the radar screen (the caller builds the route from the shared view). */
@@ -63,6 +83,7 @@ export function RadarMap({
   lon,
   locationKey,
   height = 320,
+  compactHeight,
   active = true,
   onExpand,
   onInteraction,
@@ -98,6 +119,75 @@ export function RadarMap({
   const [controlsHeight, setControlsHeight] = useState(0);
   const step = makeRadarStep(radar.frame, radar.playing, radar.actions.seek);
   const now = useNow();
+  const units = useWeatherStore((s) => s.units);
+
+  // A map gesture or scrub in progress (also keeps the map full: never shrink under a finger).
+  const [interacting, setInteracting] = useState(false);
+  const onMapInteraction = useCallback(
+    (a: boolean) => {
+      setInteracting(a);
+      onInteraction?.(a);
+    },
+    [onInteraction],
+  );
+  const quiet = useRadarQuiet({
+    controller: radar.controller,
+    lat,
+    lon,
+    locationKey,
+    viewMode: radar.viewMode,
+    product: radar.product,
+    frameCount: radar.timestamps.length,
+    interacting,
+  });
+  const compact = compactHeight != null && quiet.compact;
+
+  // Compact: zoom 6 centered on the location, local only. Leaving it returns to the shared camera, or keeps
+  // the current one when the user is moving the map (that is what expanded it).
+  const { setZoomOverride } = radar.actions;
+  const interactingRef = useRef(interacting);
+  interactingRef.current = interacting;
+  useEffect(() => {
+    if (compact) setZoomOverride(COMPACT_RADAR_ZOOM, { center: { lng: lon, lat } });
+    else setZoomOverride(null, { keepCamera: interactingRef.current });
+    // lat / lon: the location effect below recenters; only compact toggles re-zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact, setZoomOverride]);
+
+  // Height: the clip container animates; the GL surface takes the larger size for the transition and the
+  // target size after it (one GL resize each way), centered in the clip.
+  const targetHeight = compact && compactHeight != null ? compactHeight : height;
+  const clip = useRef(new Animated.Value(targetHeight)).current;
+  const [surfaceHeight, setSurfaceHeight] = useState(targetHeight);
+  const shown = useRef({ height: targetHeight, compact });
+  const reduceMotion = useRef(false);
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled?.()?.then((v) => (reduceMotion.current = v), () => undefined);
+    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', (v: boolean) => (reduceMotion.current = v));
+    return () => sub?.remove();
+  }, []);
+  useEffect(() => {
+    const prev = shown.current;
+    if (prev.height === targetHeight) return;
+    shown.current = { height: targetHeight, compact };
+    clip.stopAnimation();
+    if (prev.compact === compact || reduceMotion.current) {
+      // Window resize (or reduced motion): no animation.
+      clip.setValue(targetHeight);
+      setSurfaceHeight(targetHeight);
+      return;
+    }
+    setSurfaceHeight(Math.max(prev.height, targetHeight));
+    Animated.timing(clip, {
+      toValue: targetHeight,
+      duration: RESIZE_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false, // height can't run on the native driver
+    }).start(({ finished }) => {
+      if (finished) setSurfaceHeight(targetHeight);
+    });
+  }, [targetHeight, compact, clip]);
+  const surfaceTop = clip.interpolate({ inputRange: [0, surfaceHeight], outputRange: [-surfaceHeight / 2, 0] });
 
   // Switching location recenters the map (zoom kept). The location is usually
   // changed on the Locations screen while this map is suspended, and on return
@@ -124,15 +214,18 @@ export function RadarMap({
 
   return (
     <View testID={testID} style={styles.outer}>
-      <GestureHandlerRootView style={[styles.mapRoot, { height }]}>
-        <RadarSurface
-          radar={radar}
-          style={StyleSheet.absoluteFill}
-          gestureMode="page"
-          onInteraction={onInteraction}
-          bottomInset={controlsHeight + 12}
-          testID="radar-surface"
-        />
+      <Animated.View style={[styles.mapRoot, { height: clip }]} testID="radar-map-clip">
+      <GestureHandlerRootView style={styles.fill}>
+        <Animated.View style={[styles.surfaceWrap, { height: surfaceHeight, top: surfaceTop }]}>
+          <RadarSurface
+            radar={radar}
+            style={StyleSheet.absoluteFill}
+            gestureMode="page"
+            onInteraction={onMapInteraction}
+            bottomInset={compact ? 44 : controlsHeight + 12}
+            testID="radar-surface"
+          />
+        </Animated.View>
 
         <View style={styles.statusChip} pointerEvents="none" testID="radar-status">
           <DenseText style={styles.statusText} numberOfLines={1}>
@@ -166,6 +259,24 @@ export function RadarMap({
           </TouchableOpacity>
         )}
 
+        {compact ? (
+          <View style={styles.quietBar} testID="radar-quiet-bar">
+            <DenseText style={styles.quietText} numberOfLines={2} testID="radar-quiet-label">
+              {quietLabel(quiet.echo, units)}
+            </DenseText>
+            <TouchableOpacity
+              style={styles.chevron}
+              onPress={quiet.expand}
+              accessibilityRole="button"
+              accessibilityLabel="Show the full radar map"
+              testID="radar-compact-expand"
+            >
+              <Icon name="chevron-down" size={22} role="text-1" />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {compact ? null : (
         <TouchableOpacity
           style={[styles.resetButton, { bottom: controlsHeight + 12 }]}
           onPress={resetView}
@@ -175,7 +286,9 @@ export function RadarMap({
         >
           <Icon name="restore" size={20} role="text-1" />
         </TouchableOpacity>
+        )}
 
+        {compact ? null : (
         <View style={styles.controls} onLayout={onControlsLayout} testID="radar-inline-controls">
           <RadarTimeline
             frame={radar.frame}
@@ -184,10 +297,12 @@ export function RadarMap({
             onTogglePlay={radar.actions.togglePlay}
             onSeek={radar.actions.seek}
             onStep={step}
-            onScrubbing={onInteraction}
+            onScrubbing={onMapInteraction}
           />
         </View>
+        )}
       </GestureHandlerRootView>
+      </Animated.View>
     </View>
   );
 }
@@ -201,6 +316,25 @@ function makeStyles(c: Palette) {
       borderWidth: 1,
       borderColor: c.border,
     },
+    fill: { flex: 1 },
+    // The GL surface, vertically centered in the (animating) clip.
+    surfaceWrap: { position: 'absolute', left: 0, right: 0 },
+    quietBar: {
+      ...scrimPanel(c),
+      position: 'absolute',
+      left: 6,
+      right: 6,
+      bottom: 6,
+      maxWidth: DASHBOARD_CONTROLS_MAX_W,
+      minHeight: 44,
+      borderRadius: 10,
+      paddingLeft: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    quietText: { flex: 1, color: c['text-1'], ...typeStyle('caption'), ...MONO },
+    chevron: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     statusChip: {
       ...scrimPanel(c),
       position: 'absolute',

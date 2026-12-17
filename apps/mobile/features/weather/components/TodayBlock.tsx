@@ -45,7 +45,8 @@ const LABEL_WIDTH = 64;
 const TEMP_WIDTH = 64;
 const TEMP_KIND_WIDTH = 13;
 const CHANCE_WIDTH = 44;
-const ROW_HEIGHT = 20;
+export const TODAY_ROW_HEIGHT = 20;
+const ROW_HEIGHT = TODAY_ROW_HEIGHT;
 const ICON_SIZE = 18;
 
 /** One line of the row: the label size on a 20 pt line, so every cell shares a baseline. */

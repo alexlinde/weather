@@ -27,6 +27,28 @@ const mockCurrent: CurrentObservation = {
 };
 
 describe('HeroModule', () => {
+  it('colors the observation age with the warning role past 15 min and keeps the fallback icon', async () => {
+    const now = 1_800_000_000_000;
+    const at = (minAgo: number) => ({ ...mockCurrent, observationEpoch: (now - minAgo * 60_000) / 1000 });
+    const { rerender } = await render(<HeroModule current={at(7)} units="e" now={now} />);
+    expect(screen.getByTestId('hero-station-age-fresh').props.style).toBeUndefined();
+    await rerender(<HeroModule current={at(20)} units="e" now={now} />);
+    expect(screen.getByTestId('hero-station-age-stale').props.style).toEqual(
+      expect.objectContaining({ color: expect.any(String) }),
+    );
+    await rerender(<HeroModule current={{ ...at(45), fallbackFrom: 'KX1' }} units="e" now={now} />);
+    expect(screen.getByTestId('hero-station-age-old')).toBeTruthy();
+    expect(screen.getByTestId('hero-station-fallback')).toBeTruthy();
+    expect(screen.getByTestId('hero-station')).toHaveTextContent('KCATRUCK306 · 45 min ago');
+  });
+
+  it('puts a change-flash layer behind the temperature, wind, feels and strip values', async () => {
+    await render(<HeroModule current={mockCurrent} units="e" flashKey="home" />);
+    for (const id of ['hero-temp-flash', 'hero-wind-flash', 'hero-feels-like-flash', 'hero-strip-dew-flash']) {
+      expect(screen.getByTestId(id)).toBeTruthy();
+    }
+  });
+
   it('separates each obs label from its value with a real gutter (a View, not Text margin)', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
     const label = screen.getByTestId('hero-wind-label');

@@ -1,10 +1,11 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import type { HourlyForecast } from '@weather-cloud/shared';
 import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
 import { formatSigned } from '../../weather/weather.utils';
+import { hapticMark, hapticTick } from '../../../shared/lib/haptics';
 import {
   NWS_DASH,
   SERIES_COLORS,
@@ -15,6 +16,7 @@ import {
   precipMax,
   readout,
   readoutSpeech,
+  scrubHaptic,
   shortHourLabel,
   slotAt,
   sourceLine,
@@ -47,6 +49,12 @@ interface HourlyChartProps {
   testID?: string;
 }
 
+/** x (pt) of slot `i` of `n` across a chart `width` wide. */
+function slotX(i: number, n: number, width: number): number {
+  const innerW = Math.max(10, width - PAD_L - PAD_R);
+  return PAD_L + (i / Math.max(1, n - 1)) * innerW;
+}
+
 /** Index under a touch / pointer x offset (pt from the chart's left edge). */
 function indexAtX(x: number, innerW: number, count: number): number {
   return slotAt((x - PAD_L) / innerW, count);
@@ -63,6 +71,8 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   const series = SERIES_COLORS[scheme];
   const model = useMemo(() => buildModel(data, nowMs), [data, nowMs]);
   const [selected, setSelected] = useState<number | null>(null);
+  // The hour on screen, for the scrub haptics (handlers can fire several times between renders).
+  const shownIndex = useRef<number | null>(null);
 
   if (!model) {
     return (
@@ -74,12 +84,20 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
 
   const n = model.slots.length;
   const innerW = Math.max(10, width - PAD_L - PAD_R);
-  const x = (i: number) => PAD_L + (i / (n - 1)) * innerW;
-  const slotW = innerW / (n - 1);
   const index = selected !== null && selected < n ? selected : model.nowIndex;
+  shownIndex.current = index;
   const info = readout(model, index, data);
 
-  const onTouch = (e: GestureResponderEvent) => setSelected(indexAtX(e.nativeEvent.locationX, innerW, n));
+  // A user-driven selection: a tick per hour, a stronger one on reaching "now" or a midnight (no-op on web).
+  const select = (next: number) => {
+    const prev = shownIndex.current ?? model.nowIndex;
+    const kind = scrubHaptic(model, prev, next);
+    if (kind === 'mark') hapticMark();
+    else if (kind === 'tick') hapticTick();
+    shownIndex.current = next;
+    setSelected(next);
+  };
+  const onTouch = (e: GestureResponderEvent) => select(indexAtX(e.nativeEvent.locationX, innerW, n));
   // Web: pointer events only (mouse hover, touch and pen), x measured against the scrub element's own rect.
   // The responder's locationX is relative to whichever element the browser reports, and mobile browsers send
   // compatibility mouse events after a finger lifts: both made the selection jump on lift. Pointer events have
@@ -91,7 +109,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   const selectAtPointer = (e: WebPointer) => {
     const left = e.currentTarget?.getBoundingClientRect?.().left;
     if (typeof e.nativeEvent.clientX !== 'number' || typeof left !== 'number') return;
-    setSelected(indexAtX(e.nativeEvent.clientX - left, innerW, n));
+    select(indexAtX(e.nativeEvent.clientX - left, innerW, n));
   };
   const webProps =
     Platform.OS === 'web'
@@ -104,7 +122,10 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           onPointerMove: (ev: PointerEvent) => selectAtPointer(ev as unknown as WebPointer),
           // Only a mouse leaving resets to now: a finger lifting keeps the tapped hour (as on native).
           onPointerLeave: (ev: PointerEvent) => {
-            if (leaveResetsSelection((ev as unknown as WebPointer).nativeEvent.pointerType)) setSelected(null);
+            if (leaveResetsSelection((ev as unknown as WebPointer).nativeEvent.pointerType)) {
+              shownIndex.current = model.nowIndex;
+              setSelected(null);
+            }
           },
         }
       : {
@@ -120,7 +141,9 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
     <View testID={testID}>
       <ReadoutTitle info={info} />
       <View style={{ width, height: HOURLY_CHART_HEIGHT }}>
-        <ChartSvg model={model} data={data} width={width} x={x} slotW={slotW} selected={index} />
+        {/* The chart is memoized (redraws only with new data, size or theme); scrubbing re-renders the cursor layer only. */}
+        <ChartSvg model={model} data={data} width={width} scheme={scheme} />
+        <CursorSvg model={model} width={width} selected={index} />
         <View
           style={{ position: 'absolute', left: 0, top: 0, width, height: HOURLY_CHART_HEIGHT }}
           accessible
@@ -130,7 +153,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(e) => {
             const step = e.nativeEvent.actionName === 'increment' ? 1 : -1;
-            setSelected(Math.max(0, Math.min(n - 1, index + step)));
+            select(Math.max(0, Math.min(n - 1, index + step)));
           }}
           testID="hourly-scrub"
           {...webProps}
@@ -299,30 +322,71 @@ interface ChartSvgProps {
   model: HourlyModel;
   data: HourlyForecast;
   width: number;
-  x: (i: number) => number;
-  slotW: number;
-  selected: number;
+  /** Part of the props so the memo redraws on a theme switch. */
+  scheme: string;
 }
 
-function ChartSvg({ model, data, width, x, slotW, selected }: ChartSvgProps) {
+/** Temperature scale's y for a value (null when missing); shared by the chart and the cursor layer. */
+function tempYFor(model: HourlyModel) {
+  const t = tempScale(model);
+  return (v: number | null | undefined) =>
+    v === null || v === undefined || !t ? null : TEMP_TOP + TEMP_H - ((v - t.min) / (t.max - t.min || 1)) * TEMP_H;
+}
+
+/** Cursor line and the selected hour's sample dots, drawn over the chart (pointer events pass through). */
+function CursorSvg({ model, width, selected }: { model: HourlyModel; width: number; selected: number }) {
+  const { colors, scheme } = useTheme();
+  const series = SERIES_COLORS[scheme];
+  const tempY = tempYFor(model);
+  const n = model.slots.length;
+  const sel = model.slots[selected];
+  const cx = slotX(selected, n, width);
+  return (
+    <Svg
+      width={width}
+      height={HOURLY_CHART_HEIGHT}
+      style={{ position: 'absolute', left: 0, top: 0 }}
+      pointerEvents="none"
+      testID="hourly-cursor-layer"
+    >
+      {selected !== model.nowIndex && (
+        <Line x1={cx} x2={cx} y1={TEMP_TOP} y2={AXIS_TOP} stroke={colors['text-1']} strokeWidth={1} testID="hourly-cursor" />
+      )}
+      {sel &&
+        [
+          { v: tempY(sel.fc?.temp), c: series.temp, hollow: true },
+          { v: tempY(sel.fc?.dewPoint), c: series.dew, hollow: true },
+          { v: tempY(sel.obs?.temp), c: series.temp, hollow: false },
+          { v: tempY(sel.obs?.dewPoint), c: series.dew, hollow: false },
+        ].map((d, k) =>
+          d.v === null ? null : (
+            <Circle key={k} cx={cx} cy={d.v} r={3} fill={d.hollow ? colors.surface : d.c} stroke={d.c} strokeWidth={1.5} />
+          ),
+        )}
+    </Svg>
+  );
+}
+
+const ChartSvg = memo(function ChartSvg({ model, data, width }: ChartSvgProps) {
   const { colors, scheme } = useTheme();
   const series = SERIES_COLORS[scheme];
   const units = data.units;
-  const { slots, nowIndex } = model;
+  const { slots } = model;
+  const n = slots.length;
+  const x = (i: number) => slotX(i, n, width);
+  const slotW = Math.max(10, width - PAD_L - PAD_R) / (n - 1);
   const t = tempScale(model);
   const pMax = precipMax(model, units);
   const wMax = windMax(model, units);
   const right = width - PAD_R;
 
-  const tempY = (v: number | null | undefined) =>
-    v === null || v === undefined || !t ? null : TEMP_TOP + TEMP_H - ((v - t.min) / (t.max - t.min || 1)) * TEMP_H;
+  const tempY = tempYFor(model);
   const windY = (v: number | null | undefined) =>
     v === null || v === undefined ? null : WIND_TOP + WIND_H - (Math.min(v, wMax) / wMax) * WIND_H;
   const path = (get: (i: number) => number | null) => linePath(slots.map((_, i) => ({ x: x(i), y: get(i) })));
 
   const nowX = PAD_L + ((model.nowMs - model.startMs) / (model.endMs - model.startMs)) * (right - PAD_L);
   const barW = Math.max(1, slotW - 1);
-  const sel = slots[selected];
 
   return (
     <Svg width={width} height={HOURLY_CHART_HEIGHT} testID="hourly-svg">
@@ -445,30 +509,6 @@ function ChartSvg({ model, data, width, x, slotW, selected }: ChartSvgProps) {
 
       {/* Now marker. */}
       <Line x1={nowX} x2={nowX} y1={TEMP_TOP} y2={AXIS_TOP} stroke={colors['text-2']} strokeWidth={1} testID="hourly-now" />
-
-      {/* Selected hour. */}
-      {selected !== nowIndex && (
-        <Line x1={x(selected)} x2={x(selected)} y1={TEMP_TOP} y2={AXIS_TOP} stroke={colors['text-1']} strokeWidth={1} testID="hourly-cursor" />
-      )}
-      {sel &&
-        [
-          { v: tempY(sel.fc?.temp), c: series.temp, hollow: true },
-          { v: tempY(sel.fc?.dewPoint), c: series.dew, hollow: true },
-          { v: tempY(sel.obs?.temp), c: series.temp, hollow: false },
-          { v: tempY(sel.obs?.dewPoint), c: series.dew, hollow: false },
-        ].map((d, k) =>
-          d.v === null ? null : (
-            <Circle
-              key={k}
-              cx={x(selected)}
-              cy={d.v}
-              r={3}
-              fill={d.hollow ? colors.surface : d.c}
-              stroke={d.c}
-              strokeWidth={1.5}
-            />
-          ),
-        )}
     </Svg>
   );
-}
+});

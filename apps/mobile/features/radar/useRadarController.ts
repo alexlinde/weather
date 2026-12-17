@@ -108,6 +108,12 @@ export function useRadarController(opts: UseRadarControllerOpts) {
   });
   /** Shared frame / play state still to apply once timestamps load. */
   const pendingFrame = useRef(true);
+  /**
+   * Local zoom override (the compact dashboard map): while set, the camera is
+   * not published to the shared view, and a resume applies this zoom instead of
+   * the shared one, so the radar screen never inherits it.
+   */
+  const zoomOverride = useRef<number | null>(null);
 
   const [ready, setReady] = useState(false);
   const [frame, setFrame] = useState<FrameUpdate>({
@@ -211,7 +217,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         if (applySharedFrame(controller, shared())) pendingFrame.current = false;
       }),
       controller.onViewChange(() => {
-        if (!activeRef.current || controller.disposed) return;
+        if (!activeRef.current || controller.disposed || zoomOverride.current != null) return;
         shared().setCamera(controller.camera.getCenter(), controller.camera.getZoom());
       }),
     ];
@@ -233,7 +239,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
       useRadarViewStore.getState().setFrame(null, true);
     }
     const v = useRadarViewStore.getState();
-    if (v.center && v.zoom != null) controller.jumpTo({ center: v.center, zoom: v.zoom });
+    if (v.center && v.zoom != null) controller.jumpTo({ center: v.center, zoom: zoomOverride.current ?? v.zoom });
     applySharedView(controller, v);
     setViewMode(v.viewMode);
     setPreset(v.preset);
@@ -357,6 +363,27 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         controller.jumpTo({ center, zoom });
         view.setCamera(center, zoom);
         controller.requestRender();
+      },
+      /**
+       * Show the map at a local zoom (centered on `center` when given) without
+       * publishing the camera, or (null) end the override: back to the shared
+       * camera, or with `keepCamera` publish the current one instead (the user
+       * is moving the map).
+       */
+      setZoomOverride: (zoom: number | null, opts: { center?: LngLat; keepCamera?: boolean } = {}) => {
+        if (zoom != null) {
+          zoomOverride.current = zoom;
+          controller.jumpTo({ center: opts.center, zoom });
+          return;
+        }
+        if (zoomOverride.current == null) return;
+        zoomOverride.current = null;
+        const view = useRadarViewStore.getState();
+        if (opts.keepCamera) {
+          if (activeRef.current) view.setCamera(controller.camera.getCenter(), controller.camera.getZoom());
+        } else if (view.center && view.zoom != null) {
+          controller.jumpTo({ center: view.center, zoom: view.zoom });
+        }
       },
       setDbzRange: (min: number, max: number) => {
         controller.engine.setDbzRange(min, max);

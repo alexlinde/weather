@@ -54,6 +54,7 @@ import {
   tileSetMercatorRect,
   tileKindForMode,
   type FrameRef,
+  type OverviewBounds,
   type TileKind,
 } from './radar.utils';
 import type { RadarCamera } from './RadarCamera';
@@ -62,6 +63,7 @@ import { RADAR_FRAG, RADAR_VERT, VOLUME_FRAG, VOLUME_VERT } from './shaders';
 import type { TileCoord, TimestampEntry, ViewMode } from './types';
 import { RequestLimiter } from './requestLimiter';
 import { MAX_VISIBLE_RADAR_TILES, visibleTiles } from './tileSelection';
+import { nearestEchoInRaster, type NearestEcho } from './radarQuiet.utils';
 
 const RADAR_TILE_MIN_ZOOM = 3;
 const RADAR_TILE_MAX_ZOOM = 8;
@@ -499,6 +501,16 @@ class OverviewTextureCache {
     return e ?? null;
   }
 
+  /** The loaded overview raster of a frame (raw bytes, size, outer edges), or null. */
+  raster(frame: FrameRef): { key: string; data: ArrayLike<number>; width: number; height: number; bounds: OverviewBounds } | null {
+    const k = this.key(frame);
+    const e = k != null ? this._textures.get(k) : undefined;
+    const img = e?.t.image as { data?: ArrayLike<number>; width?: number; height?: number } | undefined;
+    if (k == null || !e || !img?.data || !img.width || !img.height) return null;
+    const b = e.bounds;
+    return { key: k, data: img.data, width: img.width, height: img.height, bounds: { west: b.x, south: b.y, east: b.z, north: b.w } };
+  }
+
   /** Raw overview byte at a lon/lat, or null if not loaded / outside the raster. */
   sampleAt(frame: FrameRef, lon: number, lat: number): number | null {
     const k = this.key(frame);
@@ -752,6 +764,43 @@ export class RadarScene {
     if (this._mode !== 'composite') return null;
     const byte = this._overviewCache.sampleAt(frame, lng, lat);
     return byte != null ? { byte, source: 'overview', product } : null;
+  }
+
+  /** Newest frame of the loop (timestamp set), or undefined. */
+  private _newestFrame(): TimestampEntry | undefined {
+    for (let i = this._timestamps.length - 1; i >= 0; i--) {
+      if (this._timestamps[i].timestamp) return this._timestamps[i];
+    }
+    return undefined;
+  }
+
+  /** Timestamp (ISO) of the newest frame in the loop, or null. */
+  newestFrameTime(): string | null {
+    return this._newestFrame()?.timestamp ?? null;
+  }
+
+  private _echoMemo: { key: string; result: NearestEcho | null } | null = null;
+
+  /**
+   * Nearest overview pixel ≥ `minByte` (reflectivity: dBZ = byte / 2 − 30)
+   * within `maxKm` of lon/lat in the NEWEST frame of the loop (not the frame on
+   * screen, so playback doesn't change the answer): distance, bearing and the
+   * strongest echo within `maxKm`. Null when there is none; undefined when it
+   * can't be known: not reflectivity in composite mode, or the newest frame's
+   * overview isn't loaded. One pass over the raster (~380 k bytes on mobile,
+   * 1.5 M on web), memoized per frame + arguments.
+   */
+  nearestEcho(lon: number, lat: number, maxKm: number, minByte: number): NearestEcho | null | undefined {
+    if (this._mode !== 'composite' || this.productId !== REFLECTIVITY) return undefined;
+    const frame = this._newestFrame();
+    if (!frame) return undefined;
+    const r = this._overviewCache.raster(frame);
+    if (!r) return undefined;
+    const key = `${r.key}|${lon.toFixed(4)},${lat.toFixed(4)}|${maxKm}|${minByte}`;
+    if (this._echoMemo?.key === key) return this._echoMemo.result;
+    const result = nearestEchoInRaster(r.data, r.width, r.height, r.bounds, lon, lat, maxKm, minByte);
+    this._echoMemo = { key, result };
+    return result;
   }
 
   /**

@@ -16,6 +16,8 @@ import {
 import { useTheme } from '../../../shared/theme/theme';
 import { Icon } from '../../../shared/ui/Icon';
 import { useAppForeground } from '../../../shared/lib/useAppForeground';
+import Animated from 'react-native-reanimated';
+import { fadeIn, fadeOut, linearLayout, useMotionOK } from '../../../shared/ui/motion';
 
 interface NowcastCardProps {
   locationId: string;
@@ -108,6 +110,7 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
   const fetchNowcast = useNowcastStore((s) => s.fetchNowcast);
   const refreshIfNewFrame = useNowcastStore((s) => s.refreshIfNewFrame);
   const hasPoint = lat !== null && lon !== null;
+  const motion = useMotionOK();
 
   useEffect(() => {
     if (lat === null || lon === null) return;
@@ -130,7 +133,9 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
   return (
-    <View className="mt-2" testID={testID}>
+    // The card's own frame eases to its new height when the chart appears or goes (the chart fades); nothing outside
+    // the card animates (the radar map below just moves).
+    <Animated.View className="mt-2" layout={linearLayout(motion)} testID={testID}>
       <View className="min-h-[18px] flex-row items-center">
         <View className="w-6">
           <Icon name="umbrella-outline" size={16} role={wet ? 'precip' : 'text-3'} />
@@ -153,14 +158,19 @@ export function NowcastCard({ locationId, lat, lon, testID }: NowcastCardProps) 
         )}
       </View>
       {data && wet && (
-        <View className="ml-6 mt-1 overflow-hidden" onLayout={onLayout}>
+        <Animated.View
+          className="ml-6 mt-1 overflow-hidden"
+          onLayout={onLayout}
+          entering={fadeIn(motion)}
+          exiting={fadeOut(motion)}
+        >
           <NowcastChart
             data={data}
             width={width > 0 ? width : Math.max(120, windowWidth - 56)}
             testID="nowcast-chart"
           />
-        </View>
+        </Animated.View>
       )}
-    </View>
+    </Animated.View>
   );
 }

@@ -286,6 +286,7 @@ On every `/timestamps` update the client loads the newest frame's overview first
 - A tile mesh whose composite texture for the current frame isn't loaded renders from the overview instead (`u_useOverview`). It samples by converting the fragment's Mercator position to lon/lat, since the overview is a regular lat/lon grid, and keeps the same motion-advected interpolation between frames A and B.
 - A full-CONUS background mesh renders the overview everywhere **outside** the visible tile set: it discards inside `u_excludeRect`, the Mercator rect of the tile meshes. So each screen area is drawn by exactly one mesh and nothing is alpha-blended twice.
 - When the current frame's overview is loaded, zoom/pan applies the new tile set immediately and drops the stale meshes, instead of waiting up to 3 s for every new tile.
+- The newest frame's overview bytes also feed the dashboard's quiet check (`RadarScene.nearestEcho`): the nearest pixel ≥ byte 100 (20 dBZ) to the location, with great-circle distance and bearing, from one pass over the raster (~380 k bytes mobile, 1.5 M web), memoized per frame. With none within 150 mi (and a dry nowcast / hourly forecast) the dashboard map goes compact (apps/mobile/CLAUDE.md). The 0.08° mobile pixels (~9 km) are max-pooled, so a small cell still shows.
 
 ### Motion cache: bounded LRU
 

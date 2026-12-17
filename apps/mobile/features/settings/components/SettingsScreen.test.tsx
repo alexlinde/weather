@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react-native';
 import { SettingsScreen } from './SettingsScreen';
 import { useAppearanceStore } from '../../../shared/theme/appearance.store';
 import { useWeatherStore } from '../../weather/weather.store';
+import { useDashboardRadarStore } from '../../radar/dashboardRadar.store';
 import { HOME_ID, makeHomeLocation, useLocationsStore } from '../../locations/locations.store';
 
 const mockBack = jest.fn();
@@ -64,6 +65,17 @@ describe('SettingsScreen', () => {
     expect(setUnits).toHaveBeenLastCalledWith('h');
     await fireEvent.press(screen.getByTestId('units-m'));
     expect(setUnits).toHaveBeenLastCalledWith('m');
+  });
+
+  it('sets the dashboard radar size (Auto by default)', async () => {
+    useDashboardRadarStore.setState({ mode: 'auto' });
+    await render(<SettingsScreen />);
+    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller map when no rain or snow is near');
+    await fireEvent.press(screen.getByTestId('dashboard-radar-full'));
+    expect(useDashboardRadarStore.getState().mode).toBe('full');
+    await fireEvent.press(screen.getByTestId('dashboard-radar-compact'));
+    expect(useDashboardRadarStore.getState().mode).toBe('compact');
+    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller map always; tap the arrow to expand');
   });
 
   it('summarizes British as metric with mph', async () => {

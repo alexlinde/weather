@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { useRadarViewStore } from './radarView.store';
@@ -11,7 +11,15 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 const mockJumpTo = jest.fn();
 const mockResetView = jest.fn();
 const mockControllerOpts: Record<string, unknown>[] = [];
-const mockController = { jumpTo: mockJumpTo, camera: { getZoom: () => 7 } };
+const mockSetZoomOverride = jest.fn();
+let mockEcho: { km: number; bearingDeg: number; maxDbz: number } | null | undefined;
+let mockFrameTime: string | null = null;
+const mockController = {
+  jumpTo: mockJumpTo,
+  camera: { getZoom: () => 7 },
+  scene: { nearestEcho: () => mockEcho, newestFrameTime: () => mockFrameTime },
+  onViewChange: () => () => undefined,
+};
 jest.mock('./useRadarController', () => ({
   useRadarController: (opts: Record<string, unknown>) => (mockControllerOpts.push(opts), {
     controller: mockController,
@@ -29,19 +37,98 @@ jest.mock('./useRadarController', () => ({
     warningCount: 0,
     dbzMin: 5,
     dbzMax: 75,
-    actions: { resetView: mockResetView, seek: jest.fn(), togglePlay: jest.fn() },
+    actions: { resetView: mockResetView, seek: jest.fn(), togglePlay: jest.fn(), setZoomOverride: mockSetZoomOverride },
     status: { state: 'ok' },
   }),
 }));
 jest.mock('./RadarSurface', () => ({ RadarSurface: () => null }));
 
 import { DASHBOARD_CONTROLS_MAX_W, dashboardRadarHeight, RadarMap } from './RadarMap';
+import { useNowcastStore, EMPTY_LOCATION_NOWCAST, pointKey } from '../nowcast/nowcast.store';
+import { useHourlyStore, EMPTY_LOCATION_HOURLY } from '../hourly/hourly.store';
+import { useDashboardRadarStore } from './dashboardRadar.store';
+import type { NowcastResponse } from '@weather-cloud/shared';
 
 beforeEach(() => {
   useRadarViewStore.getState().reset();
   mockJumpTo.mockClear();
   mockResetView.mockClear();
   mockControllerOpts.length = 0;
+  mockSetZoomOverride.mockClear();
+  mockEcho = undefined;
+  mockFrameTime = null;
+  useNowcastStore.setState({ byLocation: {} });
+  useHourlyStore.setState({ byLocation: {} });
+  useDashboardRadarStore.setState({ mode: 'auto' });
+});
+
+/** Every quiet input known and dry for "home" at 39.33, -120.18. */
+function quietWeather() {
+  mockEcho = { km: 290, bearingDeg: 44, maxDbz: 35 }; // 180 mi NE
+  mockFrameTime = new Date(Date.now() - 3 * 60_000).toISOString();
+  const data = { steps: [{ minutes: 0, intensity: 'none', probability: 0 }] } as unknown as NowcastResponse;
+  useNowcastStore.setState({
+    byLocation: { home: { ...EMPTY_LOCATION_NOWCAST, data, point: pointKey(39.33, -120.18), fetchedAt: Date.now() } },
+  });
+  useHourlyStore.setState({ byLocation: { home: { ...EMPTY_LOCATION_HOURLY, covered: false } } });
+}
+
+describe('RadarMap compact when quiet', () => {
+  it('starts compact at zoom 6 (local) with the quiet label and no timeline; the chevron expands in place', async () => {
+    quietWeather();
+    const onExpand = jest.fn();
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" height={338} compactHeight={170} onExpand={onExpand} />);
+    expect(screen.getByTestId('radar-quiet-label')).toHaveTextContent('No echoes \u226520 dBZ within 150 mi \u00b7 Nearest 180 mi NE');
+    expect(screen.queryByTestId('radar-inline-controls')).toBeNull();
+    expect(screen.queryByTestId('radar-reset-button')).toBeNull();
+    // The clip animates 338 → 170.
+    await waitFor(() => expect(StyleSheet.flatten(screen.getByTestId('radar-map-clip').props.style).height).toBe(170));
+    expect(mockSetZoomOverride).toHaveBeenLastCalledWith(6, { center: { lng: -120.18, lat: 39.33 } });
+    // The expand button still opens the radar screen.
+    await fireEvent.press(screen.getByTestId('radar-expand-button'));
+    expect(onExpand).toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('radar-compact-expand'));
+    expect(screen.queryByTestId('radar-quiet-bar')).toBeNull();
+    expect(screen.getByTestId('radar-inline-controls')).toBeTruthy();
+    expect(mockSetZoomOverride).toHaveBeenLastCalledWith(null, { keepCamera: false });
+  });
+
+  const renderQuietMap = () =>
+    render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" height={338} compactHeight={170} />);
+
+  it('stays full while the overview is not loaded', async () => {
+    quietWeather();
+    mockEcho = undefined;
+    await renderQuietMap();
+    expect(screen.queryByTestId('radar-quiet-bar')).toBeNull();
+  });
+
+  it('stays full with an echo within 150 mi', async () => {
+    quietWeather();
+    mockEcho = { km: 100, bearingDeg: 0, maxDbz: 40 };
+    await renderQuietMap();
+    expect(screen.queryByTestId('radar-quiet-bar')).toBeNull();
+  });
+
+  it('stays full with Always full', async () => {
+    quietWeather();
+    useDashboardRadarStore.setState({ mode: 'full' });
+    await renderQuietMap();
+    expect(screen.queryByTestId('radar-quiet-bar')).toBeNull();
+  });
+
+  it('Compact setting: compact even when wet', async () => {
+    useDashboardRadarStore.setState({ mode: 'compact' });
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" height={338} compactHeight={170} />);
+    expect(screen.getByTestId('radar-quiet-bar')).toBeTruthy();
+  });
+
+  it('is never compact without a compact height', async () => {
+    quietWeather();
+    await render(<RadarMap lat={39.33} lon={-120.18} locationKey="home" height={338} />);
+    expect(screen.queryByTestId('radar-quiet-bar')).toBeNull();
+  });
 });
 
 describe('RadarMap reset and return from the full screen', () => {
@@ -119,6 +206,12 @@ describe('dashboardRadarHeight', () => {
     expect(dashboardRadarHeight(932)).toBe(373);
     expect(dashboardRadarHeight(1400)).toBe(440);
     expect(dashboardRadarHeight(844, 'phone')).toBe(338);
+  });
+
+  it('compact: 170 on a phone, 260 on desktop, whatever the window', () => {
+    expect(dashboardRadarHeight(844, 'phone', true)).toBe(170);
+    expect(dashboardRadarHeight(1400, 'phone', true)).toBe(170);
+    expect(dashboardRadarHeight(1080, 'desktop', true)).toBe(260);
   });
 
   it('desktop layout: 55 % of the window, 420–640', () => {

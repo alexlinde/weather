@@ -1,6 +1,8 @@
 import { Pressable, View } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 import { useRouter } from 'expo-router';
+import Animated from 'react-native-reanimated';
+import { fadeIn, fadeOut, linearLayout, useMotionOK } from '../../../shared/ui/motion';
 
 import { Icon } from '../../../shared/ui/Icon';
 import { alertColor, alertHref, formatUntil, truncateAlertRows, type PointAlert } from '../alerts.utils';
@@ -37,6 +39,7 @@ export function AlertRows({
   testID = 'alert-rows',
 }: AlertRowsProps) {
   const router = useRouter();
+  const motion = useMotionOK();
   if (alerts.length === 0) {
     if (!unavailable) return null;
     return (
@@ -60,34 +63,45 @@ export function AlertRows({
   }
   const visible = expanded ? [...alerts] : truncateAlertRows(alerts, max).visible;
 
+  // Expanding grows the card (layout transition) and fades the extra rows in / out; the first `max` rows never animate.
   return (
-    <View className="mx-4 overflow-hidden rounded-lg bg-surface" testID={testID}>
+    <Animated.View
+      className="mx-4 overflow-hidden rounded-lg bg-surface"
+      layout={linearLayout(motion)}
+      testID={testID}
+    >
       {visible.map((a, i) => {
         const color = alertColor(a.event, a.severity);
         const until = formatUntil(a);
+        const extra = i >= max;
         return (
-          <Pressable
+          <Animated.View
             key={a.id}
-            onPress={() => router.push(alertHref(a.id))}
-            className={`h-9 flex-row items-center gap-2 pr-2 ${i > 0 ? 'border-t border-border' : ''}`}
-            accessibilityRole="button"
-            accessibilityLabel={`${a.event}${until ? `, ${until}` : ''}. Open details`}
-            testID={`${testID}-item-${i}`}
+            entering={extra ? fadeIn(motion) : undefined}
+            exiting={extra ? fadeOut(motion) : undefined}
           >
-            <View style={{ width: 3, alignSelf: 'stretch', backgroundColor: color }} />
-            <Icon name="alert" size={16} color={color} />
-            <DenseText className="flex-1 text-label font-semibold text-text-1" numberOfLines={1} testID={`${testID}-item-${i}-event`}>
-              {a.event}
-            </DenseText>
-            {until ? (
-              <DenseText className="shrink-0 text-right text-label text-text-2" numberOfLines={1} testID={`${testID}-item-${i}-until`}>
-                {until}
+            <Pressable
+              onPress={() => router.push(alertHref(a.id))}
+              className={`h-9 flex-row items-center gap-2 pr-2 ${i > 0 ? 'border-t border-border' : ''}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${a.event}${until ? `, ${until}` : ''}. Open details`}
+              testID={`${testID}-item-${i}`}
+            >
+              <View style={{ width: 3, alignSelf: 'stretch', backgroundColor: color }} />
+              <Icon name="alert" size={16} color={color} />
+              <DenseText className="flex-1 text-label font-semibold text-text-1" numberOfLines={1} testID={`${testID}-item-${i}-event`}>
+                {a.event}
               </DenseText>
-            ) : null}
-            <Icon name="chevron-right" size={18} role="text-3" />
-          </Pressable>
+              {until ? (
+                <DenseText className="shrink-0 text-right text-label text-text-2" numberOfLines={1} testID={`${testID}-item-${i}-until`}>
+                  {until}
+                </DenseText>
+              ) : null}
+              <Icon name="chevron-right" size={18} role="text-3" />
+            </Pressable>
+          </Animated.View>
         );
       })}
-    </View>
+    </Animated.View>
   );
 }

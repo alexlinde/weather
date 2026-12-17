@@ -45,5 +45,7 @@ describe('LocationHeader', () => {
     expect(mockPush).not.toHaveBeenCalled();
     await rerender(<LocationHeader name="Home" alertCount={3} alertsExpanded onToggleAlerts={onToggle} />);
     expect(screen.getByTestId('location-header-alerts').props.accessibilityLabel).toBe('3 active alerts, show fewer');
+    // One chevron that turns (180°) rather than a swapped glyph.
+    expect(screen.getByTestId('location-header-alerts-chevron-up')).toBeTruthy();
   });
 });

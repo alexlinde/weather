@@ -29,7 +29,7 @@ import {
 
 import type { RadarController } from './RadarController';
 import type { RadarReadoutStore } from './radarReadout.store';
-import { hapticPin } from './haptics';
+import { hapticPin } from '../../shared/lib/haptics';
 import { RadarGestureController, type GestureSink, type TouchPoint } from './RadarGestureController';
 import { bearingAfterRotation, pitchAfterDrag } from './radarOrientation.utils';
 import type { ViewMode } from './types';

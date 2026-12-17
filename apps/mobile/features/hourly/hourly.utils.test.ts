@@ -12,6 +12,7 @@ import {
   hasObservedOverlay,
   periodRange,
   readoutSpeech,
+  scrubHaptic,
   relativeHours,
   tempDelta,
   windCell,
@@ -314,5 +315,31 @@ describe('leaveResetsSelection', () => {
     expect(leaveResetsSelection('touch')).toBe(false);
     expect(leaveResetsSelection('pen')).toBe(false);
     expect(leaveResetsSelection(undefined)).toBe(false);
+  });
+});
+
+describe('scrubHaptic', () => {
+  // Fixture: slot 12 is now (Sat 12 PM local), slot 24 is Sun midnight.
+  const m = buildModel(makeHourly(), FIXTURE_NOW)!;
+
+  it('is null without a change and a tick for an ordinary hour', () => {
+    expect(m.nowIndex).toBe(12);
+    expect(m.slots[24].local.hour).toBe(0);
+    expect(scrubHaptic(m, 5, 5)).toBeNull();
+    expect(scrubHaptic(m, 5, 6)).toBe('tick');
+    expect(scrubHaptic(m, 13, 12 + 3)).toBe('tick');
+  });
+
+  it('marks reaching or passing now and midnight in either direction', () => {
+    expect(scrubHaptic(m, 11, 12)).toBe('mark');
+    expect(scrubHaptic(m, 13, 12)).toBe('mark');
+    expect(scrubHaptic(m, 8, 16)).toBe('mark'); // skipped over now
+    expect(scrubHaptic(m, 23, 24)).toBe('mark');
+    expect(scrubHaptic(m, 26, 22)).toBe('mark');
+  });
+
+  it('does not mark leaving a boundary', () => {
+    expect(scrubHaptic(m, 12, 13)).toBe('tick');
+    expect(scrubHaptic(m, 24, 23)).toBe('tick');
   });
 });

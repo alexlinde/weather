@@ -2,6 +2,9 @@ import { Pressable, TouchableOpacity, View } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 import { TNUM } from '../../../shared/theme/theme';
 import { useRouter } from 'expo-router';
+import { useEffect } from 'react';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { DURATION, EASING, useMotionOK } from '../../../shared/ui/motion';
 
 import { Icon } from '../../../shared/ui/Icon';
 
@@ -18,6 +21,22 @@ interface LocationHeaderProps {
   /** Toggles the alert rows' expansion (only offered when some are hidden). */
   onToggleAlerts?: () => void;
   testID?: string;
+}
+
+/** The pill's chevron: points down, turns 180° when the list is expanded (instant with Reduce Motion). */
+function PillChevron({ expanded }: { expanded: boolean }) {
+  const ok = useMotionOK();
+  const turn = useSharedValue(expanded ? 180 : 0);
+  useEffect(() => {
+    const to = expanded ? 180 : 0;
+    turn.value = ok ? withTiming(to, { duration: DURATION.base, easing: EASING }) : to;
+  }, [expanded, ok, turn]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }));
+  return (
+    <Animated.View style={style} testID={`location-header-alerts-chevron-${expanded ? 'up' : 'down'}`}>
+      <Icon name="chevron-down" size={16} role="text-2" />
+    </Animated.View>
+  );
 }
 
 /**
@@ -42,7 +61,7 @@ export function LocationHeader({
     <>
       <Icon name="alert" size={16} color={alertColor} />
       <DenseText style={TNUM} className="text-label text-text-1">{alertCount}</DenseText>
-      {expandable && <Icon name={alertsExpanded ? 'chevron-up' : 'chevron-down'} size={16} role="text-2" />}
+      {expandable && <PillChevron expanded={alertsExpanded} />}
     </>
   );
   const plural = alertCount === 1 ? '' : 's';

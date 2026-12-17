@@ -6,7 +6,7 @@
  * time labels are interpolated between the frames around them.
  */
 import { formatTimestamp } from './RadarEngine';
-import { hapticTick } from './haptics';
+import { hapticTick } from '../../shared/lib/haptics';
 import type { FrameUpdate, TimestampEntry } from './types';
 
 export interface TimelineTick {

@@ -10,6 +10,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 jest.mock('../hourly.api');
+jest.mock('../../../shared/lib/haptics', () => ({ hapticTick: jest.fn(), hapticMark: jest.fn(), hapticPin: jest.fn() }));
 const mockApi = jest.mocked(api);
 
 const props = {
@@ -94,6 +95,24 @@ describe('HourlyChart', () => {
     expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('');
     expect(screen.getByTestId('hourly-readout-nws')).toHaveTextContent(/NWS|%/);
     expect(screen.getByTestId('hourly-scrub').props.accessibilityValue.text).toMatch(/^Sunday 6 AM, in 18 hours\./);
+  });
+
+  it('ticks per hour while scrubbing and marks now / midnight; the chart layer stays mounted', async () => {
+    const haptics = jest.requireMock('../../../shared/lib/haptics') as { hapticTick: jest.Mock; hapticMark: jest.Mock };
+    haptics.hapticTick.mockClear();
+    haptics.hapticMark.mockClear();
+    await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
+    const chart = screen.getByTestId('hourly-svg');
+    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderGrant', { nativeEvent: { locationX: xFor(14) } });
+    expect(haptics.hapticTick).toHaveBeenCalledTimes(1);
+    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(14) } });
+    expect(haptics.hapticTick).toHaveBeenCalledTimes(1); // same hour: nothing
+    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(24) } });
+    expect(haptics.hapticMark).toHaveBeenCalledTimes(1); // Sun midnight
+    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(11) } });
+    expect(haptics.hapticMark).toHaveBeenCalledTimes(2); // passed now
+    expect(screen.getByTestId('hourly-svg')).toBe(chart);
+    expect(screen.getByTestId('hourly-cursor')).toBeTruthy();
   });
 
   it('drops the Obs column when there is no observed overlay', async () => {

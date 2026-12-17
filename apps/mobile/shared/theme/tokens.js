@@ -23,6 +23,7 @@ const palette = {
     'on-accent': '#0b0d10',
     precip: '#5aa9ff',
     danger: '#ff6b6b',
+    warning: '#f0a63c',
   },
   light: {
     bg: '#f6f7f9',
@@ -37,6 +38,7 @@ const palette = {
     'on-accent': '#ffffff',
     precip: '#1462c2',
     danger: '#c62828',
+    warning: '#9c5200',
   },
 };
 

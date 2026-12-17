@@ -10,7 +10,8 @@ export type ColorRole =
   | 'accent'
   | 'on-accent'
   | 'precip'
-  | 'danger';
+  | 'danger'
+  | 'warning';
 
 export type ColorScheme = 'light' | 'dark';
 export type Palette = Readonly<Record<ColorRole, string>>;

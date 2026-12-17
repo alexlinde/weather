@@ -46,7 +46,20 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
    echo filter / opacity / vertical scale, no pin, paused on the latest frame; the Warnings toggle is kept). The
    dashboard map never carries playback over from the radar screen (`pauseOnResume`: on regaining focus, and on
-   mount since web may remount it)
+   mount since web may remount it).
+   Compact when quiet (`useRadarQuiet` + pure `radarQuiet.utils.ts`; Settings → Dashboard radar, `dashboardRadar.store.ts`
+   persisted: Auto (default) / Always full / Compact). Quiet = reflectivity composite, newest frame's overview loaded and
+   ≤ 20 min old, no echo ≥ 20 dBZ within 150 mi (`RadarScene.nearestEcho`: one pass over the newest frame's overview bytes,
+   memoized per frame + point), nowcast dry (`hasPrecip`), no hourly PoP ≥ 30 % in the next 3 h (outside NWS coverage
+   counts as dry), no pin, no gesture; anything unknown = full. Compact: `dashboardRadarHeight(h, layout, true)` (170 phone /
+   260 desktop), zoom 6 via `actions.setZoomOverride` (local: the camera isn't published, so `/radar` and the shared view keep
+   zoom 7), no timeline / reset, a bottom scrim bar "No echoes ≥20 dBZ within 150 mi · Nearest 180 mi NE" (`quietLabel`;
+   km in metric; no "Nearest" without any echo) with a chevron (`radar-compact-expand`) that expands in place (remembered
+   until the location changes); the expand button still opens `/radar`. Hysteresis (`nextCompactState`): full → compact
+   only within 20 s of a trigger (initial load, location change, foreground, setting change); compact → full at any time
+   (rain, unknown input, pin, gesture: a gesture keeps the user's camera and publishes it). The height animates on a clip
+   container (240 ms, JS-driven `Animated`, skipped with Reduce Motion); the GL surface is resized once per transition (to
+   the larger height first, the target after), vertically centered in the clip, so the location stays put.
 
 Below the fold: `HourlySection` (`features/hourly/`, right under the map: "Hourly forecast" (NWS data), 12 h past + 48 h ahead;
 layout: the selected hour's time line above the chart, the readout table below it (fixed height, never moves while scrubbing; no Rain / Snow legend): time line "Sat 4 AM · 5 h ago" / "· now" (+ "obs to 9:42 AM", the partial-hour note) / "· in 36 h"; column heads Obs (solid sample) | NWS (dashed sample), 104 pt each (no Δ column: owner decision; the difference is only spoken in the accessibility sentence); rows Temp, Dew, Precip, Wind with series swatches; numbers are right-aligned tabular figures, no adjustsFontSizeToFit (iOS shrank nested text to ~5 pt). Precip row compares the observed hour with the NWS hourly share (what the chart bar draws; "<0.01" / "<0.1" when tiny), unit on each value ("1.1mm"). Wind "SSW 12 G 24", "Calm" under 1, gust only when it beats the speed by 5 mph / 8 km/h. Past hours with a missing obs show "—", future hours leave Obs and Δ blank; with no observed overlay (no station / unavailable / no recent hours) the table is label | NWS for the whole session. The NWS line under the table: chance, NWS weather text, and the period amount as issued with its clock range ("0.31 in · 12–6 AM", snow glyph + snowfall when snowy). All formatting and the per-row screen-reader sentences live in `readout()` in `hourly.utils.ts`; the scrub element's `accessibilityValue` speaks the whole readout) over
@@ -134,7 +147,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   nothing moves until classified and the class holds for the touch sequence. Taps come from the same stream: tap drops
   the pin (one finger only, ≤ 10 px; radar screen waits 350 ms for a double tap, which zooms in), two-finger tap zooms
   out (radar screen, fingers did not move the map), long press (350 ms) then drag moves the pin. Web: wheel zooms and
-  right-drag rotates (3D / volume) / tilts in `GLHost.tsx` (`onRightDrag`). Haptics (`haptics.native.ts`, `expo-haptics`;
+  right-drag rotates (3D / volume) / tilts in `GLHost.tsx` (`onRightDrag`). Haptics (`shared/lib/haptics.native.ts`, `expo-haptics`;
   web no-op): light impact on pin drop, selection tick on frame step. Dashboard (`page` mode, native): one finger never
   moves the map (the page scrolls; the RNGH gesture is failed on lift); a second finger or a long press claims it and
   locks the page scroll until every finger is up or the touches are cancelled (the remaining finger keeps panning).
@@ -148,7 +161,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
 
-`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: the saved list, or search after "Add location"). The saved list is `SavedLocationsList` (props in `SavedLocationsList.types.ts`; the screen wires the store and closes on select): on iOS (`.native.tsx`) a SwiftUI inset-grouped `List` from `@expo/ui/swift-ui` in a `Host` (flex 1; list bg `bg`, rows `surface`, text `text-1` / `text-2`, accent tint): tap selects (checkmark), swipe left deletes (explicit destructive swipe action; `List.ForEach` `onDelete` + `deleteDisabled` on the built-ins, which have no delete; `canDelete` / `canRename` in the types file; the current location has no rename either and a `location.fill` arrow, `crosshairs-gps` on web), swipe right or long-press context menu renames via `promptRename` (`features/locations/renamePrompt.ts`, `Alert.prompt` prefilled; an empty name is ignored), "Add location" is the group's last row; on web the React Native rows (check on the selected one, inline Rename editor, Delete, footer "+ Add location"). `LocationsScreen.test.tsx` mocks `./SavedLocationsList` with the web file so it drives real rows; `SavedLocationsList.native.test.tsx` mocks `@expo/ui/swift-ui` with RN stand-ins. `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units), Home location row (home's `context` or "Not set" → `/welcome?mode=edit`) and Home station row (home's id or "Automatic" → `/station?locationId=home`), Alerts (`PushSettings`), Help row). The location search (debounced input + results) is shared by Locations and the home setup: `LocationSearch.tsx` (`useLocationSearch`, `LocationSearchInput`, `LocationSearchResults`). Both close via `shared/lib/closeModal.ts`. The Locations, Settings, Station, Help and Alert sheets share `shared/ui/SheetHeader` (`doneLabel` for a spoken Done label): on iOS (`.native.tsx`) it configures the native navigation bar through `<Stack.Screen options>` (centered title, Done as a system bar button item via `unstable_headerRightItems` (a React view in `headerRight` got an iOS 26 glass capsule hugging the text), optional two-line `headerTitle` for the station subtitle; shared bar styling is `sheetOptions` in `app/_layout.tsx`), and the screens' `SafeAreaView` drops the top edge (`SHEET_EDGES`); on web it is the custom title row + Done. Tests mock `expo-router`'s `Stack.Screen` with `shared/test/mockStackScreen.tsx`, which renders the header slots inline (Done's testID is the item's `identifier`). `app/+html.tsx` is the web root HTML (web-only).
+`app/locations.tsx` is the Locations modal (re-exports `features/locations/components/LocationsScreen.tsx`: the saved list, or search after "Add location"). The saved list is `SavedLocationsList` (props in `SavedLocationsList.types.ts`; the screen wires the store and closes on select): on iOS (`.native.tsx`) a SwiftUI inset-grouped `List` from `@expo/ui/swift-ui` in a `Host` (flex 1; list bg `bg`, rows `surface`, text `text-1` / `text-2`, accent tint): tap selects (checkmark), swipe left deletes (explicit destructive swipe action; `List.ForEach` `onDelete` + `deleteDisabled` on the built-ins, which have no delete; `canDelete` / `canRename` in the types file; the current location has no rename either and a `location.fill` arrow, `crosshairs-gps` on web), swipe right or long-press context menu renames via `promptRename` (`features/locations/renamePrompt.ts`, `Alert.prompt` prefilled; an empty name is ignored), "Add location" is the group's last row; on web the React Native rows (check on the selected one, inline Rename editor, Delete, footer "+ Add location"). `LocationsScreen.test.tsx` mocks `./SavedLocationsList` with the web file so it drives real rows; `SavedLocationsList.native.test.tsx` mocks `@expo/ui/swift-ui` with RN stand-ins. `app/settings.tsx` is the Settings modal (re-exports `features/settings/components/SettingsScreen.tsx`: Display (Appearance, Units, Dashboard radar), Home location row (home's `context` or "Not set" → `/welcome?mode=edit`) and Home station row (home's id or "Automatic" → `/station?locationId=home`), Alerts (`PushSettings`), Help row). The location search (debounced input + results) is shared by Locations and the home setup: `LocationSearch.tsx` (`useLocationSearch`, `LocationSearchInput`, `LocationSearchResults`). Both close via `shared/lib/closeModal.ts`. The Locations, Settings, Station, Help and Alert sheets share `shared/ui/SheetHeader` (`doneLabel` for a spoken Done label): on iOS (`.native.tsx`) it configures the native navigation bar through `<Stack.Screen options>` (centered title, Done as a system bar button item via `unstable_headerRightItems` (a React view in `headerRight` got an iOS 26 glass capsule hugging the text), optional two-line `headerTitle` for the station subtitle; shared bar styling is `sheetOptions` in `app/_layout.tsx`), and the screens' `SafeAreaView` drops the top edge (`SHEET_EDGES`); on web it is the custom title row + Done. Tests mock `expo-router`'s `Stack.Screen` with `shared/test/mockStackScreen.tsx`, which renders the header slots inline (Done's testID is the item's `identifier`). `app/+html.tsx` is the web root HTML (web-only).
 
 ## Key files
 
@@ -284,7 +297,7 @@ a new build, not an OTA. Source map / dSYM upload, the auth token and OTA upload
 
 Light and dark themes. Tokens are defined once in `shared/theme/tokens.js` (CommonJS, read by
 `tailwind.config.js` and `shared/theme/theme.ts`): color roles `bg`, `surface`, `surface-2`, `scrim`,
-`border`, `text-1/2/3`, `accent` (gold; interactive/selected only), `on-accent`, `precip`, `danger`,
+`border`, `text-1/2/3`, `accent` (gold; interactive/selected only), `on-accent`, `precip`, `danger`, `warning` (amber; stale data, warm change tint),
 and the type scale `text-display/title/headline/body/label/caption` (min 12 pt). Role classes
 (`bg-surface`, `text-text-2`) resolve through CSS variables emitted for `:root` and `.dark:root`, so
 components never use `dark:` variants or hex values. SVG/StyleSheet/GL code uses `useTheme()`
@@ -325,7 +338,30 @@ Appearance (System / Light / Dark) is persisted in `shared/theme/appearance.stor
 toggles the `dark` class on `<html>`. `app/+html.tsx` has a pre-paint script doing the same from
 localStorage, so the static export does not flash. `useTheme` reads `scheme.store.ts`, not
 NativeWind's `useColorScheme` (that hook subscribes during render and triggers React warnings).
-The settings (Appearance, Units, push alerts, Help) are on the Settings screen (gear button in the dashboard header).
+The settings (Appearance, Units, Dashboard radar, push alerts, Help) are on the Settings screen (gear button in the dashboard header).
+
+## Motion
+
+Iron rule: a new value is in the tree on the first frame. Motion only decorates (color, opacity, transform); it never
+delays data or blocks interaction. Reduce Motion (iOS setting, web `prefers-reduced-motion`) makes every animation instant.
+Nothing animates in or around `RadarMap` (GL context): no `layout` / `entering` on it or on a view wrapping it. No number
+odometers, entrance / stagger animations, chart draw-on, loops, or haptics on passive updates.
+- `shared/ui/motion.ts`: `DURATION` (fast 120 / base 180 / slow 240 ms), `EASING` (one decelerate curve), `useMotionOK()`
+  (reanimated `useReducedMotion` + a live listener: `AccessibilityInfo` on native, `matchMedia` on web), and the layout
+  builders `fadeIn` / `fadeOut` / `linearLayout(ok)` (undefined without motion). Reanimated 4.7 (worklets plugin added by
+  `babel-preset-expo`); Jest uses `shared/test/reanimatedMock.tsx` via `jest.setup.ts` (reanimated's own mock loads its web
+  build and needs a DOM): animations jump to their end, layout props are dropped.
+- `shared/lib/haptics.native.ts` (web no-op `haptics.ts`): `hapticTick` (selection), `hapticPin` (light), `hapticMark`
+  (medium). Only on direct user actions.
+- Where: hero change flash (`HeroMotion.tsx` `ChangeFlash`, rules in `heroMotion.utils.ts`: a poll that changes a displayed
+  value tints its cell, warm `warning` for a rise, cool `precip` for a fall, neutral otherwise, fading over 600 ms; reset on
+  location / units / station change, none on first render); station-line age in `warning` past 15 min and one slow opacity
+  dip per minute past 30 (`useStalePulse`; the danger fallback icon is unaffected); hourly scrub ticks per hour and a mark at
+  "now" / midnight (`scrubHaptic` in `hourly.utils.ts`), the chart SVG is memoized and only the cursor layer
+  (`CursorSvg`) re-renders while scrubbing; alert rows: `LinearTransition` on the card, extra rows fade, the pill chevron
+  turns 180°; loading: `DashboardSkeleton` (static placeholders at the hero / today heights) and the hero + today block fade
+  in (150 ms) when data replaces it; `NowcastCard`: its own frame eases (`LinearTransition`) and the chart fades in / out
+  (the map below just moves).
 
 ## Testing
 

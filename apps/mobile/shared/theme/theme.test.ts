@@ -21,7 +21,7 @@ describe('theme tokens', () => {
 
   it.each(['light', 'dark'] as const)('text roles meet WCAG AA (4.5:1) on bg, surface and surface-2 in %s', (scheme) => {
     const p = palette[scheme];
-    for (const fg of ['text-1', 'text-2', 'text-3', 'accent', 'precip', 'danger'] as const) {
+    for (const fg of ['text-1', 'text-2', 'text-3', 'accent', 'precip', 'danger', 'warning'] as const) {
       for (const bg of ['bg', 'surface', 'surface-2'] as const) {
         expect(contrast(p[fg], p[bg])).toBeGreaterThanOrEqual(4.5);
       }

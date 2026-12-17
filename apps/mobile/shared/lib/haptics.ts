@@ -2,3 +2,5 @@
 export function hapticTick(): void {}
 
 export function hapticPin(): void {}
+
+export function hapticMark(): void {}

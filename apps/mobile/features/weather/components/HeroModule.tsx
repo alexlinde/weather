@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useDenseFontScale } from '../../../shared/theme/fontScale';
-import { TNUM } from '../../../shared/theme/theme';
+import { TNUM, useTheme } from '../../../shared/theme/theme';
 import { View, TouchableOpacity } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 import type { CurrentObservation } from '@weather-cloud/shared';
@@ -15,6 +15,8 @@ import {
   type Units,
 } from '../weather.utils';
 import { Icon, type IconName } from '../../../shared/ui/Icon';
+import { ageMinutes, staleness } from '../heroMotion.utils';
+import { ChangeFlash, PulseView, useStalePulse } from './HeroMotion';
 
 interface HeroModuleProps {
   current: CurrentObservation;
@@ -29,6 +31,8 @@ interface HeroModuleProps {
   topGap?: 4 | 8;
   /** Tap on the station line (the dashboard opens the station picker); without it the line is plain text. */
   onStationPress?: () => void;
+  /** Identity of what is shown (the location id): a change resets the change flashes instead of flashing. */
+  flashKey?: string;
   testID?: string;
 }
 
@@ -36,9 +40,9 @@ interface HeroModuleProps {
 const STRIP_WIDTHS = [64, 64, 96, 66] as const;
 
 /** Heights (pt at the default text size); they grow with the dense text scale so scaled lines never overlap. */
-const TEMP_ROW_HEIGHT = 70;
-const OBS_ROW_HEIGHT = 18;
-const STRIP_VALUE_HEIGHT = 20;
+export const TEMP_ROW_HEIGHT = 70;
+export const OBS_ROW_HEIGHT = 18;
+export const STRIP_VALUE_HEIGHT = 20;
 /** Label cell of the observation rows: 48 wide including its 8 pt gutter. */
 const OBS_LABEL_WIDTH = 48;
 
@@ -55,7 +59,20 @@ const TREND_ICON: Record<PressureTrend, IconName> = {
 };
 
 /** One label + value row of the observation column (label cell 48 wide incl. 8 gutter, so values share an axis). */
-function ObsRow({ label, children, k, testID }: { label: string; children: ReactNode; k: number; testID: string }) {
+function ObsRow({
+  label,
+  children,
+  k,
+  testID,
+  flash,
+}: {
+  label: string;
+  children: ReactNode;
+  k: number;
+  testID: string;
+  /** Value + reset key for the change flash behind the value cell. */
+  flash?: { value: string | null; resetKey: string };
+}) {
   return (
     <View className="flex-row items-center" style={{ height: OBS_ROW_HEIGHT * k }} testID={testID}>
       {/* Label cell is a View (fixed 48 pt incl. an 8 pt gutter): padding/margins on
@@ -66,7 +83,8 @@ function ObsRow({ label, children, k, testID }: { label: string; children: React
           {label}
         </DenseText>
       </View>
-      <View className="flex-1" testID={`${testID}-value`}>
+      <View className="flex-1 self-stretch justify-center" testID={`${testID}-value`}>
+        {flash ? <ChangeFlash value={flash.value} resetKey={flash.resetKey} testID={`${testID}-flash`} /> : null}
         <DenseText className="text-label text-text-2" numberOfLines={1}>
           {children}
         </DenseText>
@@ -75,7 +93,7 @@ function ObsRow({ label, children, k, testID }: { label: string; children: React
   );
 }
 
-function StripCellView({ cell, width, k }: { cell: StripCell; width?: number; k: number }) {
+function StripCellView({ cell, width, k, resetKey }: { cell: StripCell; width?: number; k: number; resetKey: string }) {
   return (
     // `minWidth`, not `width`: at the default text size every value fits its column; at the largest dense
     // text size a long value ("29.92 inHg" + trend) widens its cell instead of wrapping or clipping.
@@ -84,6 +102,7 @@ function StripCellView({ cell, width, k }: { cell: StripCell; width?: number; k:
         {cell.label}
       </DenseText>
       <View className="flex-row items-center" style={{ height: STRIP_VALUE_HEIGHT * k }}>
+        <ChangeFlash value={cell.value} resetKey={resetKey} testID={`hero-strip-${cell.key}-flash`} />
         {cell.value !== null ? (
           <DenseText style={TNUM} className="text-body text-text-1" testID={`hero-strip-${cell.key}-value`}>
             {cell.value}
@@ -127,18 +146,27 @@ export function HeroModule({
   now,
   topGap = 4,
   onStationPress,
+  flashKey = '',
   testID,
 }: HeroModuleProps) {
   const temperatureUnit = tempUnit(units);
-  const obs = obsLines(current, units, now ?? Date.now());
   const cells = stripCells(current, units, { trend });
-  const station = [obs.station.distance, obs.station.age].filter(Boolean).join(' · ');
+  const nowMs = now ?? Date.now();
+  const obs = obsLines(current, units, nowMs);
   const k = useDenseFontScale();
+  const { colors } = useTheme();
+  // Change flashes compare polls of one location / station in one unit system.
+  const resetKey = `${flashKey}|${units}|${current.stationId}`;
+  // Observation age: warning color past 15 min, one slow pulse per minute past 30.
+  const ageLevel = staleness(current.observationEpoch, nowMs);
+  const pulse = useStalePulse(ageLevel, ageMinutes(current.observationEpoch, nowMs));
+  const ageStyle = ageLevel === 'fresh' ? undefined : { color: colors.warning };
 
   return (
     <View className={`px-4 ${topGap === 8 ? 'mt-2' : 'mt-1'}`} testID={testID}>
       <View className="flex-row" style={{ height: TEMP_ROW_HEIGHT * k }}>
         <View className="w-[128px] flex-row items-start">
+          <ChangeFlash value={formatSigned(current.temp)} resetKey={resetKey} testID="hero-temp-flash" />
           {/* The display temperature does not follow the text size: three characters ("−10", "100") fill the block as designed. */}
           <DenseText
             className="text-display text-text-1"
@@ -172,7 +200,7 @@ export function HeroModule({
                 ) : null}
               </View>
             ) : null}
-            <ObsRow label="Wind" k={k} testID="hero-wind">
+            <ObsRow label="Wind" k={k} testID="hero-wind" flash={{ value: obs.wind?.value ?? null, resetKey }}>
               {obs.wind ? (
                 <>
                   <DenseText style={TNUM} className="text-text-1">{obs.wind.value}</DenseText>
@@ -183,7 +211,7 @@ export function HeroModule({
               )}
             </ObsRow>
             {obs.feels && (
-              <ObsRow label="Feels" k={k} testID="hero-feels-like">
+              <ObsRow label="Feels" k={k} testID="hero-feels-like" flash={{ value: obs.feels, resetKey }}>
                 <DenseText style={TNUM} className="text-text-1">{obs.feels}</DenseText>
               </ObsRow>
             )}
@@ -203,17 +231,27 @@ export function HeroModule({
                 <Icon name="alert-circle-outline" size={12} role="danger" />
               </View>
             ) : null}
-            <DenseText className="shrink text-caption text-text-3" numberOfLines={1} testID="hero-station">
-              <DenseText style={TNUM}>{obs.station.id}</DenseText>
-              {station ? ` · ${station}` : ''}
-            </DenseText>
+            <PulseView style={pulse}>
+              <DenseText className="text-caption text-text-3" numberOfLines={1} testID="hero-station">
+                <DenseText style={TNUM}>{obs.station.id}</DenseText>
+                {obs.station.distance ? ` · ${obs.station.distance}` : ''}
+                {obs.station.age ? (
+                  <>
+                    {' · '}
+                    <DenseText style={ageStyle} testID={`hero-station-age-${ageLevel}`}>
+                      {obs.station.age}
+                    </DenseText>
+                  </>
+                ) : null}
+              </DenseText>
+            </PulseView>
           </TouchableOpacity>
         </View>
       </View>
 
       <View className="mt-1 flex-row" testID="hero-strip">
         {cells.map((c, i) => (
-          <StripCellView key={c.key} cell={c} width={STRIP_WIDTHS[i]} k={k} />
+          <StripCellView key={c.key} cell={c} width={STRIP_WIDTHS[i]} k={k} resetKey={resetKey} />
         ))}
         {cells.length < 5 && <View className="flex-1" />}
       </View>

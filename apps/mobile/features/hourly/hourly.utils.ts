@@ -571,3 +571,17 @@ export function observedLine(data: HourlyForecast, hasObserved: boolean): string
 export function leaveResetsSelection(pointerType: string | undefined): boolean {
   return pointerType === 'mouse';
 }
+
+/**
+ * Haptic for a scrub step from hour `prev` to hour `next`: `mark` (stronger) when the step reaches or passes "now" or
+ * a local midnight, `tick` for any other change, null when the hour did not change. The hours passed are those after
+ * `prev` up to and including `next` (a fast drag can skip slots and must still mark the boundary).
+ */
+export function scrubHaptic(model: Pick<HourlyModel, 'slots' | 'nowIndex'>, prev: number, next: number): 'mark' | 'tick' | null {
+  if (prev === next) return null;
+  const [lo, hi] = next > prev ? [prev + 1, next] : [next, prev - 1];
+  for (let i = Math.max(0, lo); i <= Math.min(model.slots.length - 1, hi); i++) {
+    if (i === model.nowIndex || model.slots[i].local.hour === 0) return 'mark';
+  }
+  return 'tick';
+}
