@@ -58,7 +58,8 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the ma
    until the location changes); the expand button still opens `/radar`. Hysteresis (`nextCompactState`): full → compact
    only within 20 s of a trigger (initial load, location change, foreground, setting change); compact → full at any time
    (rain, unknown input, pin, gesture: a gesture keeps the user's camera and publishes it). The height animates on a clip
-   container (240 ms, JS-driven `Animated`, skipped with Reduce Motion); the GL surface is resized once per transition (native: `GLHost.native.tsx` reports `onLayout` to `onResize`;
+   container on web only (240 ms, JS-driven `Animated`, skipped with Reduce Motion; native switches in one step with the
+   surface filling the clip: the animated offset surface drew the map in the top half of the compact box on iOS); the GL surface is resized once per transition (native: `GLHost.native.tsx` reports `onLayout` to `onResize`;
    expo-gl resizes its buffer on layout and the renderer / camera must follow) (to
    the larger height first, the target after), vertically centered in the clip, so the location stays put.
 
