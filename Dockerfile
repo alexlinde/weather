@@ -12,9 +12,12 @@ RUN pnpm install --frozen-lockfile
 
 # Copy sources and export the web app. The web bundle resolves the backend at
 # its own origin (see shared/lib/constants.ts), so no API URL is baked in.
+# GIT_SHA (cloudbuild.yaml) is shown in Settings' version footer (EXPO_PUBLIC_GIT_SHA); a new sha
+# re-runs the export even for backend-only commits.
 COPY packages/ packages/
 COPY apps/ apps/
-RUN pnpm --filter mobile exec expo export --platform web --output-dir /build/web-export
+ARG GIT_SHA=
+RUN EXPO_PUBLIC_GIT_SHA=${GIT_SHA} pnpm --filter mobile exec expo export --platform web --output-dir /build/web-export
 
 ## Stage 2: Python runtime serving the API + the web export
 FROM python:3.15-slim

@@ -59,6 +59,7 @@ same runtime version.
 ```bash
 EXPO_PUBLIC_API_URL=https://wx.somefamilies.com \
 EXPO_PUBLIC_SENTRY_DSN=https://c28edf78d25858b55fbe88fe98dfb950@o4512607178850304.ingest.us.sentry.io/4512607185797120 \
+EXPO_PUBLIC_GIT_SHA=$(git rev-parse --short HEAD) \
 eas update --channel production --environment production --platform ios --message "what changed"
 npx sentry-expo-upload-sourcemaps dist     # source maps for this update (see Crash reporting)
 ```
@@ -67,6 +68,9 @@ npx sentry-expo-upload-sourcemaps dist     # source maps for this update (see Cr
 `apps/mobile/.env`, and without them the bundle falls back to `http://localhost:8000` on native (every phone loses the
 backend) and crash reporting is off for everyone on the update. Check before trusting a publish: `grep -a -c wx.somefamilies.com apps/mobile/dist/_expo/static/js/ios/*.hbc`.
 `--environment` is required with `--non-interactive`.
+`EXPO_PUBLIC_GIT_SHA` only labels the bundle: Settings' footer shows it after the version ("Wx 1.3.0 (build 14) · d9e3b57"),
+with the running update on the line below ("Update 01a2870d · Dec 17, 3:31 PM · production", or "Built-in · production"
+for the bundle inside the binary). Settings → Check for update fetches a published update and offers "Restart to apply".
 
 A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the
 background, shown on the following start). A **new build is required** when you:

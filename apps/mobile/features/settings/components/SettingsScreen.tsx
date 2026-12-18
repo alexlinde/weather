@@ -2,6 +2,7 @@ import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { DisplaySettings } from './DisplaySettings';
+import { VersionFooter } from './VersionFooter';
 import { PushSettings } from '../../push/components/PushSettings';
 import { Icon } from '../../../shared/ui/Icon';
 import { SheetHeader } from '../../../shared/ui/SheetHeader';
@@ -56,7 +57,10 @@ function HomeSettings() {
   );
 }
 
-/** Settings sheet (`/settings`, gear on the dashboard): display, home location and station, alerts, help. */
+/**
+ * Settings sheet (`/settings`, gear on the dashboard): display, home location and station, alerts, help, version.
+ * Web layout (React Native); iOS is the SwiftUI form in `SettingsScreen.native.tsx`.
+ */
 export function SettingsScreen() {
   const router = useRouter();
   return (
@@ -78,6 +82,7 @@ export function SettingsScreen() {
             <Icon name="chevron-right" size={20} role="text-3" />
           </TouchableOpacity>
         </View>
+        <VersionFooter />
       </ScrollView>
     </SafeAreaView>
   );

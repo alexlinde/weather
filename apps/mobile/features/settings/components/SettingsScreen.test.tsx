@@ -1,6 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { SettingsScreen } from './SettingsScreen';
 import { useAppearanceStore } from '../../../shared/theme/appearance.store';
 import { useWeatherStore } from '../../weather/weather.store';
 import { useDashboardRadarStore } from '../../radar/dashboardRadar.store';
@@ -25,6 +24,18 @@ jest.mock('expo-router', () => ({
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '1.3.0' }, platform: {} } }));
+jest.mock('expo-updates', () => ({
+  isEnabled: false,
+  isEmbeddedLaunch: true,
+  updateId: null,
+  createdAt: null,
+  channel: null,
+}));
+
+// Jest runs as iOS, where './SettingsScreen' resolves to the SwiftUI form (SettingsScreen.native.test.tsx);
+// this file tests the React Native (web) screen.
+const { SettingsScreen } = jest.requireActual<typeof import('./SettingsScreen')>('./SettingsScreen.tsx');
 
 beforeEach(() => {
   mockBack.mockClear();
@@ -82,6 +93,11 @@ describe('SettingsScreen', () => {
     useWeatherStore.setState({ units: 'h' });
     await render(<SettingsScreen />);
     expect(screen.getByTestId('units-summary')).toHaveTextContent('°C · mph · mm · hPa');
+  });
+
+  it('shows the app version at the bottom', async () => {
+    await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-version')).toHaveTextContent('Wx 1.3.0');
   });
 
   it('done goes back, or to the dashboard when opened by deep link', async () => {

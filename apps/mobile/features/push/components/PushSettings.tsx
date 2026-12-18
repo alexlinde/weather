@@ -2,34 +2,10 @@ import { ActivityIndicator, Switch, Text, TouchableOpacity, View } from 'react-n
 
 import { useLocationsStore } from '../../locations/locations.store';
 import { pushUnavailable, usePushStore, type PushStatus } from '../push.store';
+import { isPushStatusProblem, pushStatusText } from '../pushStatus.utils';
 import { toPushLocations } from '../push.utils';
 import { useTheme } from '../../../shared/theme/theme';
 import { PUSH_SUPPORTED, openNotificationSettings } from '../pushDevice';
-
-const UNAVAILABLE_TEXT: Readonly<Record<string, string>> = {
-  'no-project': 'Push is not configured for this build: run `eas init`, then rebuild the app.',
-  'not-device': 'Push notifications need a physical device (not a simulator).',
-};
-
-function statusText(status: PushStatus, count: number, error: string | null): string | null {
-  switch (status) {
-    case 'working':
-      return 'Setting up…';
-    case 'enabled':
-      return count === 0
-        ? 'On. No saved location has coordinates yet.'
-        : `On for ${count} location${count === 1 ? '' : 's'}.`;
-    case 'denied':
-      return 'Notifications are blocked for this app. Allow them in Settings, then turn this on again.';
-    case 'error':
-      return `Could not register: ${error ?? 'unknown error'}`;
-    case 'no-project':
-    case 'not-device':
-      return UNAVAILABLE_TEXT[status];
-    default:
-      return null;
-  }
-}
 
 /**
  * Settings screen: the push alerts switch, its state, and a test button.
@@ -50,7 +26,7 @@ export function PushSettings({ testID = 'push-settings' }: { testID?: string }) 
   if (!PUSH_SUPPORTED) return null;
   const unavailable = pushUnavailable();
   const shown: PushStatus = unavailable ?? status;
-  const text = statusText(shown, count, error);
+  const text = pushStatusText(shown, count, error);
   const working = status === 'working';
 
   return (
@@ -71,7 +47,7 @@ export function PushSettings({ testID = 'push-settings' }: { testID?: string }) 
       </View>
       {text && (
         <Text
-          className={`mt-2 text-label ${shown === 'error' || shown === 'denied' ? 'text-danger' : 'text-text-2'}`}
+          className={`mt-2 text-label ${isPushStatusProblem(shown) ? 'text-danger' : 'text-text-2'}`}
           testID="push-status"
         >
           {text}
