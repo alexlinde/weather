@@ -200,7 +200,7 @@ describe('SettingsScreen (iOS form)', () => {
     await render(<SettingsScreen />);
     expect(screen.getByText('Display')).toBeTruthy();
     expect(screen.getByTestId('units-summary')).toHaveTextContent('°F · mph · in · inHg');
-    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller map when no rain or snow is near');
+    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller when dry nearby');
 
     await fireEvent.press(screen.getByTestId('appearance-dark'));
     expect(useAppearanceStore.getState().mode).toBe('dark');

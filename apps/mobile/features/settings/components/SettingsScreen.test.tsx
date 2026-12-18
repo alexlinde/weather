@@ -81,7 +81,7 @@ describe('SettingsScreen', () => {
   it('sets the dashboard radar size (Auto by default)', async () => {
     useDashboardRadarStore.setState({ mode: 'auto' });
     await render(<SettingsScreen />);
-    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller map when no rain or snow is near');
+    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller when dry nearby');
     await fireEvent.press(screen.getByTestId('dashboard-radar-full'));
     expect(useDashboardRadarStore.getState().mode).toBe('full');
     await fireEvent.press(screen.getByTestId('dashboard-radar-compact'));
