@@ -6,6 +6,7 @@ import {
   isUpdateBusy,
   updateActionLabel,
   updateLine,
+  environmentLine,
   updateStatusText,
   versionLine,
   type AppVersionInfo,
@@ -42,12 +43,22 @@ describe('formatUpdateTime', () => {
   });
 });
 
+describe('environmentLine', () => {
+  it('capitalizes the channel; none on web, in dev, with updates off or without a channel', () => {
+    expect(environmentLine(base)).toBe('Production');
+    expect(environmentLine({ ...base, web: true })).toBeNull();
+    expect(environmentLine({ ...base, dev: true })).toBeNull();
+    expect(environmentLine({ ...base, updatesEnabled: false })).toBeNull();
+    expect(environmentLine({ ...base, channel: null })).toBeNull();
+  });
+});
+
 describe('updateLine', () => {
   it('a downloaded update: short id, time and channel', () => {
-    expect(updateLine(base, utc)).toBe('Update 01a2870d · Dec 17, 11:31 PM · production');
+    expect(updateLine(base, utc)).toBe('Update 01a2870d · Dec 17, 11:31 PM');
   });
   it('the embedded bundle', () => {
-    expect(updateLine({ ...base, isEmbeddedLaunch: true }, utc)).toBe('Built-in · production');
+    expect(updateLine({ ...base, isEmbeddedLaunch: true }, utc)).toBe('Built-in');
     expect(updateLine({ ...base, updateId: null, channel: null }, utc)).toBe('Built-in');
   });
   it('dev, updates off and web', () => {

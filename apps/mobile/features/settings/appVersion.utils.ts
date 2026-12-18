@@ -40,7 +40,7 @@ export function formatUpdateTime(date: Date, locale?: string, timeZone?: string)
 }
 
 /**
- * Second footer line: "Update 01a2870d · Dec 17, 3:31 PM · production", "Built-in · production",
+ * Second footer line: "Update 01a2870d · Dec 17, 3:31 PM", "Built-in",
  * "Development" (dev bundle) or "Updates off"; null on web.
  */
 export function updateLine(info: AppVersionInfo, formatTime: (d: Date) => string = (d) => formatUpdateTime(d)): string | null {
@@ -54,8 +54,13 @@ export function updateLine(info: AppVersionInfo, formatTime: (d: Date) => string
     parts.push(`Update ${info.updateId.slice(0, 8)}`);
     if (info.createdAt) parts.push(formatTime(info.createdAt));
   }
-  if (info.channel) parts.push(info.channel);
   return parts.join(' · ');
+}
+
+/** Last footer line, on its own: the update channel as an environment name ("Production"); null when there is none. */
+export function environmentLine(info: AppVersionInfo): string | null {
+  if (info.web || info.dev || !info.updatesEnabled || !info.channel) return null;
+  return info.channel.charAt(0).toUpperCase() + info.channel.slice(1);
 }
 
 /** Check for update is offered only where an OTA can actually be fetched. */

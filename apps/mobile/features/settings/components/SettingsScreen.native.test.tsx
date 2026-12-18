@@ -200,7 +200,7 @@ describe('SettingsScreen (iOS form)', () => {
     await render(<SettingsScreen />);
     expect(screen.getByText('Display')).toBeTruthy();
     expect(screen.getByTestId('units-summary')).toHaveTextContent('°F · mph · in · inHg');
-    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller when dry nearby');
+    expect(screen.getByTestId('dashboard-radar-note')).toHaveTextContent('Smaller when radar clear');
 
     await fireEvent.press(screen.getByTestId('appearance-dark'));
     expect(useAppearanceStore.getState().mode).toBe('dark');
@@ -245,13 +245,14 @@ describe('SettingsScreen (iOS form)', () => {
   it('footer shows the version, build and running update', async () => {
     await render(<SettingsScreen />);
     expect(screen.getByTestId('settings-version')).toHaveTextContent('Wx 1.3.0 (build 14)');
-    expect(screen.getByTestId('settings-update-info')).toHaveTextContent(/^Update 01a2870d · Dec 1[78], .* · production$/);
+    expect(screen.getByTestId('settings-update-info')).toHaveTextContent(/^Update 01a2870d · Dec 1[78], [^·]*$/);
   });
 
   it('footer says Built-in for the embedded bundle', async () => {
     mockUpdates.isEmbeddedLaunch = true;
     await render(<SettingsScreen />);
-    expect(screen.getByTestId('settings-update-info')).toHaveTextContent('Built-in · production');
+    expect(screen.getByTestId('settings-update-info')).toHaveTextContent('Built-in');
+    expect(screen.getByTestId('settings-environment')).toHaveTextContent('Production');
   });
 
   it('check for update: up to date', async () => {

@@ -69,7 +69,7 @@ npx sentry-expo-upload-sourcemaps dist     # source maps for this update (see Cr
 backend) and crash reporting is off for everyone on the update. Check before trusting a publish: `grep -a -c wx.somefamilies.com apps/mobile/dist/_expo/static/js/ios/*.hbc`.
 `--environment` is required with `--non-interactive`.
 `EXPO_PUBLIC_GIT_SHA` only labels the bundle: Settings' footer shows it after the version ("Wx 1.3.0 (build 14) · d9e3b57"),
-with the running update on the line below ("Update 01a2870d · Dec 17, 3:31 PM · production", or "Built-in · production"
+with the running update on the line below ("Update 01a2870d · Dec 17, 3:31 PM", or "Built-in", then the channel, "Production", on its own line
 for the bundle inside the binary). Settings → Check for update fetches a published update and offers "Restart to apply".
 
 A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the

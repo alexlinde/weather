@@ -39,6 +39,7 @@ import {
   isUpdateBusy,
   updateActionLabel,
   updateLine,
+  environmentLine,
   updateStatusText,
   versionLine,
 } from '../appVersion.utils';
@@ -129,6 +130,7 @@ export function SettingsScreen() {
 
   const footnote = (color: string) => [font({ textStyle: 'footnote' }), foregroundStyle(color)];
   const updateText = updateLine(info);
+  const envText = environmentLine(info);
   const updateStatus = updateStatusText(update.state);
   const busy = isUpdateBusy(update.state);
 
@@ -182,6 +184,11 @@ export function SettingsScreen() {
                 {updateText ? (
                   <Text modifiers={[...footnote(colors['text-2']), textSelection(true)]} testID="settings-update-info">
                     {updateText}
+                  </Text>
+                ) : null}
+                {envText ? (
+                  <Text modifiers={[...footnote(colors['text-2']), textSelection(true)]} testID="settings-environment">
+                    {envText}
                   </Text>
                 ) : null}
               </VStack>

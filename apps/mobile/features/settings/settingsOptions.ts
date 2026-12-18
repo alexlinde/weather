@@ -29,7 +29,7 @@ export const DASHBOARD_RADAR_OPTIONS = [
 ] as const satisfies readonly SettingOption<DashboardRadarMode>[];
 
 export const DASHBOARD_RADAR_NOTES: Record<DashboardRadarMode, string> = {
-  auto: 'Smaller when dry nearby',
+  auto: 'Smaller when radar clear',
   full: 'Full-size map always',
   compact: 'Smaller map always; tap the arrow to expand',
 };
