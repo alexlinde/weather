@@ -17,7 +17,7 @@
  * one after), staying vertically centered so the location stays put.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, View, TouchableOpacity, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { DenseText } from '../../shared/ui/DenseText';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -47,6 +47,12 @@ export const DASHBOARD_CONTROLS_MAX_W = 560;
 export const COMPACT_RADAR_HEIGHT = { phone: 170, desktop: 260 } as const;
 /** Height change animation (ms). */
 const RESIZE_MS = 240;
+/**
+ * The compact ↔ full height change animates on web only. On iOS the JS-driven clip + offset surface left the GL
+ * view misplaced (the map drawn in the top half of the compact box), so native switches in one step: plain
+ * heights, the surface filling the clip, one GL resize (`GLHost.native.tsx` onLayout → onResize).
+ */
+const ANIMATE_RESIZE = Platform.OS === 'web';
 
 /**
  * Dashboard radar height: phone layout ~40 % of the window, 300–440 px;
@@ -171,7 +177,7 @@ export function RadarMap({
     if (prev.height === targetHeight) return;
     shown.current = { height: targetHeight, compact };
     clip.stopAnimation();
-    if (prev.compact === compact || reduceMotion.current) {
+    if (prev.compact === compact || reduceMotion.current || !ANIMATE_RESIZE) {
       // Window resize (or reduced motion): no animation.
       clip.setValue(targetHeight);
       setSurfaceHeight(targetHeight);
@@ -214,9 +220,11 @@ export function RadarMap({
 
   return (
     <View testID={testID} style={styles.outer}>
-      <Animated.View style={[styles.mapRoot, { height: clip }]} testID="radar-map-clip">
+      <Animated.View style={[styles.mapRoot, { height: ANIMATE_RESIZE ? clip : targetHeight }]} testID="radar-map-clip">
       <GestureHandlerRootView style={styles.fill}>
-        <Animated.View style={[styles.surfaceWrap, { height: surfaceHeight, top: surfaceTop }]}>
+        <Animated.View
+          style={ANIMATE_RESIZE ? [styles.surfaceWrap, { height: surfaceHeight, top: surfaceTop }] : StyleSheet.absoluteFill}
+        >
           <RadarSurface
             radar={radar}
             style={StyleSheet.absoluteFill}
