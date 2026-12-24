@@ -5,7 +5,7 @@ import type { HistoryDay } from '@weather-cloud/shared';
 
 import { HistoryChart } from './HistoryChart';
 
-const day = (date: string, hi: number, lo: number, precip: number): HistoryDay => ({
+const day = (date: string, hi: number, lo: number, precip: number | null): HistoryDay => ({
   date,
   tempHigh: hi,
   tempLow: lo,
@@ -44,6 +44,36 @@ describe('HistoryChart', () => {
       });
     });
     expect(screen.getByTestId('history-svg').props.width).toBe(592);
+  });
+
+  it('shows a dash on dry days, and nothing where the station has no total', async () => {
+    const days = history.map((d, i) => (i === 0 ? { ...d, precipTotal: null } : d));
+    await render(<HistoryChart history={days} currentTemp={39} units="e" testID="history-chart" />);
+    expect(screen.getByText('0.12')).toBeTruthy();
+    expect(screen.getByText('0.40')).toBeTruthy();
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.getAllByLabelText('No precipitation')).toHaveLength(4);
+  });
+
+  it('grows with its column only with fill, and never below its normal height', async () => {
+    const layout = (height: number) =>
+      act(async () => {
+        fireEvent(screen.getByTestId('history-plot'), 'layout', {
+          nativeEvent: { layout: { x: 0, y: 0, width: 592, height } },
+        });
+      });
+    const svgHeight = () => screen.getByTestId('history-svg').props.height;
+    const chart = (fill: boolean) => (
+      <HistoryChart history={history} currentTemp={39} units="e" fill={fill} testID="history-chart" />
+    );
+    await render(chart(true));
+    await layout(190);
+    expect(svgHeight()).toBe(190);
+    await layout(60);
+    expect(svgHeight()).toBe(124);
+    await screen.rerender(chart(false));
+    await layout(190);
+    expect(svgHeight()).toBe(124);
   });
 
   it('renders nothing without data', async () => {

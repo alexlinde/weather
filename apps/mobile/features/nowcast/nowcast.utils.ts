@@ -1,5 +1,7 @@
 import type { NowcastIntensity, NowcastPrecipType, NowcastResponse, NowcastStep } from '@weather-cloud/shared';
 
+import { rainUnit, type Units } from '../weather/weather.utils';
+
 /** dBZ mapped to the chart's full bar height (and the floor of the scale). */
 export const DBZ_FLOOR = 10;
 export const DBZ_CEIL = 55;
@@ -75,4 +77,49 @@ export function precipTypeSuffix(summary: string, type: NowcastPrecipType | null
   const s = summary.toLowerCase();
   const named = type === 'mix' ? s.includes('rain') && s.includes('snow') : s.includes(type);
   return named ? null : label;
+}
+
+type WetIntensity = Exclude<NowcastIntensity, 'none'>;
+
+export interface LegendBand {
+  intensity: WetIntensity;
+  label: string;
+  dbz: string;
+  spokenDbz: string;
+  /** Approximate rain rate; null for snow, hail and mixes, where dBZ does not translate to one. */
+  rate: string | null;
+  spokenRate: string | null;
+}
+
+/** Class limits (dBZ): start, light → moderate, moderate → heavy. Keep in step with `intensity_of` in backend/nowcast.py. */
+const RAIN_LIMITS = [20, 30, 40] as const;
+const SNOW_LIMITS = [15, 25, 30] as const;
+/** Rain rate at 30 and 40 dBZ (Marshall-Palmer). */
+const RAIN_RATES = { in: ['0.1', '0.45'], mm: ['2.7', '11.5'] } as const;
+
+/** The three classes with their limits, for the legend. */
+export function legendBands(type: NowcastPrecipType | null, units: Units): LegendBand[] {
+  const [start, mid, high] = type === 'snow' ? SNOW_LIMITS : RAIN_LIMITS;
+  const unit = rainUnit(units);
+  const [low, top] = RAIN_RATES[unit === 'in' ? 'in' : 'mm'];
+  const spokenUnit = unit === 'in' ? 'inches an hour' : 'millimeters an hour';
+  const rated = type === 'rain' || type === null;
+  const band = (
+    intensity: WetIntensity,
+    label: string,
+    [dbz, spokenDbz]: [string, string],
+    [rate, spokenRate]: [string, string],
+  ): LegendBand => ({
+    intensity,
+    label,
+    dbz: `${dbz} dBZ`,
+    spokenDbz: `${spokenDbz} dBZ`,
+    rate: rated ? `${rate} ${unit}/h` : null,
+    spokenRate: rated ? `${spokenRate} ${spokenUnit}` : null,
+  });
+  return [
+    band('light', 'Light', [`${start}–${mid}`, `${start} to ${mid}`], [`< ${low}`, `under ${low}`]),
+    band('moderate', 'Moderate', [`${mid}–${high}`, `${mid} to ${high}`], [`${low}–${top}`, `${low} to ${top}`]),
+    band('heavy', 'Heavy', [`${high}+`, `${high} or more`], [`> ${top}`, `over ${top}`]),
+  ];
 }

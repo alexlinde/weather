@@ -8,7 +8,7 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667; budgets
 must include the iOS safe area. The map's "Radar" title costs 26 pt. At 390×844, inset 47 + home indicator 34, the radar
 stays fully visible with 2 alert rows and a wet nowcast, or 3 rows and a dry one; at 375×667, inset 20, with 1 row and a dry
-nowcast: a second row or the wet chart pushes the end of its timeline bar below the fold). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
+nowcast: a second row or the wet chart pushes the end of its timeline bar below the fold). The top section (observations, today / tonight, nowcast) is one card, `CurrentCard`: no title on a phone, "Current observations" with `fill` on desktop. Its content sits on shared axes, 0 / 60 / 120 from the card's content edge; spacing 4 inside a group, 8
 between groups, 8 + hairline + 8 between observed and forecast, 12 before the "Radar" title (part of the `top` slot, so a shared image has it too), 4 between that title and the map (`SectionHeader dense`). Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
 1. `LocationHeader` — the location name (`displayName`: the city for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
@@ -17,33 +17,33 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the "R
    tap opens the alert detail (`/alert?id=`). Hidden is kept per location across restarts (`hiddenAlerts.store.ts`,
    `useAlertList`). The list reopens for a new alert (neither its id nor any of its `references` is remembered:
    `decideAlertList`); updates and ended alerts leave it hidden, pending / failed loads change nothing.
-3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
+3. `HeroModule` — observed: temperature block (120 wide) + observation column at 120 (70 pt row): forecast condition
    icon + phrase (`todayCondition`, kept by owner decision), Wind (label cell is a View with a real 8 pt gutter), Feels (when ≥ 1° off), and the
    station line (id, distance, "7 min ago") bottom-aligned, one line; it is a button (`hero-station-button`, `onStationPress`
    from `app/index.tsx`) opening `/station?locationId=<selected>`; a fallback obs (`fallbackFrom`) gets a small
    `alert-circle-outline` (danger) before it and "{id} offline" in its label; missing rows leave space. Then the strip (`stripCells`,
-   columns 64/64/96/66/flex): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain (hr), Rain (today) (the
+   columns 60/60/94/54/flex, 4 pt kept free at their end): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain (hr), Rain (today) (the
    station's since-midnight total); labels carry no unit, the unit follows the value in caption size ("29.92 inHg",
    "0.12 in"); hPa is rounded to whole numbers to fit; null → "—". Wind always shows its label ("—" without a wind sensor).
    Text size (see Styling): the 56 pt display temperature and its unit never scale (`maxFontSizeMultiplier={1}`: "−10" fills the
-   128 pt block as designed); everything else is `DenseText`, and the 70 pt row, the 18 pt observation rows and the strip's
+   120 pt block as designed); everything else is `DenseText`, and the 70 pt row, the 18 pt observation rows and the strip's
    20 pt value line are heights × `k`. Strip columns are `minWidth`s (a scaled "29.92 inHg" + trend widens its cell instead of
-   wrapping); the last cell may run 8 pt into the page margin ("Rain (today)" is 69 pt, the cell 68 at 390).
+   wrapping); the last cell may run 8 pt into the card's padding ("Rain (today)" is 69 pt, the cell 66 + 8 at 390).
 4. `TodayBlock` — hairline, then two forecast rows (`forecastRows`; 20 pt each, 2 apart; label-size text on a 20 pt line),
    every cell left-aligned on the strip's axes, in reading order label → temperature → precipitation → condition:
-   label 64 at x = 16 (semibold `text-2`) | H / L 64 at x = 80 (kind in a 13 pt slot, `text-2`, then the value in `text-1`, so
-   both rows' values start on one axis) | chance 44 at x = 144 (any chance > 0; `precip` blue from 20 % (`PRECIP_SIGNIFICANT_PCT`,
-   the 5-day rule), `text-3` below it) | amount 60 at x = 188 (value + unit in caption size, "8.3 mm" / "0.27 in", as in the
+   label 60 at 0 (semibold `text-2`) | H / L 60 at 60 (kind in a 13 pt slot, `text-2`, then the value in `text-1`, so
+   both rows' values start on one axis) | chance 40 at 120 (any chance > 0; `precip` blue from 20 % (`PRECIP_SIGNIFICANT_PCT`,
+   the 5-day rule), `text-3` below it) | amount 60 at 160 (value + unit in caption size, "8.3 mm" / "0.27 in", as in the
    strip; one per part (`partAmount`): snow when any (the forecast's range, "1–3", else the depth) behind a snowflake, else
    rain, which is bare; the column is shared by both rows (`amountColumnWidth`): absent when both parts are dry (the condition
-   then starts at x = 188), wider than 60 only for long snow amounts ("15–25 cm" → 83)) | condition: icon 18 + 6 + phrase
+   then starts at 160), wider than 60 only for long snow amounts ("15–25 cm" → 83)) | condition: icon 18 + 6 + phrase
    (flex, `text-1`, wraps to 2 lines, then truncates). Rows: Today (H) + Tonight (L) until sunset, Tonight + tomorrow after,
    labelled with its 3-letter day name ("Sat": "Tomorrow" is wider than the label column), spoken in full. Each row is one
    accessible element speaking `row.spoken` ("Tonight: Snow, low minus 6 degrees, 60 percent chance of precipitation, snow 2 to
    5 centimeters"; `spokenAmount`). No number can ellipsize: the cells in front of the phrase are `minWidth`s around text
    without `numberOfLines`, and the chance / amount widths, the kind slot and the row height are × `k` (`useDenseFontScale`,
-   see Styling: Text size), e.g. chance 49 and amount 67 at iOS XL. Then
-   `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart when wet. No day length anywhere.
+   see Styling: Text size), e.g. chance 45 and amount 67 at iOS XL. Then
+   `NowcastCard`: one line (no radar age: the dashboard map's status chip carries the frame time and age), 40 pt chart across the card when wet; 12 pt above it (`NOWCAST_GAP`). When wet the line is a button with a chevron at its right end: it opens `NowcastLegend` under the bars (closed by default, not remembered; class limits in `legendBands` mirror `intensity_of` in `backend/nowcast.py`). `Animated.View` ignores `className` on web: style it with `style`. No day length anywhere.
 5. `RadarMap` (`features/radar/`) — the live GL radar (height `dashboardRadarHeight`, 300–440; desktop 420–640), expand → `/radar`; a reset button
    (bottom right, above the timeline: `actions.resetView` → the location at zoom 7, 2D north-up, reflectivity, default
    echo filter / opacity / vertical scale, no pin, paused on the latest frame; the Warnings toggle is kept). The
@@ -97,9 +97,9 @@ everything else is the same in both, so the height never changes.
 Desktop (web ≥ 1024, `useDashboardLayout` in `features/weather/`, `DESKTOP_LAYOUT_PX`; separate from the radar screen's
 768 `WIDE_LAYOUT_PX`): `DashboardGrid` lays the same modules out in rows, content capped at 1280 and centered (the phone
 layout caps at 720, centered; phones are unchanged). Rows: header, alert rows, error banner (full width); `top` = hero +
-today block (with nowcast), one slot because they are one shareable module | `ForecastList` (1:1 columns, top-aligned); `RadarMap` full width (`dashboardRadarHeight(h, 'desktop')`:
+today block (with nowcast), one slot because they are one shareable module | `ForecastList` (1:1 columns, equal heights: the observations card fills its column (`fill`); a wet nowcast's bars take the free height, else the rows spread out); `RadarMap` full width (`dashboardRadarHeight(h, 'desktop')`:
 55 % of the window, 420–640; the map's timeline bar is capped at 560, anchored left); `HourlySection`; `SunMoonSection` |
-`HistoryChart`. Modules keep their own 16 px margins (32 px gutter). Charts size to their measured container
+`HistoryChart` (`fill`: its plot grows so both cards end level). Modules keep their own 16 px margins (32 px gutter). Charts size to their measured container
 (`onLayout`; the window width is only a first-frame fallback, clipped). Stable tree rule: both layouts render the same children at the same positions (rows only
 switch flexDirection), so crossing 1024 never remounts the map (a remount disposes its GL context and forces context
 loss on web); only the stateless `ForecastList` moves (top row's right column on desktop, start of the bottom row on

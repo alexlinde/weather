@@ -24,8 +24,12 @@ interface ForecastListProps {
   forecast: ForecastDay[];
   /** Units the forecast was fetched in (rain in / mm, snow in / cm). */
   units?: Units;
+  /** Take the height of the column (desktop): the rows share what the card beside it adds, e.g. an open nowcast legend. */
+  fill?: boolean;
   testID?: string;
 }
+
+const GROW = { flexGrow: 1 } as const;
 
 const deg = (n: number | null) => (n !== null ? formatTemp(n) : '');
 
@@ -46,7 +50,7 @@ const COL = { day: 36, icon: 22, precip: 40, rain: 34, snow: 32, temp: 38 } as c
  * Number columns (precip %, rain, snow, low) are right-aligned; the rain / snow column marks are icon-only,
  * right-aligned over the digits, with the units in the section header ("rain in · snow in").
  */
-export function ForecastList({ forecast, units = 'e', testID }: ForecastListProps) {
+export function ForecastList({ forecast, units = 'e', fill = false, testID }: ForecastListProps) {
   const scale = rangeScale(forecast);
   const k = useDenseFontScale();
   const w = {
@@ -58,7 +62,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
     temp: { minWidth: COL.temp * k },
   };
   return (
-    <View className="mb-4" testID={testID}>
+    <View className="mb-4" style={fill ? GROW : undefined} testID={testID}>
       <SectionHeader
         title="5-day forecast"
         right={
@@ -67,7 +71,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
           </DenseText>
         }
       />
-      <View className="mx-4 rounded-lg bg-surface px-3">
+      <View className="mx-4 rounded-lg bg-surface px-3" style={fill ? GROW : undefined}>
         <View className="min-h-[24px] flex-row items-center gap-[6px] py-1" testID="forecast-amount-header">
           <View style={w.day} />
           <View style={w.icon} />
@@ -98,6 +102,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
             <View
               key={day.validDate}
               className={`min-h-[44px] flex-row items-center gap-[6px] ${i > 0 ? 'border-t border-border' : ''}`}
+              style={fill ? GROW : undefined}
               accessible
               accessibilityLabel={[
                 spokenName,

@@ -14,6 +14,7 @@ import { HistoryChart } from '../features/weather/components/HistoryChart';
 import { DashboardGrid } from '../features/weather/components/DashboardGrid';
 import { useDashboardLayout } from '../features/weather/useDashboardLayout';
 import { SunMoonSection } from '../features/weather/components/SunMoonSection';
+import { CurrentCard } from '../features/weather/components/CurrentCard';
 import { DashboardSkeleton } from '../features/weather/components/DashboardSkeleton';
 import { fadeIn, useMotionOK } from '../shared/ui/motion';
 import { isoOffsetMinutes, todayCondition } from '../features/weather/weather.utils';
@@ -60,6 +61,7 @@ export default function WeatherScreen() {
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const onMapInteraction = useCallback((active: boolean) => setScrollEnabled(!active), []);
   const layout = useDashboardLayout();
+  const desktop = layout === 'desktop';
 
   // First run: open the home setup once storage has hydrated (never during the
   // static web export, where effects don't run and storage is a no-op).
@@ -284,37 +286,52 @@ export default function WeatherScreen() {
               when={current?.observationEpoch ? { ms: current.observationEpoch * 1000, label: 'Observed' } : undefined}
               testID="share-current"
             >
-              {current ? (
-                <Animated.View entering={contentEntering}>
-                  <HeroModule
-                    current={current}
-                    units={units}
-                    condition={todayCondition(forecast[0], now)}
-                    trend={trend?.dir ?? null}
+              <CurrentCard
+                fill={desktop}
+                topGap={(alerts.length > 0 && !alertsHidden) || alertsUnavailable || error ? 8 : 4}
+              >
+                {current ? (
+                  <Animated.View entering={contentEntering}>
+                    <HeroModule
+                      current={current}
+                      units={units}
+                      condition={todayCondition(forecast[0], now)}
+                      trend={trend?.dir ?? null}
+                      now={now}
+                      // The current location is always automatic: no station to pick.
+                      onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
+                      flashKey={location.id}
+                      testID="hero-module"
+                    />
+                  </Animated.View>
+                ) : null}
+                <Animated.View entering={contentEntering} style={desktop ? { flexGrow: 1 } : undefined}>
+                  <TodayBlock
+                    forecast={forecast}
                     now={now}
-                    topGap={(alerts.length > 0 && !alertsHidden) || alertsUnavailable || error ? 8 : 4}
-                    // The current location is always automatic: no station to pick.
-                    onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
-                    flashKey={location.id}
-                    testID="hero-module"
+                    units={units}
+                    nowcast={
+                      <NowcastCard
+                        locationId={location.id}
+                        lat={lat}
+                        lon={lon}
+                        units={units}
+                        fill={desktop}
+                        testID="nowcast-card"
+                      />
+                    }
+                    divider={!!current}
+                    fill={desktop}
+                    testID="today-block"
                   />
                 </Animated.View>
-              ) : null}
-              <Animated.View entering={contentEntering} style={{ paddingBottom: 12 }}>
-                <TodayBlock
-                  forecast={forecast}
-                  now={now}
-                  units={units}
-                  nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
-                  testID="today-block"
-                />
-              </Animated.View>
+              </CurrentCard>
             </ShareableModule>
           }
           forecast={
             forecast.length > 0 ? (
               <ShareableModule title="5-day forecast" {...shareInfo} testID="share-forecast">
-                <ForecastList forecast={forecast} units={units} testID="forecast-list" />
+                <ForecastList forecast={forecast} units={units} fill={desktop} testID="forecast-list" />
               </ShareableModule>
             ) : null
           }
@@ -357,7 +374,13 @@ export default function WeatherScreen() {
           history={
             history.length > 0 ? (
               <ShareableModule title="7-day temperature history" {...shareInfo} testID="share-history">
-                <HistoryChart history={history} currentTemp={current?.temp ?? null} units={units} testID="history-chart" />
+                <HistoryChart
+                  history={history}
+                  currentTemp={current?.temp ?? null}
+                  units={units}
+                  fill={desktop}
+                  testID="history-chart"
+                />
               </ShareableModule>
             ) : null
           }

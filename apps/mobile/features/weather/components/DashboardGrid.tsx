@@ -56,11 +56,11 @@ export function DashboardGrid({
       {alerts}
       {error}
       <View style={desktop ? styles.row : undefined} testID="dashboard-top-row">
-        <View style={desktop ? styles.col : undefined} testID="dashboard-top-left">
+        <View style={desktop ? [styles.col, styles.top] : undefined} testID="dashboard-top-left">
           {top}
         </View>
         {desktop ? (
-          <View style={[styles.col, styles.topRight]} testID="dashboard-top-right">
+          <View style={[styles.col, styles.top]} testID="dashboard-top-right">
             {forecast}
           </View>
         ) : null}
@@ -82,9 +82,10 @@ export function DashboardGrid({
 
 const styles = StyleSheet.create({
   content: { width: '100%' },
-  row: { flexDirection: 'row', alignItems: 'flex-start' },
+  // Equal heights: the observations card fills its column to end level with the forecast, the history chart with sun & moon.
+  row: { flexDirection: 'row', alignItems: 'stretch' },
   // Equal columns; each module keeps its own 16 px side margins (a 32 px gutter).
   col: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
-  // Level the forecast's section header with the hero's top gap.
-  topRight: { paddingTop: 8 },
+  // Space under the page header, alerts or error banner.
+  top: { paddingTop: 8 },
 });

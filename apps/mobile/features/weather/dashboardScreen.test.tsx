@@ -50,7 +50,7 @@ function mockStub(name: string) {
   const { View: MockView } = require('react-native');
   return { [name]: ({ testID }: { testID?: string }) => <MockView testID={testID} /> };
 }
-jest.mock('./components/HeroModule', () => mockStub('HeroModule'));
+jest.mock('./components/HeroModule', () => ({ ...mockStub('HeroModule'), STRIP_WIDTHS: [] }));
 jest.mock('./components/TodayBlock', () => mockStub('TodayBlock'));
 jest.mock('./components/ForecastList', () => mockStub('ForecastList'));
 jest.mock('./components/HistoryChart', () => mockStub('HistoryChart'));

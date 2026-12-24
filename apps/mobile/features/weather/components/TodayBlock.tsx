@@ -25,15 +25,19 @@ interface TodayBlockProps {
   units?: Units;
   /** The nowcast (one line when dry, chart when wet), rendered at the bottom. */
   nowcast?: ReactNode;
+  /** Observations above: a hairline separates them. */
+  divider?: boolean;
+  /** Take the height of the card (desktop); a wet nowcast's bars use it, else the rows spread out. */
+  fill?: boolean;
   testID?: string;
 }
 
 /**
  * Forecast row columns (pt, explicit: Tailwind's rem widths are 14-based on native), left-aligned on the
- * hero strip's axes A / B / C at the default text size:
+ * hero strip's axes at the default text size:
  *
- *   label 64 (x = 16) | H|L 64 (x = 80: kind slot 13, then the value) | chance 44 (x = 144) |
- *   amount 60 (x = 188; absent when both parts are dry, wider for long snow ranges: `amountColumnWidth`) |
+ *   label 60 (x = 0) | H|L 60 (x = 60: kind slot 13, then the value) | chance 40 (x = 120) |
+ *   amount 60 (x = 160; absent when both parts are dry, wider for long snow ranges: `amountColumnWidth`) |
  *   icon 18 + 6 | phrase (flex)
  *
  * Text follows the system text size up to `DENSE_MAX_FONT_SCALE` (`DenseText`); the chance and amount
@@ -41,13 +45,17 @@ interface TodayBlockProps {
  * phrase is a `minWidth`, not a width, and its text has no `numberOfLines`: a number can push the phrase,
  * never ellipsize. The phrase takes the rest and wraps (2 lines at most).
  */
-const LABEL_WIDTH = 64;
-const TEMP_WIDTH = 64;
+const LABEL_WIDTH = 60;
+const TEMP_WIDTH = 60;
 const TEMP_KIND_WIDTH = 13;
-const CHANCE_WIDTH = 44;
+const CHANCE_WIDTH = 40;
 export const TODAY_ROW_HEIGHT = 20;
 const ROW_HEIGHT = TODAY_ROW_HEIGHT;
 const ICON_SIZE = 18;
+/** Into the card's padding, so "Partly Cloudy" beside an amount stays on one line at 375 pt. */
+const PHRASE_OVERHANG = { marginRight: -6 } as const;
+const GROW = { flexGrow: 1 } as const;
+const SPREAD = { flexGrow: 1, justifyContent: 'space-evenly' } as const;
 
 /** One line of the row: the label size on a 20 pt line, so every cell shares a baseline. */
 const LINE = 'text-label leading-[20px]';
@@ -121,7 +129,7 @@ function ForecastRowView({ row, index, k, amountWidth }: { row: ForecastRow; ind
         {row.icon && <Icon name={row.icon} size={ICON_SIZE} role="text-1" />}
       </View>
       {/* 18 pt lines + 1 pt above and below: one line sits on the row's baseline, two lines stay compact. */}
-      <View className="ml-[6px] flex-1 py-[1px]">
+      <View className="ml-[6px] flex-1 py-[1px]" style={PHRASE_OVERHANG}>
         <DenseText className="text-label text-text-1" numberOfLines={2} testID={`${id}-phrase`}>
           {row.phrase ?? '—'}
         </DenseText>
@@ -135,22 +143,24 @@ function ForecastRowView({ row, index, k, amountWidth }: { row: ForecastRow; ind
  * until sunset, then Tonight + tomorrow by day name), then the nowcast. Sun and moon
  * times live in `SunMoonSection` below the fold.
  */
-export function TodayBlock({ forecast, now, units = 'e', nowcast, testID }: TodayBlockProps) {
+export function TodayBlock({ forecast, now, units = 'e', nowcast, divider = true, fill = false, testID }: TodayBlockProps) {
   const rows = forecastRows(forecast, now, units);
   const k = useDenseFontScale();
   const amountWidth = amountColumnWidth(rows);
 
   return (
-    <View className="px-4" testID={testID}>
-      <View className="my-2 h-px bg-border" />
-      {rows.length > 0 && (
-        <View testID="today-rows">
-          {rows.map((r, i) => (
-            <ForecastRowView key={r.part} row={r} index={i} k={k} amountWidth={amountWidth} />
-          ))}
-        </View>
-      )}
-      {nowcast}
+    <View style={fill ? GROW : undefined} testID={testID}>
+      {divider ? <View className="my-2 h-px bg-border" /> : null}
+      <View style={fill ? SPREAD : undefined}>
+        {rows.length > 0 && (
+          <View testID="today-rows">
+            {rows.map((r, i) => (
+              <ForecastRowView key={r.part} row={r} index={i} k={k} amountWidth={amountWidth} />
+            ))}
+          </View>
+        )}
+        {nowcast}
+      </View>
     </View>
   );
 }

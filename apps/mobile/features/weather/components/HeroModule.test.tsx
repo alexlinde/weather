@@ -245,7 +245,7 @@ describe('HeroModule text size', () => {
 
   it('keeps the strip on its axes with minimum widths, so a scaled value widens its cell instead of wrapping', async () => {
     await render(<HeroModule current={mockCurrent} units="e" />);
-    expect(['dew', 'rh', 'pressure', 'rain'].map((k) => flat(screen.getByTestId(`hero-strip-${k}`)).minWidth)).toEqual([64, 64, 96, 66]);
+    expect(['dew', 'rh', 'pressure', 'rain'].map((k) => flat(screen.getByTestId(`hero-strip-${k}`)).minWidth)).toEqual([60, 60, 94, 54]);
     expect(flat(screen.getByTestId('hero-strip-pressure')).width).toBeUndefined();
     expect(flat(screen.getByTestId('hero-strip-total')).flex).toBe(1);
   });

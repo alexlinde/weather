@@ -5,6 +5,7 @@ import {
   precipTypeSuffix,
   hasPrecip,
   intensityColor,
+  legendBands,
   precipTypeLabel,
   tickLabel,
   tickMinutes,
@@ -65,5 +66,20 @@ describe('nowcast utils', () => {
     expect(precipTypeSuffix('Precipitation starting in ~10 min', 'snow')).toBe('Snow');
     expect(precipTypeSuffix('Rain likely in ~30 min', 'mix')).toBe('Rain/snow');
     expect(precipTypeSuffix('Rain starting in ~15 min', null)).toBeNull();
+  });
+
+  it('explains the classes: dBZ limits per type, approximate rates for rain in the chosen unit', () => {
+    expect(legendBands('rain', 'e').map((b) => [b.dbz, b.rate])).toEqual([
+      ['20–30 dBZ', '< 0.1 in/h'],
+      ['30–40 dBZ', '0.1–0.45 in/h'],
+      ['40+ dBZ', '> 0.45 in/h'],
+    ]);
+    expect(legendBands(null, 'h')[1].rate).toBe('2.7–11.5 mm/h');
+    expect(legendBands('snow', 'e').map((b) => [b.dbz, b.rate])).toEqual([
+      ['15–25 dBZ', null],
+      ['25–30 dBZ', null],
+      ['30+ dBZ', null],
+    ]);
+    expect(legendBands('mix', 'm')[0].rate).toBeNull();
   });
 });

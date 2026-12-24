@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as api from '../nowcast.api';
 import { useNowcastStore, __resetNowcastRequestsForTests } from '../nowcast.store';
 import { makeNowcast } from '../nowcast.fixture';
@@ -30,6 +30,38 @@ describe('NowcastCard', () => {
     expect(mockApi.getNowcast).toHaveBeenCalledWith(38.5, -98);
   });
 
+  it('opens and closes the legend from its line', async () => {
+    mockApi.getNowcast.mockResolvedValue(makeNowcast({ precip_type: 'snow' }));
+    await render(<NowcastCard locationId="home" lat={38.5} lon={-98} units="m" />);
+    await screen.findByTestId('nowcast-legend-chevron');
+    const line = screen.getByTestId('nowcast-line');
+    expect(line.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.queryByTestId('nowcast-legend')).toBeNull();
+    await fireEvent.press(line);
+    expect(screen.getByTestId('nowcast-line').props.accessibilityState).toMatchObject({ expanded: true });
+    expect(screen.getByTestId('nowcast-legend-heavy')).toHaveTextContent('Heavy30+ dBZ');
+    expect(screen.getByTestId('nowcast-legend-heavy-swatch')).toHaveStyle({ backgroundColor: '#b07cff' });
+    await fireEvent.press(screen.getByTestId('nowcast-line'));
+    expect(screen.queryByTestId('nowcast-legend')).toBeNull();
+  });
+
+  it('grows its bars with the card only with fill', async () => {
+    mockApi.getNowcast.mockResolvedValue(makeNowcast());
+    const card = (fill: boolean) => <NowcastCard locationId="home" lat={38.5} lon={-98} fill={fill} />;
+    const { rerender } = await render(card(true));
+    await act(async () => {
+      fireEvent(await screen.findByTestId('nowcast-plot'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 500, height: 70 } },
+      });
+    });
+    const barHeight = () => screen.getByTestId('nowcast-bar-60').props.height as number;
+    const tall = barHeight();
+    expect(screen.getByTestId('nowcast-chart').props).toMatchObject({ width: 500, height: 70 });
+    await rerender(card(false));
+    expect(screen.getByTestId('nowcast-chart').props.height).toBe(40);
+    expect(barHeight()).toBeLessThan(tall);
+  });
+
   it('appends the precip type when the summary does not name it', async () => {
     mockApi.getNowcast.mockResolvedValue(
       makeNowcast({ precip_type: 'snow', summary: 'Precipitation starting in ~10 min' }),
@@ -55,6 +87,7 @@ describe('NowcastCard', () => {
     expect(await screen.findByText('No precipitation expected in the next hour')).toBeTruthy();
     expect(screen.queryByTestId('nowcast-precip-type')).toBeNull();
     expect(screen.queryByTestId('nowcast-bar-30')).toBeNull();
+    expect(screen.queryByTestId('nowcast-legend-chevron')).toBeNull();
   });
 
   it('is hidden without coordinates', async () => {

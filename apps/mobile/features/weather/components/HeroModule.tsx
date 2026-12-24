@@ -29,8 +29,6 @@ interface HeroModuleProps {
   trend?: PressureTrend | null;
   /** Clock for the observation age. */
   now?: number;
-  /** Space above (pt): 8 after the alert rows, 4 straight under the header. */
-  topGap?: 4 | 8;
   /** Tap on the station line (the dashboard opens the station picker); without it the line is plain text. */
   onStationPress?: () => void;
   /** Identity of what is shown (the location id): a change resets the change flashes instead of flashing. */
@@ -38,8 +36,12 @@ interface HeroModuleProps {
   testID?: string;
 }
 
-/** Strip column widths (pt) on the shared axes x = 16 / 80 / 144 / 240, then Total at 306 (fits "Total mm" at 375 pt wide). */
-const STRIP_WIDTHS = [64, 64, 96, 66] as const;
+/** Strip column widths (pt) on the shared axes 0 / 60 / 120 from the card's content edge, then Rain (hr) at 214 and Rain (today) at 268. */
+export const STRIP_WIDTHS = [60, 60, 94, 54] as const;
+/** Kept free at the end of a strip cell, also when a scaled value (Baro + trend arrow) widens it. */
+const STRIP_GUTTER = 4;
+/** Temperature block: up to the third axis. */
+export const TEMP_BLOCK_WIDTH = 120;
 
 /** Heights (pt at the default text size); they grow with the dense text scale so scaled lines never overlap. */
 export const TEMP_ROW_HEIGHT = 70;
@@ -49,8 +51,8 @@ export const STRIP_VALUE_HEIGHT = 20;
 const OBS_LABEL_WIDTH = 48;
 
 /**
- * The last strip cell takes the rest of the row and may run 8 pt into the page margin, so "Rain (today)"
- * (69 pt) is not cut at 390 pt and a scaled value is not wrapped.
+ * The last strip cell takes the rest of the row and may run 8 pt into the card's padding, so "Rain (today)"
+ * (69 pt) is not cut and a scaled value is not wrapped.
  */
 const LAST_STRIP_CELL = { flex: 1, marginRight: -8 } as const;
 
@@ -102,7 +104,7 @@ function StripCellView({ cell, width, k, resetKey }: { cell: StripCell; width?: 
   return (
     // `minWidth`, not `width`: at the default text size every value fits its column; at the largest dense
     // text size a long value ("29.92 inHg" + trend) widens its cell instead of wrapping or clipping.
-    <View style={width ? { minWidth: width } : LAST_STRIP_CELL} testID={`hero-strip-${cell.key}`}>
+    <View style={width ? { minWidth: width, paddingRight: STRIP_GUTTER } : LAST_STRIP_CELL} testID={`hero-strip-${cell.key}`}>
       <DenseText className="text-caption text-text-3" numberOfLines={1}>
         {cell.label}
       </DenseText>
@@ -130,7 +132,7 @@ function StripCellView({ cell, width, k, resetKey }: { cell: StripCell; width?: 
 
 /**
  * Current conditions on fixed axes. Temperature row (70 pt): the temperature
- * block (128 wide) and the observation column at x = 144 with the forecast
+ * block (120 wide) and the observation column beside it with the forecast
  * condition (icon + phrase), wind, feels-like and, bottom-aligned, the station
  * line. Missing rows leave their space, so nothing below moves. Then, 4 below
  * (the temperature line's own bottom leading supplies the rest), the data
@@ -149,7 +151,6 @@ export function HeroModule({
   condition,
   trend,
   now,
-  topGap = 4,
   onStationPress,
   flashKey = '',
   testID,
@@ -169,9 +170,9 @@ export function HeroModule({
   const ageStyle = ageLevel === 'fresh' ? undefined : { color: colors.warning };
 
   return (
-    <View className={`px-4 ${topGap === 8 ? 'mt-2' : 'mt-1'}`} testID={testID}>
+    <View testID={testID}>
       <View className="flex-row" style={{ height: TEMP_ROW_HEIGHT * k }}>
-        <View className="w-[128px] flex-row items-start">
+        <View className="flex-row items-start" style={{ width: TEMP_BLOCK_WIDTH }}>
           <ChangeFlash value={formatSigned(current.temp)} resetKey={resetKey} testID="hero-temp-flash" />
           {/* The display temperature does not follow the text size: three characters ("−10", "100") fill the block as designed. */}
           <DenseText
@@ -260,8 +261,8 @@ export function HeroModule({
 
         {/* No title here: the share button takes the right end of the first observation row, out of the flow. */}
         <View className="absolute right-0 top-0 justify-center" style={{ height: OBS_ROW_HEIGHT * k }}>
-          {/* 8 pt up: the last alert row starts there. */}
-          <ShareButton slopTop={8} />
+          {/* 12 pt up: the last alert row starts there. */}
+          <ShareButton slopTop={12} />
         </View>
       </View>
 

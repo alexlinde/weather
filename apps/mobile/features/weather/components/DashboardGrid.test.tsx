@@ -67,12 +67,12 @@ describe('DashboardGrid', () => {
   it('desktop: forecast in the top row right column, sun & moon | history below, capped at 1280', async () => {
     await render(<Grid layout="desktop" />);
     expect(screen.getByTestId('dashboard-grid')).toHaveStyle({ maxWidth: 1280 });
-    expect(screen.getByTestId('dashboard-top-row')).toHaveStyle({ flexDirection: 'row', alignItems: 'flex-start' });
+    expect(screen.getByTestId('dashboard-top-row')).toHaveStyle({ flexDirection: 'row', alignItems: 'stretch' });
     const left = within(screen.getByTestId('dashboard-top-left'));
     expect(left.getByTestId('slot-hero')).toBeTruthy();
     expect(left.getByTestId('slot-today')).toBeTruthy();
     expect(within(screen.getByTestId('dashboard-top-right')).getByTestId('slot-forecast')).toBeTruthy();
-    expect(screen.getByTestId('dashboard-bottom-row')).toHaveStyle({ flexDirection: 'row' });
+    expect(screen.getByTestId('dashboard-bottom-row')).toHaveStyle({ flexDirection: 'row', alignItems: 'stretch' });
     expect(within(screen.getByTestId('dashboard-bottom-left')).getByTestId('slot-sunMoon')).toBeTruthy();
     expect(within(screen.getByTestId('dashboard-bottom-right')).getByTestId('slot-history')).toBeTruthy();
     expect(slotOrder()).toEqual(['header', 'alerts', 'hero', 'today', 'forecast', 'map', 'hourly', 'sunMoon', 'history']);
