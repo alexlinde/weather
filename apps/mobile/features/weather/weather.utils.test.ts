@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@jest/globals';
 import type { ForecastDay } from '@weather-cloud/shared';
 import {
+  calendarDate,
   formatTime,
   degToCardinal,
   getWeatherIcon,
@@ -46,6 +47,20 @@ describe('formatTime', () => {
     expect(formatTime('2026-04-05T06:30:00-0600')).toBe('6:30 AM');
     expect(formatTime('2026-04-05T06:30:00+0530')).toBe('6:30 AM');
     expect(formatTime('2026-04-05T06:30:00Z')).toBe('6:30 AM');
+  });
+});
+
+describe('calendarDate', () => {
+  it('reads the day and month from the string, across a month end', () => {
+    expect(calendarDate('2026-12-31')).toEqual({ day: 31, spoken: 'December 31' });
+    expect(calendarDate('2027-01-01')).toEqual({ day: 1, spoken: 'January 1' });
+  });
+  it('keeps the written date whatever the offset', () => {
+    expect(calendarDate('2026-12-24T23:30:00-0800')?.day).toBe(24);
+    expect(calendarDate('2026-12-24T00:30:00+1300')?.day).toBe(24);
+  });
+  it('is null when there is no calendar date', () => {
+    for (const v of [null, undefined, '', 'd0', '2026-13-01', '2026-12-00']) expect(calendarDate(v)).toBeNull();
   });
 });
 

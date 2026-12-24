@@ -225,12 +225,6 @@ export function sortBySeverity<T extends { severity: string }>(alerts: readonly 
   return [...alerts].sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
 }
 
-/** Compact alert rows: the first `max` alerts, plus how many are left for an "N more" line. */
-export function truncateAlertRows<T>(alerts: readonly T[], max = 2): { visible: T[]; more: number } {
-  if (alerts.length <= max) return { visible: [...alerts], more: 0 };
-  return { visible: alerts.slice(0, max), more: alerts.length - max };
-}
-
 /** What the alert detail shows: a point alert, or a radar warning (no text body). */
 export type AlertDetail = Pick<
   PointAlert,

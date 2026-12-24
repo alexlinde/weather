@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Pressable, View } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 import { useRouter } from 'expo-router';
@@ -5,15 +6,13 @@ import Animated from 'react-native-reanimated';
 import { fadeIn, fadeOut, linearLayout, useMotionOK } from '../../../shared/ui/motion';
 
 import { Icon } from '../../../shared/ui/Icon';
-import { alertColor, alertHref, formatUntil, truncateAlertRows, type PointAlert } from '../alerts.utils';
+import { alertColor, alertHref, formatUntil, type PointAlert } from '../alerts.utils';
 
 interface AlertRowsProps {
   /** Alerts at the location, most severe first. */
   alerts: readonly PointAlert[];
-  /** Rows shown while collapsed (default 2). */
-  max?: number;
-  /** Show every alert (driven by the header pill, which carries the count). */
-  expanded?: boolean;
+  /** The user hid the list (header pill, which carries the count): no rows. */
+  hidden?: boolean;
   /**
    * Alerts could not be loaded and never have been: with no alerts, one muted
    * "Alerts unavailable" row (tap retries via `onRetry`) instead of nothing.
@@ -25,21 +24,23 @@ interface AlertRowsProps {
 
 /**
  * Compact alert rows under the header (36 pt each): hazard bar and icon,
- * event, right-aligned until-time; tap opens the alert detail. At most `max`
- * rows unless `expanded`; there is no "N more" row (the header pill has the
- * count and toggles the expansion). Renders nothing without alerts, except one
- * "Alerts unavailable" row when `unavailable`.
+ * event, right-aligned until-time; tap opens the alert detail. Every alert gets
+ * a row unless `hidden` (the header pill has the count and toggles that).
+ * Renders nothing without alerts, except one "Alerts unavailable" row when
+ * `unavailable` (which can't be hidden).
  */
 export function AlertRows({
   alerts,
-  max = 2,
-  expanded = false,
+  hidden = false,
   unavailable = false,
   onRetry,
   testID = 'alert-rows',
 }: AlertRowsProps) {
   const router = useRouter();
   const motion = useMotionOK();
+  // Rows fade in only when they come back from hidden, never on a first load.
+  const wasHidden = useRef(false);
+  if (hidden && alerts.length > 0) wasHidden.current = true;
   if (alerts.length === 0) {
     if (!unavailable) return null;
     return (
@@ -61,9 +62,9 @@ export function AlertRows({
       </View>
     );
   }
-  const visible = expanded ? [...alerts] : truncateAlertRows(alerts, max).visible;
+  const visible = hidden ? [] : alerts;
 
-  // Expanding grows the card (layout transition) and fades the extra rows in / out; the first `max` rows never animate.
+  // The card stays mounted while hidden: it collapses (layout transition) as the rows fade.
   return (
     <Animated.View
       className="mx-4 overflow-hidden rounded-lg bg-surface"
@@ -73,12 +74,11 @@ export function AlertRows({
       {visible.map((a, i) => {
         const color = alertColor(a.event, a.severity);
         const until = formatUntil(a);
-        const extra = i >= max;
         return (
           <Animated.View
             key={a.id}
-            entering={extra ? fadeIn(motion) : undefined}
-            exiting={extra ? fadeOut(motion) : undefined}
+            entering={wasHidden.current ? fadeIn(motion) : undefined}
+            exiting={fadeOut(motion)}
           >
             <Pressable
               onPress={() => router.push(alertHref(a.id))}

@@ -11,10 +11,11 @@ and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 
 between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
 1. `LocationHeader` — the location name (`displayName`: the city for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
-   toggles the full alert list (`pointAlerts.store` `rowsExpanded`, reset on location change) when more than 2 alerts;
-   otherwise it is a plain badge.
-2. `AlertRows` (`features/alerts/`) — ≤ 2 rows of 36 pt (all when expanded): event, right-aligned until-time; tap opens
-   the alert detail (`/alert?id=`). No "N more" row.
+   (a button from 1 alert) hides / shows the whole alert list.
+2. `AlertRows` (`features/alerts/`) — one 36 pt row per alert, all shown unless hidden: event, right-aligned until-time;
+   tap opens the alert detail (`/alert?id=`). Hidden is kept per location across restarts (`hiddenAlerts.store.ts`,
+   `useAlertList`). The list reopens for a new alert (neither its id nor any of its `references` is remembered:
+   `decideAlertList`); updates and ended alerts leave it hidden, pending / failed loads change nothing.
 3. `HeroModule` — observed: temperature block (128 wide) + observation column at x = 144 (70 pt row): forecast condition
    icon + phrase (`todayCondition`, kept by owner decision), Wind (label cell is a View with a real 8 pt gutter), Feels (when ≥ 1° off), and the
    station line (id, distance, "7 min ago") bottom-aligned, one line; it is a button (`hero-station-button`, `onStationPress`
@@ -71,14 +72,15 @@ period amount in rain `precip` / snow color, observed as a narrow `text-1` bar),
 speed / gust panel); tap / drag selects an hour (native: responder; web: pointer events only, x from the element rect: the responder and compatibility mouse events made the web selection jump on lift), default is
 now; legend (Rain and Snow only: the readout's column heads and row swatches key the lines); source line "NWS {office} · updated {time}" (an "Observed: …" line only when the overlay is missing or stale). Outside the US: one line
 "Hourly forecast (NWS) covers US locations only". Store keyed by location like the weather store; pull to refresh
-refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today"), precip % only when ≥ 20 %, then the day's rain and snow totals in their
+refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first row is today, spoken "Today") with the day of month stacked under them (`calendarDate`: read from the `validDate` string, never via `Date`; caption `text-2`, line heights 18 + 14 so the pair stays inside the 44 pt row at the dense text cap; spoken "Today, December 24"), precip % only when ≥ 20 %, then the day's rain and snow totals in their
 own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale; columns (pt, gap 6): day 36 / icon 22 /
 precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38, the header marks on the same widths; text columns are `minWidth` × `k` around text without `numberOfLines`
 (see Styling: Text size), so "100%", "102.4" or "−10°" widen a cell and never ellipsize; at the largest dense text size on a 390 pt screen the bar shrinks to a stub), `SunMoonSection`
 (24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
 night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
-a hand at the location's time from the forecast's UTC offset; times listed on the right, right-aligned in a tabular-figure column (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; moon
-glyph + phase under the dial; helpers `sunMoonDial` / `dialAngle`). First / last light are civil twilight (sun 6° below the
+a hand at the location's time from the forecast's UTC offset; times listed on the right, right-aligned in a tabular-figure column (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; the list is centred on the dial; a second row
+has the moon glyph + phase under the dial and "Next full moon Jan 22" under the list (`nextFullMoon`: computed, the date at
+the location, today's all day); helpers `sunMoonDial` / `dialAngle`). First / last light are civil twilight (sun 6° below the
 horizon), computed on the client (`civilTwilight` / `solarCrossings` in `weather.utils.ts`): the forecast has no twilight times) and `HistoryChart`. Sun and moon times are not in the top section. (The
 Station section was removed: the top section shows every station value.)
 
@@ -181,7 +183,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/stations/` — `StationPickerScreen` (`/station`), `stations.api.ts` (`getNearbyStations` → `/api/weather/stations/near`), `stations.utils.ts` (`stationHref`, `isReportingObservation`: ≤ 30 min old with a temp)
 - `features/locations/locations.api.ts` — location search and reverse geocoding via backend (`/api/weather/locations/search`, `reverseGeocode` → `/api/weather/locations/point`)
 - `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)
-- `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
+- `features/alerts/` — `AlertRows`, `AlertDetailScreen`, `usePointAlerts`, `warnings.store.ts` (active polygons for the map), `pointAlerts.store.ts` (alerts at a location), `hiddenAlerts.store.ts` + `useAlertList` (hidden list per location), `alerts.utils.ts` (event colors, ranking, bounds, `findAlert`, `alertHref`)
 - `features/radar/WarningsLayer.ts` — GL warning polygons; Warnings toggle in `RadarLayersPanel`, warning lines in `RadarReadout`
 - `features/nowcast/` — `NowcastCard`, `nowcast.store.ts`, `nowcast.api.ts`
 - `features/hourly/` — `HourlySection` (fetch + states), `HourlyChart`, `hourly.store.ts` (10 min fresh), `hourly.api.ts`, `hourly.utils.ts` (model, scales, readout, source lines), `hourly.fixture.ts`
@@ -371,7 +373,7 @@ odometers, entrance / stagger animations, chart draw-on, loops, or haptics on pa
   location / units / station change, none on first render); station-line age in `warning` past 15 min and one slow opacity
   dip per minute past 30 (`useStalePulse`; the danger fallback icon is unaffected); hourly scrub ticks per hour and a mark at
   "now" / midnight (`scrubHaptic` in `hourly.utils.ts`), the chart SVG is memoized and only the cursor layer
-  (`CursorSvg`) re-renders while scrubbing; alert rows: `LinearTransition` on the card, extra rows fade, the pill chevron
+  (`CursorSvg`) re-renders while scrubbing; alert rows: `LinearTransition` on the card, rows fade on hide / show, the pill chevron
   turns 180°; loading: `DashboardSkeleton` (static placeholders at the hero / today heights) and the hero + today block fade
   in (150 ms) when data replaces it; `NowcastCard`: its own frame eases (`LinearTransition`) and the chart fades in / out
   (the map below just moves).

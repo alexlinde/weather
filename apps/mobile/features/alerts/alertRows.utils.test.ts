@@ -5,7 +5,6 @@ import {
   findAlert,
   polygonsBounds,
   sortBySeverity,
-  truncateAlertRows,
   type PointAlert,
   type WarningPolygon,
 } from './alerts.utils';
@@ -19,16 +18,6 @@ const pa = (id: string, severity: string, over: Partial<PointAlert> = {}): Point
   references: [],
   parameters: {},
   ...over,
-});
-
-describe('truncateAlertRows', () => {
-  it('shows up to two rows and counts the rest', () => {
-    expect(truncateAlertRows([1])).toEqual({ visible: [1], more: 0 });
-    expect(truncateAlertRows([1, 2])).toEqual({ visible: [1, 2], more: 0 });
-    expect(truncateAlertRows([1, 2, 3, 4, 5])).toEqual({ visible: [1, 2], more: 3 });
-    expect(truncateAlertRows([1, 2, 3], 1)).toEqual({ visible: [1], more: 2 });
-    expect(truncateAlertRows([])).toEqual({ visible: [], more: 0 });
-  });
 });
 
 describe('sortBySeverity', () => {

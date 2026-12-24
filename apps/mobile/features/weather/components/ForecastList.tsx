@@ -7,6 +7,7 @@ import { DenseText } from '../../../shared/ui/DenseText';
 import { Icon } from '../../../shared/ui/Icon';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import {
+  calendarDate,
   formatRain,
   formatSnow,
   formatTemp,
@@ -36,10 +37,12 @@ const deg = (n: number | null) => (n !== null ? formatTemp(n) : '');
 const COL = { day: 36, icon: 22, precip: 40, rain: 34, snow: 32, temp: 38 } as const;
 
 /**
- * 5-day forecast as rows: day, condition icon, precip % (only when ≥ 20 %),
+ * 5-day forecast as rows: day (weekday with the day of month under it), condition icon, precip % (only when ≥ 20 %),
  * the day's forecast rain and snow (blank when none; units in the column
  * header), low, a high–low bar on a scale shared by all rows, high.
  * Columns (pt, gap 6): day 36 / icon 22 / precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38.
+ * The date is stacked under the weekday so it takes no width from the bar; line heights 18 + 14 (not the
+ * type scale's 20 + 16) keep the pair inside the 44 pt row at the largest dense text size (32 × 1.2 = 38.4).
  * Number columns (precip %, rain, snow, low) are right-aligned; the rain / snow column marks are icon-only,
  * right-aligned over the digits, with the units in the section header ("rain in · snow in").
  */
@@ -85,6 +88,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
           // Always the 3-letter day: the first row is today, and "Today" is wider than the column.
           const name = day.dayOfWeek.slice(0, 3);
           const spokenName = i === 0 ? 'Today' : day.dayOfWeek;
+          const date = calendarDate(day.validDate);
           const glyph = getWeatherIcon(day.dayIcon ?? day.nightIcon);
           const precip = significantPrecip(day);
           const bar = scale ? rangeBar(day, scale) : null;
@@ -97,6 +101,7 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
               accessible
               accessibilityLabel={[
                 spokenName,
+                date?.spoken,
                 day.dayPhrase ?? day.nightPhrase,
                 precip !== null ? `${precip} percent precipitation` : null,
                 rain !== null ? `rain ${rain} ${rainUnit(units)}` : null,
@@ -109,7 +114,16 @@ export function ForecastList({ forecast, units = 'e', testID }: ForecastListProp
               testID={`forecast-row-${day.validDate}`}
             >
               <View style={w.day}>
-                <DenseText className="text-body font-medium text-text-1">{name}</DenseText>
+                <DenseText className="text-body font-medium leading-[18px] text-text-1">{name}</DenseText>
+                {date && (
+                  <DenseText
+                    style={TNUM}
+                    className="text-caption leading-[14px] text-text-2"
+                    testID={`forecast-date-${day.validDate}`}
+                  >
+                    {date.day}
+                  </DenseText>
+                )}
               </View>
               <View className="items-center" style={w.icon}>
                 {glyph && <Icon name={glyph} size={22} role="text-1" />}

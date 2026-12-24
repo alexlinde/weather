@@ -27,16 +27,20 @@ describe('AlertRows', () => {
     expect(screen.queryByTestId('alert-rows')).toBeNull();
   });
 
-  it('shows two rows without a "more" row; expanded shows all', async () => {
+  it('shows every alert, and no rows while hidden', async () => {
     const alerts = [pa('a', 'Winter Storm Warning'), pa('b', 'Wind Advisory'), pa('c', 'Flood Watch'), pa('d', 'Freeze Watch')];
     const { rerender } = await render(<AlertRows alerts={alerts} />);
     expect(screen.getByTestId('alert-rows-item-0-event')).toHaveTextContent('Winter Storm Warning');
-    expect(screen.getByTestId('alert-rows-item-1')).toBeTruthy();
-    expect(screen.queryByTestId('alert-rows-item-2')).toBeNull();
-    expect(screen.queryByTestId('alert-rows-more')).toBeNull();
-    expect(screen.queryByText(/more/)).toBeNull();
-    await rerender(<AlertRows alerts={alerts} expanded />);
     expect(screen.getByTestId('alert-rows-item-3')).toBeTruthy();
+    await rerender(<AlertRows alerts={alerts} hidden />);
+    expect(screen.queryByTestId('alert-rows-item-0')).toBeNull();
+    await rerender(<AlertRows alerts={alerts} />);
+    expect(screen.getByTestId('alert-rows-item-3')).toBeTruthy();
+  });
+
+  it('cannot hide the "Alerts unavailable" row', async () => {
+    await render(<AlertRows alerts={[]} unavailable hidden />);
+    expect(screen.getByTestId('alerts-unavailable')).toBeTruthy();
   });
 
   it('puts the until-time in its own label, without a separator', async () => {

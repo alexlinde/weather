@@ -41,28 +41,25 @@ describe('LocationHeader', () => {
     expect(mockPush).toHaveBeenCalledWith('/settings');
   });
 
-  it('shows the alert pill only with alerts; with ≤ 2 it is a badge', async () => {
-    const onToggle = jest.fn();
+  it('shows the alert pill only with alerts', async () => {
     const { rerender } = await render(<LocationHeader name="Home" alertCount={0} />);
     expect(screen.queryByTestId('location-header-alerts')).toBeNull();
-    await rerender(<LocationHeader name="Home" alertCount={2} onToggleAlerts={onToggle} />);
-    const pill = screen.getByTestId('location-header-alerts');
-    expect(pill).toHaveTextContent(/2$/);
-    expect(pill.props.accessibilityRole).toBeUndefined();
-    expect(pill.props.accessibilityLabel).toBe('2 active alerts');
+    await rerender(<LocationHeader name="Home" alertCount={1} />);
+    expect(screen.getByTestId('location-header-alerts')).toHaveTextContent(/1$/);
   });
 
-  it('with more than 2 alerts the pill toggles the expanded list', async () => {
+  it('the pill hides and shows the list, from one alert on', async () => {
     const onToggle = jest.fn();
-    const { rerender } = await render(<LocationHeader name="Home" alertCount={3} onToggleAlerts={onToggle} />);
+    const { rerender } = await render(<LocationHeader name="Home" alertCount={1} onToggleAlerts={onToggle} />);
     const pill = screen.getByTestId('location-header-alerts');
-    expect(pill.props.accessibilityLabel).toBe('3 active alerts, show all');
+    expect(pill.props.accessibilityLabel).toBe('1 active alert, hide');
+    expect(pill.props.accessibilityState).toMatchObject({ expanded: true });
     await fireEvent.press(pill);
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();
-    await rerender(<LocationHeader name="Home" alertCount={3} alertsExpanded onToggleAlerts={onToggle} />);
-    expect(screen.getByTestId('location-header-alerts').props.accessibilityLabel).toBe('3 active alerts, show fewer');
+    await rerender(<LocationHeader name="Home" alertCount={4} alertsExpanded={false} onToggleAlerts={onToggle} />);
+    expect(screen.getByTestId('location-header-alerts').props.accessibilityLabel).toBe('4 active alerts, show');
     // One chevron that turns (180°) rather than a swapped glyph.
-    expect(screen.getByTestId('location-header-alerts-chevron-up')).toBeTruthy();
+    expect(screen.getByTestId('location-header-alerts-chevron-down')).toBeTruthy();
   });
 });

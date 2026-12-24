@@ -18,16 +18,14 @@ interface LocationHeaderProps {
   alertCount?: number;
   /** Color of the most important alert (data color, from alerts.utils). */
   alertColor?: string;
-  /** Alerts beyond this many are hidden until expanded (default 2, as `AlertRows`). */
-  alertRowsMax?: number;
-  /** The alert rows show every alert. */
+  /** The alert rows are shown (not hidden by the user). */
   alertsExpanded?: boolean;
-  /** Toggles the alert rows' expansion (only offered when some are hidden). */
+  /** Hides or shows the alert rows. */
   onToggleAlerts?: () => void;
   testID?: string;
 }
 
-/** The pill's chevron: points down, turns 180° when the list is expanded (instant with Reduce Motion). */
+/** The pill's chevron: points down while the list is hidden, turns 180° when it is shown (instant with Reduce Motion). */
 function PillChevron({ expanded }: { expanded: boolean }) {
   const ok = useMotionOK();
   const turn = useSharedValue(expanded ? 180 : 0);
@@ -46,29 +44,18 @@ function PillChevron({ expanded }: { expanded: boolean }) {
 /**
  * Dashboard header: the location name is the switcher (opens the Locations
  * sheet), an alert count pill and the settings gear (opens the Settings sheet).
- * The pill toggles the expanded alert list when rows are hidden; with every
- * alert already shown it is a plain badge.
+ * The pill hides or shows the whole alert list.
  */
 export function LocationHeader({
   name,
   isCurrent = false,
   alertCount = 0,
   alertColor,
-  alertRowsMax = 2,
-  alertsExpanded = false,
+  alertsExpanded = true,
   onToggleAlerts,
   testID,
 }: LocationHeaderProps) {
   const router = useRouter();
-  const expandable = alertCount > alertRowsMax;
-  const pillClass = 'mr-1 h-7 flex-row items-center gap-1 rounded-full border border-border bg-surface pl-2';
-  const pillContent = (
-    <>
-      <Icon name="alert" size={16} color={alertColor} />
-      <DenseText style={TNUM} className="text-label text-text-1">{alertCount}</DenseText>
-      {expandable && <PillChevron expanded={alertsExpanded} />}
-    </>
-  );
   // "Truckee, current location"; just the name while the city is unknown.
   const spokenName = isCurrent && name !== CURRENT_LOCATION_NAME ? `${name}, current location` : name;
   const plural = alertCount === 1 ? '' : 's';
@@ -91,29 +78,21 @@ export function LocationHeader({
         </DenseText>
         <Icon name="chevron-down" size={22} role="text-2" />
       </Pressable>
-      {alertCount > 0 &&
-        (expandable ? (
-          <TouchableOpacity
-            onPress={onToggleAlerts}
-            className={`${pillClass} pr-2`}
-            hitSlop={{ top: 8, bottom: 8 }}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: alertsExpanded }}
-            accessibilityLabel={`${alertCount} active alert${plural}, ${alertsExpanded ? 'show fewer' : 'show all'}`}
-            testID="location-header-alerts"
-          >
-            {pillContent}
-          </TouchableOpacity>
-        ) : (
-          <View
-            className={`${pillClass} pr-2.5`}
-            accessible
-            accessibilityLabel={`${alertCount} active alert${plural}`}
-            testID="location-header-alerts"
-          >
-            {pillContent}
-          </View>
-        ))}
+      {alertCount > 0 && (
+        <TouchableOpacity
+          onPress={onToggleAlerts}
+          className="mr-1 h-7 flex-row items-center gap-1 rounded-full border border-border bg-surface pl-2 pr-2"
+          hitSlop={{ top: 8, bottom: 8 }}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: alertsExpanded }}
+          accessibilityLabel={`${alertCount} active alert${plural}, ${alertsExpanded ? 'hide' : 'show'}`}
+          testID="location-header-alerts"
+        >
+          <Icon name="alert" size={16} color={alertColor} />
+          <DenseText style={TNUM} className="text-label text-text-1">{alertCount}</DenseText>
+          <PillChevron expanded={alertsExpanded} />
+        </TouchableOpacity>
+      )}
       <TouchableOpacity
         onPress={() => router.push('/settings')}
         className="h-11 w-11 items-center justify-center"

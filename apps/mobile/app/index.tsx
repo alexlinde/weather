@@ -30,6 +30,7 @@ import { AlertRows } from '../features/alerts/components/AlertRows';
 import { usePointAlerts, usePointAlertsUnavailable } from '../features/alerts/usePointAlerts';
 import { usePointAlertsStore } from '../features/alerts/pointAlerts.store';
 import { alertColor } from '../features/alerts/alerts.utils';
+import { useAlertList } from '../features/alerts/useAlertList';
 import { NowcastCard } from '../features/nowcast/components/NowcastCard';
 import { HourlySection } from '../features/hourly/components/HourlySection';
 import { useHourlyStore } from '../features/hourly/hourly.store';
@@ -78,12 +79,8 @@ export default function WeatherScreen() {
   const retryAlerts = useCallback(() => {
     if (lat != null && lon != null) void usePointAlertsStore.getState().load(lat, lon);
   }, [lat, lon]);
-  // The header pill toggles the full alert list (shared with AlertRows); collapse on location change.
-  const alertsExpanded = usePointAlertsStore((s) => s.rowsExpanded);
-  const setAlertsExpanded = usePointAlertsStore((s) => s.setRowsExpanded);
-  useEffect(() => {
-    setAlertsExpanded(false);
-  }, [location.id, setAlertsExpanded]);
+  // The header pill hides / shows the alert list, remembered per location.
+  const { hidden: alertsHidden, toggle: toggleAlerts } = useAlertList(location.id, lat, lon, alerts);
 
   // Fetch the selected location once storage has hydrated, and whenever the
   // selection changes (fresh data within 5 min is reused by the store).
@@ -251,15 +248,15 @@ export default function WeatherScreen() {
               isCurrent={location.isCurrent}
               alertCount={alerts.length}
               alertColor={alerts[0] ? alertColor(alerts[0].event, alerts[0].severity) : undefined}
-              alertsExpanded={alertsExpanded}
-              onToggleAlerts={() => setAlertsExpanded(!alertsExpanded)}
+              alertsExpanded={!alertsHidden}
+              onToggleAlerts={toggleAlerts}
               testID="location-header"
             />
           }
           alerts={
             <AlertRows
               alerts={alerts}
-              expanded={alertsExpanded}
+              hidden={alertsHidden}
               unavailable={alertsUnavailable}
               onRetry={retryAlerts}
               testID="alert-rows"
@@ -281,7 +278,7 @@ export default function WeatherScreen() {
                   condition={todayCondition(forecast[0], now)}
                   trend={trend?.dir ?? null}
                   now={now}
-                  topGap={alerts.length > 0 || alertsUnavailable || error ? 8 : 4}
+                  topGap={(alerts.length > 0 && !alertsHidden) || alertsUnavailable || error ? 8 : 4}
                   // The current location is always automatic: no station to pick.
                   onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
                   flashKey={location.id}

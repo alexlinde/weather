@@ -54,6 +54,29 @@ describe('ForecastList', () => {
   });
 });
 
+describe('ForecastList dates', () => {
+  it('shows the day of month under the weekday, across a month end, and speaks the full date', async () => {
+    const days = [
+      fd('2026-12-31', 'Thursday', 40, 30, null),
+      fd('2027-01-01', 'Friday', 40, 30, null),
+      fd('2027-01-02', 'Saturday', 40, 30, null),
+    ];
+    await render(<ForecastList forecast={days} />);
+    expect(days.map((d) => screen.getByTestId(`forecast-date-${d.validDate}`).props.children)).toEqual([31, 1, 2]);
+    expect(screen.getByTestId('forecast-row-2026-12-31').props.accessibilityLabel).toMatch(/^Today, December 31, Sunny/);
+    expect(screen.getByTestId('forecast-row-2027-01-01').props.accessibilityLabel).toMatch(/^Friday, January 1, Sunny/);
+    const date = screen.getByTestId('forecast-date-2027-01-01');
+    expect(JSON.stringify(date.props.style)).toContain('tabular-nums');
+    expect(date.props.maxFontSizeMultiplier).toBe(DENSE_MAX_FONT_SCALE);
+  });
+
+  it('leaves the date out when validDate is not a calendar date', async () => {
+    await render(<ForecastList forecast={[fd('d0', 'Friday', 40, 30, null)]} />);
+    expect(screen.queryByTestId('forecast-date-d0')).toBeNull();
+    expect(screen.getByTestId('forecast-row-d0').props.accessibilityLabel).toMatch(/^Today, Sunny/);
+  });
+});
+
 describe('ForecastList text size', () => {
   it('caps the text scale and never limits number cells to a fixed width', async () => {
     await render(<ForecastList forecast={[{ ...fd('2026-12-11', 'Friday', 40, 30, 100), rain: 12.5, snow: 12.5 }]} units="m" />);

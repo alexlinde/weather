@@ -188,6 +188,20 @@ export function formatDate(isoString: string | null): string {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+/**
+ * Day of month and spoken date of a calendar date as written at the location ("2026-12-24" → 24,
+ * "December 24"). Read from the string, never through `Date`: the device's time zone must not shift it.
+ * Null when it isn't a calendar date.
+ */
+export function calendarDate(ymd: string | null | undefined): { day: number; spoken: string } | null {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(ymd ?? '');
+  if (!m) return null;
+  const month = MONTHS[Number(m[1]) - 1];
+  const day = Number(m[2]);
+  if (!month || day < 1 || day > 31) return null;
+  return { day, spoken: `${month} ${day}` };
+}
+
 // ── Units ───────────────────────────────────────────────────────────────────
 //
 // 'e' imperial, 'm' metric, 'h' British: mph and miles for speed and distance,
@@ -697,6 +711,78 @@ export function moonTimes(
     phase: day.moonPhase ? sentenceCase(day.moonPhase) : null,
     icon: moonIcon(day.moonPhase),
   };
+}
+
+// ── Next full moon (computed; the forecast has none) ────────────────────────
+
+/** TT − UT (Delta T), seconds: about 69–70 s in the 2020s. */
+const DELTA_T_S = 70;
+
+/**
+ * UTC time (ms) of the full moon of lunation `n` (the one after the new moon
+ * `n` lunations after January 2000): Meeus, Astronomical Algorithms ch. 49,
+ * main periodic terms; good to a few minutes.
+ */
+function fullMoonMs(n: number): number {
+  const k = n + 0.5;
+  const T = k / 1236.85;
+  const rad = Math.PI / 180;
+  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
+  const M = (2.5534 + 29.1053567 * k - 0.0000014 * T * T) * rad; // sun's anomaly
+  const P = (201.5643 + 385.81693528 * k + 0.0107582 * T * T) * rad; // moon's anomaly
+  const F = (160.7108 + 390.67050284 * k - 0.0016118 * T * T) * rad; // latitude argument
+  const node = (124.7746 - 1.56375588 * k + 0.0020672 * T * T) * rad;
+  const jde =
+    2451550.09766 +
+    29.530588861 * k +
+    0.00015437 * T * T -
+    0.40614 * Math.sin(P) +
+    0.17302 * E * Math.sin(M) +
+    0.01614 * Math.sin(2 * P) +
+    0.01043 * Math.sin(2 * F) +
+    0.00734 * E * Math.sin(P - M) -
+    0.00515 * E * Math.sin(P + M) +
+    0.00209 * E * E * Math.sin(2 * M) -
+    0.00111 * Math.sin(P - 2 * F) -
+    0.00057 * Math.sin(P + 2 * F) +
+    0.00056 * E * Math.sin(2 * P + M) -
+    0.00042 * Math.sin(3 * P) +
+    0.00042 * E * Math.sin(M + 2 * F) +
+    0.00038 * E * Math.sin(M - 2 * F) -
+    0.00024 * E * Math.sin(2 * P - M) -
+    0.00017 * Math.sin(node);
+  return (jde - 2440587.5) * 86400000 - DELTA_T_S * 1000;
+}
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+export interface FullMoon {
+  /** The instant (UTC ms). */
+  ms: number;
+  /** Calendar date at the location: "Jan 22" and "January 22". */
+  short: string;
+  spoken: string;
+}
+
+/**
+ * The full moon on the location's current calendar day (all day, also after the
+ * instant) or the next one, dated at a UTC offset (minutes). The offset is
+ * today's: across a DST change a full moon within an hour of midnight can be a
+ * day off.
+ */
+export function nextFullMoon(nowMs: number, offsetMin: number): FullMoon {
+  const localDay = (ms: number) => Math.floor((ms + offsetMin * 60000) / 86400000);
+  // Start a lunation or two early, then step forward.
+  let n = Math.floor((nowMs - Date.UTC(2000, 0, 6)) / (29.530588861 * 86400000)) - 2;
+  let ms = fullMoonMs(n);
+  while (localDay(ms) < localDay(nowMs)) ms = fullMoonMs(++n);
+  const date = new Date(localDay(ms) * 86400000);
+  const month = MONTHS[date.getUTCMonth()];
+  const day = date.getUTCDate();
+  return { ms, short: `${month.slice(0, 3)} ${day}`, spoken: `${month} ${day}` };
 }
 
 // ── Sun & moon dial ─────────────────────────────────────────────────────────

@@ -10,8 +10,10 @@ import {
   civilTwilight,
   dialAngle,
   formatTimeParts,
+  isoOffsetMinutes,
   minutesToTimeParts,
   moonTimes,
+  nextFullMoon,
   sunMoonDial,
 } from '../weather.utils';
 
@@ -111,7 +113,8 @@ function TimeRow({
  * Sun & moon: a 24-hour dial (noon at the top, midnight at the bottom):
  * day, twilight (sunset → last light, first light → sunrise, lighter) and
  * night (darker) shading, rise/set times as dots on the ring and a hand at
- * the location's current time. Times on the right; the moon phase under the dial.
+ * the location's current time. Times on the right, centred on the dial; below,
+ * the moon phase under the dial and the next full moon under the times.
  */
 export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionProps) {
   const { colors, scheme } = useTheme();
@@ -127,6 +130,8 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
   const nightFrom = tw.lastLight ?? dial.sunset;
   const nightTo = tw.firstLight ?? dial.sunrise;
   const moon = moonTimes(today);
+  const offset = isoOffsetMinutes(today.sunrise) ?? isoOffsetMinutes(today.sunset);
+  const fullMoon = offset === null ? null : nextFullMoon(now, offset);
 
   const ticks = [0, 6, 12, 18].map((h) => dialAngle(h * 60));
   const tickLabels: [number, string][] = [
@@ -145,8 +150,8 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
   return (
     <View className="mb-4" testID={testID}>
       <SectionHeader title="Sun & moon" />
-      <View className="mx-4 flex-row items-center rounded-lg bg-surface p-3">
-        <View className="items-center">
+      <View className="mx-4 rounded-lg bg-surface p-3">
+        <View className="flex-row items-center">
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Svg width={SIZE} height={SIZE} testID="sun-moon-dial">
               <Circle cx={C} cy={C} r={R} fill={dayFill} />
@@ -217,58 +222,74 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
               })}
             </Svg>
           </View>
-          {moon?.phase ? (
-            <View className="mt-1 flex-row items-center" testID="sun-moon-phase">
-              <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
-              <DenseText className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
-                {moon.phase}
-              </DenseText>
-            </View>
-          ) : null}
+          <View className="ml-4 flex-1" testID="sun-moon-times">
+            <TimeRow
+              label="First light"
+              time={minutesToTimeParts(tw.firstLight)}
+              swatch={twilightFill}
+              shape="band"
+              testID="sun-moon-first-light"
+            />
+            <TimeRow
+              label="Sunrise"
+              time={formatTimeParts(today.sunrise)}
+              swatch={EVENT_FILL.sunrise}
+              testID="sun-moon-sunrise"
+            />
+            <TimeRow
+              label="Sunset"
+              time={formatTimeParts(today.sunset)}
+              swatch={EVENT_FILL.sunset}
+              testID="sun-moon-sunset"
+            />
+            <TimeRow
+              label="Last light"
+              time={minutesToTimeParts(tw.lastLight)}
+              swatch={twilightFill}
+              shape="band"
+              testID="sun-moon-last-light"
+            />
+            {moon && (
+              <>
+                <TimeRow
+                  label="Moonrise"
+                  time={formatTimeParts(today.moonrise)}
+                  swatch={EVENT_FILL.moonrise}
+                  testID="sun-moon-moonrise"
+                />
+                <TimeRow
+                  label="Moonset"
+                  time={formatTimeParts(today.moonset)}
+                  swatch={EVENT_FILL.moonset}
+                  testID="sun-moon-moonset"
+                />
+              </>
+            )}
+          </View>
         </View>
-        <View className="ml-4 flex-1">
-          <TimeRow
-            label="First light"
-            time={minutesToTimeParts(tw.firstLight)}
-            swatch={twilightFill}
-            shape="band"
-            testID="sun-moon-first-light"
-          />
-          <TimeRow
-            label="Sunrise"
-            time={formatTimeParts(today.sunrise)}
-            swatch={EVENT_FILL.sunrise}
-            testID="sun-moon-sunrise"
-          />
-          <TimeRow
-            label="Sunset"
-            time={formatTimeParts(today.sunset)}
-            swatch={EVENT_FILL.sunset}
-            testID="sun-moon-sunset"
-          />
-          <TimeRow
-            label="Last light"
-            time={minutesToTimeParts(tw.lastLight)}
-            swatch={twilightFill}
-            shape="band"
-            testID="sun-moon-last-light"
-          />
-          {moon && (
-            <>
-              <TimeRow
-                label="Moonrise"
-                time={formatTimeParts(today.moonrise)}
-                swatch={EVENT_FILL.moonrise}
-                testID="sun-moon-moonrise"
-              />
-              <TimeRow
-                label="Moonset"
-                time={formatTimeParts(today.moonset)}
-                swatch={EVENT_FILL.moonset}
-                testID="sun-moon-moonset"
-              />
-            </>
-          )}
+        {/* Same columns as above: phase centred under the dial, full moon under the times, on one centre line. */}
+        <View className="mt-1 flex-row items-center">
+          <View className="flex-row items-center justify-center" style={{ width: SIZE }}>
+            {moon?.phase ? (
+              <View className="flex-row items-center" testID="sun-moon-phase">
+                <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
+                <DenseText className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
+                  {moon.phase}
+                </DenseText>
+              </View>
+            ) : null}
+          </View>
+          <View className="ml-4 flex-1 items-center">
+            {fullMoon ? (
+              <DenseText
+                className="text-center text-caption text-text-2"
+                accessibilityLabel={`Next full moon ${fullMoon.spoken}`}
+                testID="sun-moon-full-moon"
+              >
+                {`Next full moon ${fullMoon.short}`}
+              </DenseText>
+            ) : null}
+          </View>
         </View>
       </View>
     </View>

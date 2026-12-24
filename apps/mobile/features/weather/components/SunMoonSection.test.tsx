@@ -9,6 +9,7 @@ import {
   isoOffsetMinutes,
   localMinutesAt,
   minutesToTimeParts,
+  nextFullMoon,
   solarCrossings,
   sunMoonDial,
 } from '../weather.utils';
@@ -140,5 +141,36 @@ describe('twilight', () => {
     expect(screen.getByTestId('sun-moon-first-light')).toHaveTextContent('First light—');
     expect(screen.queryByTestId('sun-moon-twilight', { includeHiddenElements: true })).toBeNull();
     expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('next full moon', () => {
+  const KNOWN = ['2026-12-24T01:28Z', '2027-01-22T12:17Z', '2027-02-20T23:24Z', '2027-03-22T10:44Z'];
+  const at = (iso: string) => Date.parse(iso);
+
+  it('matches known instants within a few minutes', () => {
+    let from = at('2026-12-01T00:00Z');
+    for (const iso of KNOWN) {
+      const moon = nextFullMoon(from, 0);
+      expect(Math.abs(moon.ms - at(iso))).toBeLessThan(3 * 60_000);
+      from = moon.ms + 86_400_000;
+    }
+  });
+
+  it('dates it at the location and keeps it all day', () => {
+    // 01:28 UTC on Dec 24 is Dec 23 in New York, so on Dec 24 there the next one is in January.
+    const now = at('2026-12-24T12:00-05:00');
+    expect(nextFullMoon(now, -300).short).toBe('Jan 22');
+    expect(nextFullMoon(now, 0)).toMatchObject({ short: 'Dec 24', spoken: 'December 24' });
+    expect(nextFullMoon(at('2026-12-24T23:59Z'), 0).short).toBe('Dec 24');
+    expect(nextFullMoon(at('2026-12-25T00:00Z'), 0).short).toBe('Jan 22');
+    expect(nextFullMoon(at('2026-12-23T23:00-05:00'), -300).short).toBe('Dec 23');
+  });
+
+  it('shows the date under the times and speaks it in full', async () => {
+    await render(<SunMoonSection today={today} now={NOON} />);
+    const line = screen.getByTestId('sun-moon-full-moon');
+    expect(line).toHaveTextContent('Next full moon Dec 23');
+    expect(line.props.accessibilityLabel).toBe('Next full moon December 23');
   });
 });
