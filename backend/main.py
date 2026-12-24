@@ -52,8 +52,9 @@ try:
 except ImportError:
     pass
 
-from .observability import init_sentry  # noqa: E402
+from .observability import init_sentry, install_log_redaction  # noqa: E402
 
+install_log_redaction()  # API keys never reach the logs
 init_sentry()  # no-op unless SENTRY_DSN is set
 
 

@@ -265,6 +265,7 @@ short commit sha (late `ARG`, so the layer cache is unaffected).
 - Errors: unhandled exceptions and HTTP 5xx (FastAPI integration default is 500-599; 4xx and upstream 404s are not
   reported). `logger.exception` / `ERROR` records become issues, which covers the push poller, forecast-log poller,
   periodic refresh and seeding (they all catch and log).
+- API keys: redacted in every log record and Sentry event (`install_log_redaction` / `redact`).
 - Logs: `WARNING` and above are sent as Sentry logs; `INFO` is only a breadcrumb.
 - Traces: development 100%; production 10% of `/api/weather/*`, `/api/alerts/*`, `/api/push/*`,
   `/api/radar/nowcast`, 0% of everything else (radar tiles, `*-raw`, overview, motion, `/api/basemap/*`, static
