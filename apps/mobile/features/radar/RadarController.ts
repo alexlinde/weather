@@ -77,6 +77,11 @@ export interface GLHostContext {
   height: number;
   pixelRatio: number;
   endFrame: () => void;
+  /**
+   * Native only. For a screenshot of the surrounding view, which cannot read a GL surface: draw a frame (`render`) and lay a
+   * still of it exactly over the surface. Resolves once it shows, with the function that removes it.
+   */
+  freeze?: (render: () => void) => Promise<() => void>;
 }
 
 export class RadarController {
@@ -311,6 +316,26 @@ export class RadarController {
 
   get suspended(): boolean {
     return this._suspended;
+  }
+
+  /**
+   * Hold the view on its current frame, as a still image over the GL surface, so the map can be captured with the
+   * views around it (sharing). A playing loop waits and goes on after the returned release.
+   */
+  async freeze(): Promise<() => void> {
+    const ctx = this._ctx;
+    if (!ctx?.freeze || this._disposed) return () => undefined;
+    const resume = this.engine.hold();
+    try {
+      const unfreeze = await ctx.freeze(() => this.scene.render());
+      return () => {
+        unfreeze();
+        resume();
+      };
+    } catch (err) {
+      resume();
+      throw err;
+    }
   }
 
   /**

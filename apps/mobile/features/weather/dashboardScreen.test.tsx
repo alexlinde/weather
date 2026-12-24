@@ -159,6 +159,31 @@ describe('dashboard layout', () => {
   });
 });
 
+describe('sharing', () => {
+  it('web: the radar has its title, without a share button', async () => {
+    await render(<WeatherScreen />);
+    expect(within(screen.getByTestId('radar-header')).getByText('Radar')).toBeTruthy();
+    expect(screen.queryByTestId('share-button')).toBeNull();
+  });
+
+  it('iOS: every module is shareable, the map inside its own', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    await render(<WeatherScreen />);
+    expect(within(screen.getByTestId('radar-header')).getByText('Radar')).toBeTruthy();
+    expect(within(screen.getByTestId('radar-header')).getByLabelText('Share Radar')).toBeTruthy();
+    const inside: [string, string][] = [
+      ['share-current', 'today-block'],
+      ['share-forecast', 'forecast-list'],
+      ['share-radar', 'radar-map'],
+      ['share-hourly', 'hourly-section'],
+      ['share-sun-moon', 'sun-moon'],
+    ];
+    for (const [wrapper, content] of inside) {
+      expect(within(screen.getByTestId(wrapper)).getByTestId(content)).toBeTruthy();
+    }
+  });
+});
+
 describe('loading screen', () => {
   beforeEach(() => {
     jest.useFakeTimers();

@@ -16,7 +16,7 @@ import { useDashboardLayout } from '../features/weather/useDashboardLayout';
 import { SunMoonSection } from '../features/weather/components/SunMoonSection';
 import { DashboardSkeleton } from '../features/weather/components/DashboardSkeleton';
 import { fadeIn, useMotionOK } from '../shared/ui/motion';
-import { todayCondition } from '../features/weather/weather.utils';
+import { isoOffsetMinutes, todayCondition } from '../features/weather/weather.utils';
 import { pressureTendency, usePressureTrendStore } from '../features/weather/pressureTrend.store';
 import { LocationHeader } from '../features/locations/components/LocationHeader';
 import { CurrentLocationPending } from '../features/locations/components/CurrentLocationPending';
@@ -35,6 +35,8 @@ import { NowcastCard } from '../features/nowcast/components/NowcastCard';
 import { HourlySection } from '../features/hourly/components/HourlySection';
 import { useHourlyStore } from '../features/hourly/hourly.store';
 import { useTheme } from '../shared/theme/theme';
+import { ShareableModule } from '../shared/share/ShareableModule';
+import { SectionHeader } from '../shared/ui/SectionHeader';
 import { useAppForeground } from '../shared/lib/useAppForeground';
 import { stationHref } from '../features/stations/stations.utils';
 
@@ -223,6 +225,12 @@ export default function WeatherScreen() {
     );
   }
 
+  // Caption of a shared module image: the place and its local time.
+  const shareInfo = {
+    place: displayName(location),
+    offsetMin: isoOffsetMinutes(forecast[0]?.sunrise) ?? isoOffsetMinutes(forecast[0]?.sunset),
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
       <ScrollView
@@ -269,64 +277,88 @@ export default function WeatherScreen() {
               </View>
             ) : null
           }
-          hero={
-            current ? (
-              <Animated.View entering={contentEntering}>
-                <HeroModule
-                  current={current}
-                  units={units}
-                  condition={todayCondition(forecast[0], now)}
-                  trend={trend?.dir ?? null}
+          top={
+            <ShareableModule
+              title="Current observations"
+              {...shareInfo}
+              when={current?.observationEpoch ? { ms: current.observationEpoch * 1000, label: 'Observed' } : undefined}
+              testID="share-current"
+            >
+              {current ? (
+                <Animated.View entering={contentEntering}>
+                  <HeroModule
+                    current={current}
+                    units={units}
+                    condition={todayCondition(forecast[0], now)}
+                    trend={trend?.dir ?? null}
+                    now={now}
+                    topGap={(alerts.length > 0 && !alertsHidden) || alertsUnavailable || error ? 8 : 4}
+                    // The current location is always automatic: no station to pick.
+                    onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
+                    flashKey={location.id}
+                    testID="hero-module"
+                  />
+                </Animated.View>
+              ) : null}
+              <Animated.View entering={contentEntering} style={{ paddingBottom: 12 }}>
+                <TodayBlock
+                  forecast={forecast}
                   now={now}
-                  topGap={(alerts.length > 0 && !alertsHidden) || alertsUnavailable || error ? 8 : 4}
-                  // The current location is always automatic: no station to pick.
-                  onStationPress={location.isCurrent ? undefined : () => router.push(stationHref(location.id))}
-                  flashKey={location.id}
-                  testID="hero-module"
+                  units={units}
+                  nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
+                  testID="today-block"
                 />
               </Animated.View>
+            </ShareableModule>
+          }
+          forecast={
+            forecast.length > 0 ? (
+              <ShareableModule title="5-day forecast" {...shareInfo} testID="share-forecast">
+                <ForecastList forecast={forecast} units={units} testID="forecast-list" />
+              </ShareableModule>
             ) : null
           }
-          today={
-            <Animated.View entering={contentEntering}>
-              <TodayBlock
-                forecast={forecast}
-                now={now}
-                units={units}
-                nowcast={<NowcastCard locationId={location.id} lat={lat} lon={lon} testID="nowcast-card" />}
-                testID="today-block"
-              />
-            </Animated.View>
-          }
-          forecast={forecast.length > 0 ? <ForecastList forecast={forecast} units={units} testID="forecast-list" /> : null}
           map={
-            <RadarMap
-              lat={lat ?? 39.7}
-              lon={lon ?? -104.9}
-              locationKey={location.id}
-              height={dashboardRadarHeight(windowHeight, layout)}
-              compactHeight={dashboardRadarHeight(windowHeight, layout, true)}
-              active={focused}
-              onExpand={openRadar}
-              onInteraction={onMapInteraction}
-              testID="radar-map"
-            />
+            <ShareableModule title="Radar" {...shareInfo} testID="share-radar">
+              <SectionHeader title="Radar" dense testID="radar-header" />
+              <View className="mb-4">
+                <RadarMap
+                  lat={lat ?? 39.7}
+                  lon={lon ?? -104.9}
+                  locationKey={location.id}
+                  height={dashboardRadarHeight(windowHeight, layout)}
+                  compactHeight={dashboardRadarHeight(windowHeight, layout, true)}
+                  active={focused}
+                  onExpand={openRadar}
+                  onInteraction={onMapInteraction}
+                  testID="radar-map"
+                />
+              </View>
+            </ShareableModule>
           }
           hourly={
-            <HourlySection
-              locationId={location.id}
-              lat={lat}
-              lon={lon}
-              units={units}
-              stationId={current?.stationId ?? null}
-              nowMs={now}
-              testID="hourly-section"
-            />
+            <ShareableModule title="Hourly forecast" {...shareInfo} testID="share-hourly">
+              <HourlySection
+                locationId={location.id}
+                lat={lat}
+                lon={lon}
+                units={units}
+                stationId={current?.stationId ?? null}
+                nowMs={now}
+                testID="hourly-section"
+              />
+            </ShareableModule>
           }
-          sunMoon={<SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />}
+          sunMoon={
+            <ShareableModule title="Sun & moon" {...shareInfo} testID="share-sun-moon">
+              <SunMoonSection today={forecast[0]} lat={lat} lon={lon} now={now} testID="sun-moon" />
+            </ShareableModule>
+          }
           history={
             history.length > 0 ? (
-              <HistoryChart history={history} currentTemp={current?.temp ?? null} units={units} testID="history-chart" />
+              <ShareableModule title="7-day temperature history" {...shareInfo} testID="share-history">
+                <HistoryChart history={history} currentTemp={current?.temp ?? null} units={units} testID="history-chart" />
+              </ShareableModule>
             ) : null
           }
         />

@@ -57,7 +57,7 @@ describe('HelpScreen', () => {
     useSchemeStore.setState({ scheme });
     useRadarProductStore.setState({ registry: products });
     await render(<HelpScreen />);
-    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'humidity', 'pressure', 'safety']) {
+    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'humidity', 'pressure', 'share', 'safety']) {
       expect(screen.getByTestId(`radar-help-section-${id}`)).toBeTruthy();
     }
     for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h']) {

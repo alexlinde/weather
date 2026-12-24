@@ -34,6 +34,9 @@ import { useRadarQuiet } from './useRadarQuiet';
 import { COMPACT_RADAR_ZOOM, quietLabel } from './radarQuiet.utils';
 import { useWeatherStore } from '../weather/weather.store';
 import { Icon } from '../../shared/ui/Icon';
+import { useCaptureHide } from '../../shared/share/captureHide';
+import { MAP_CREDIT } from '../../shared/share/shareCaption.utils';
+import { useCaptureSource } from '../../shared/share/shareContext';
 import type { Palette } from '../../shared/theme/theme';
 import type { DashboardLayout } from '../weather/useDashboardLayout';
 import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
@@ -122,6 +125,18 @@ export function RadarMap({
     radar.actions.resetView(center, DASHBOARD_RADAR_ZOOM);
   };
   const styles = useThemedStyles(makeStyles);
+  // Sharing: a still of the current frame over the GL surface, the frame's own time, no map buttons.
+  const captureHide = useCaptureHide();
+  useCaptureSource(async () => {
+    const release = await radar.controller.freeze();
+    const { engine } = radar.controller;
+    const frameTime = engine.timestamps[engine.getCurrentFrameIndex()]?.timestamp;
+    return {
+      release,
+      when: frameTime ? { ms: Date.parse(frameTime), label: 'Radar', deviceTime: true } : undefined,
+      credit: MAP_CREDIT,
+    };
+  });
   const [controlsHeight, setControlsHeight] = useState(0);
   const step = makeRadarStep(radar.frame, radar.playing, radar.actions.seek);
   const now = useNow();
@@ -257,7 +272,7 @@ export function RadarMap({
 
         {onExpand && (
           <TouchableOpacity
-            style={styles.expandButton}
+            style={[styles.expandButton, captureHide]}
             onPress={onExpand}
             accessibilityRole="button"
             accessibilityLabel="Open full radar"
@@ -279,14 +294,17 @@ export function RadarMap({
               accessibilityLabel="Show the full radar map"
               testID="radar-compact-expand"
             >
-              <Icon name="chevron-down" size={22} role="text-1" />
+              {/* Only the glyph is left out of a shared image: the label keeps its wrapping. */}
+              <View style={captureHide}>
+                <Icon name="chevron-down" size={22} role="text-1" />
+              </View>
             </TouchableOpacity>
           </View>
         ) : null}
 
         {compact ? null : (
         <TouchableOpacity
-          style={[styles.resetButton, { bottom: controlsHeight + 12 }]}
+          style={[styles.resetButton, { bottom: controlsHeight + 12 }, captureHide]}
           onPress={resetView}
           accessibilityRole="button"
           accessibilityLabel="Reset map to your location"
@@ -297,7 +315,7 @@ export function RadarMap({
         )}
 
         {compact ? null : (
-        <View style={styles.controls} onLayout={onControlsLayout} testID="radar-inline-controls">
+        <View style={[styles.controls, captureHide]} onLayout={onControlsLayout} testID="radar-inline-controls">
           <RadarTimeline
             frame={radar.frame}
             timestamps={radar.timestamps}

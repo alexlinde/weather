@@ -17,6 +17,7 @@ import {
 import { useRadarReadoutStore } from '../radarReadout.store';
 import { useRadarViewTick } from '../useRadarViewTick';
 import { Icon } from '../../../shared/ui/Icon';
+import { useCaptureHide } from '../../../shared/share/captureHide';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
 
@@ -83,6 +84,7 @@ export function RadarReadout({
   const warnings = useWarningsStore(selectVisibleWarnings);
   useRadarViewTick(controller, frameIndex);
   const styles = useThemedStyles(makeStyles);
+  const captureHide = useCaptureHide();
 
   const zoom = controller.camera.zoom;
   const fmtCoord = (lat: number, lng: number) => formatCoord(lat, lng, zoom);
@@ -110,7 +112,7 @@ export function RadarReadout({
             <TouchableOpacity
               onPress={clearPin}
               hitSlop={16}
-              style={styles.close}
+              style={[styles.close, captureHide]}
               testID={`${testID}-close`}
               accessibilityRole="button"
               accessibilityLabel="Clear pin"

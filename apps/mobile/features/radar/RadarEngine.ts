@@ -76,6 +76,7 @@ export class RadarEngine {
   private _scene: RadarScene | null = null;
   private _animationId: number | null = null;
   private _lastAnimTime = 0;
+  private _holds = 0;
   private _fetchAbort: AbortController | null = null;
   private _timestampFetchRetries = 0;
   private _refreshIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -309,8 +310,24 @@ export class RadarEngine {
     this.frameInterval = ms;
   }
 
+  /** Keep a playing loop on its current frame (no play-state change) until the returned release. */
+  hold(): () => void {
+    this._holds += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this._holds -= 1;
+      this._lastAnimTime = 0;
+    };
+  }
+
   private _animationTick(t: number): void {
     if (!this.playing) return;
+    if (this._holds > 0) {
+      this._animationId = requestAnimationFrame((t2) => this._animationTick(t2));
+      return;
+    }
 
     if (this._lastAnimTime > 0 && this._scene) {
       const dt = t - this._lastAnimTime;

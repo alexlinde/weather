@@ -12,7 +12,7 @@
  * products, `ALERT_COLORS` for warnings.
  */
 import { createContext, type ComponentRef, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react';
-import { ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, ScrollView, Text, TouchableOpacity, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -167,6 +167,9 @@ function BackToTop({ onPress }: { onPress: () => void }) {
 
 type GroupId = 'map' | 'home' | 'safety';
 
+/** Sharing a section as a picture is in the iOS app only. */
+const CAN_SHARE = Platform.OS === 'ios';
+
 const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; label: string }[] }[] = [
   {
     id: 'map',
@@ -192,6 +195,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; l
       { id: 'station', label: 'Weather station' },
       { id: 'humidity', label: 'Dew point and humidity' },
       { id: 'pressure', label: 'Pressure trend' },
+      ...(CAN_SHARE ? [{ id: 'share', label: 'Sharing' }] : []),
     ],
   },
   { id: 'safety', title: 'Staying safe', blurb: 'What this app is, and is not.', subs: [] },
@@ -602,6 +606,20 @@ export function HelpScreen() {
             right after you switch to a place or open the app.
           </P>
         </Section>
+
+        {CAN_SHARE ? (
+          <Section id="share" title="Sharing a picture">
+            <P>
+              The share button (a box with an up arrow) at the right of each section on the home screen makes a picture
+              of that section, ready to send in a message or save to your photos. The one for the current readings is
+              level with the big temperature.
+            </P>
+            <P muted>
+              The picture also says which place and what time it shows. On the radar it includes the pin card, with its
+              coordinates, if you dropped a pin.
+            </P>
+          </Section>
+        ) : null}
 
         <BackToTop onPress={toTop} />
 

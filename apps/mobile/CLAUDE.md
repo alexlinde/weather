@@ -6,9 +6,10 @@ Repo-wide conventions and gotchas are in the root `CLAUDE.md`; this file covers 
 ## Screen structure
 
 Dashboard (`app/index.tsx`): one vertical ScrollView. Above the fold on a phone (checked at 390×844 and 375×667; budgets
-must include the iOS safe area: at 390×844, inset 47 + home indicator 34, the radar stays fully visible with 2 alert rows
-and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
-between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Numbers use tabular figures (`TNUM`,
+must include the iOS safe area. The map's "Radar" title costs 26 pt. At 390×844, inset 47 + home indicator 34, the radar
+stays fully visible with 2 alert rows and a wet nowcast, or 3 rows and a dry one; at 375×667, inset 20, with 1 row and a dry
+nowcast: a second row or the wet chart pushes the end of its timeline bar below the fold). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
+between groups, 8 + hairline + 8 between observed and forecast, 12 before the "Radar" title (part of the `top` slot, so a shared image has it too), 4 between that title and the map (`SectionHeader dense`). Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
 1. `LocationHeader` — the location name (`displayName`: the city for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
    (a button from 1 alert) hides / shows the whole alert list.
@@ -86,8 +87,8 @@ Station section was removed: the top section shows every station value.)
 
 Desktop (web ≥ 1024, `useDashboardLayout` in `features/weather/`, `DESKTOP_LAYOUT_PX`; separate from the radar screen's
 768 `WIDE_LAYOUT_PX`): `DashboardGrid` lays the same modules out in rows, content capped at 1280 and centered (the phone
-layout caps at 720, centered; phones are unchanged). Rows: header, alert rows, error banner (full width); hero + today
-block (with nowcast) | `ForecastList` (1:1 columns, top-aligned); `RadarMap` full width (`dashboardRadarHeight(h, 'desktop')`:
+layout caps at 720, centered; phones are unchanged). Rows: header, alert rows, error banner (full width); `top` = hero +
+today block (with nowcast), one slot because they are one shareable module | `ForecastList` (1:1 columns, top-aligned); `RadarMap` full width (`dashboardRadarHeight(h, 'desktop')`:
 55 % of the window, 420–640; the map's timeline bar is capped at 560, anchored left); `HourlySection`; `SunMoonSection` |
 `HistoryChart`. Modules keep their own 16 px margins (32 px gutter). Charts size to their measured container
 (`onLayout`; the window width is only a first-frame fallback, clipped). Stable tree rule: both layouts render the same children at the same positions (rows only
@@ -95,6 +96,25 @@ switch flexDirection), so crossing 1024 never remounts the map (a remount dispos
 loss on web); only the stateless `ForecastList` moves (top row's right column on desktop, start of the bottom row on
 phone, which keeps the phone order). iPad gets the phone layout by design: drop the `Platform.OS === 'web'` test in
 `dashboardLayoutFor` to give it the grid.
+
+Sharing (`shared/share/`, iOS only; needs `react-native-view-shot` in the build, 1.4.0+): `app/index.tsx` wraps the six modules
+in `ShareableModule` (title, place, UTC offset, optional `when`). On web that file is a plain pass-through, so the context is
+null, nothing renders a button and view-shot stays out of the bundle; Android gets no context either (RN's `Share` takes files on iOS only).
+- Button: `SectionHeader` shows `ShareButton` after its `right` slot when the context exists; the untitled hero puts it at the
+  right end of its first observation row, out of the flow (`SHARE_GUTTER` keeps the phrase clear). 18 pt icon, 44 pt target through
+  hitSlop; `slopTop` 8 in the hero, below the last alert row. Under the Radar title the map takes the touches first (about 37 pt remain).
+  One share at a time (`share.store.ts`).
+- Capture (`useModuleCapture.native.tsx`), two steps: the live module, then an off-screen `ShareCard` (that picture + place, time,
+  "Wx", map credit), so the caption never shows on screen. Then `Share.share({ url })`. `cache/share/` keeps the last image only;
+  temp files are released (copied, not moved: the temp folder is not writable for expo-file-system).
+- `useCaptureHide()` leaves a control out of the picture. It scales to 0; opacity would not work, TouchableOpacity fades it over 250 ms.
+- GL map: view-shot cannot read it. `RadarMap` registers `useCaptureSource`: `RadarController.freeze()` holds a playing loop
+  (`RadarEngine.hold`) and `GLHost.native.tsx` lays a still over the surface (`glSnapshot.native.ts`: the multisampled frame is
+  resolved into a temporary framebuffer for `takeSnapshotAsync`). `release` is always called, also after a timeout (15 s).
+- Failure: a 4 s "Couldn’t create the image" pill and a Sentry event with the module name and error text only.
+- Checking it: Expo Go on a simulator has both native modules. Simulator GL is drawn on the CPU, so a loop played for seconds queues
+  frames faster than they draw and the snapshot times out behind them; share paused, or right after pressing play.
+- Metro picks by extension before platform: a web `x.ts` beats `x.native.tsx`. Give both files of a pair the same extension.
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
 on web the URL follows the camera so it is bookmarkable; close = history back, or `/` when opened directly) and
@@ -180,6 +200,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
 - `features/locations/locations.store.ts` — persisted saved locations (home, current location, added), selection, `onboarded`
 - `features/locations/currentLocation.ts` (+ `currentLocation.store.ts`, `useCurrentLocation.ts`) — device location (expo-location; `navigator.geolocation` on web), see Built-in locations
+- `shared/share/` — share a module as an image (iOS only), see Sharing
 - `features/stations/` — `StationPickerScreen` (`/station`), `stations.api.ts` (`getNearbyStations` → `/api/weather/stations/near`), `stations.utils.ts` (`stationHref`, `isReportingObservation`: ≤ 30 min old with a temp)
 - `features/locations/locations.api.ts` — location search and reverse geocoding via backend (`/api/weather/locations/search`, `reverseGeocode` → `/api/weather/locations/point`)
 - `features/radar/` — `RadarMap.tsx` (dashboard; the same `RadarTimeline` as the radar screen, frame time in the status chip) and `RadarScreen.tsx` (`/radar`; chrome above); `radarView.store.ts` (shared view state), `radarRoute.utils.ts` (params, fit-to-alert); `RadarController`/`RadarEngine`/`RadarScene` (three.js), `shaders.ts`, `decode.ts`, `BasemapLayer.ts`; `GLHost.native.tsx` vs `GLHost.tsx` (web)

@@ -11,8 +11,8 @@ interface DashboardGridProps {
   header: ReactNode;
   alerts: ReactNode;
   error: ReactNode;
-  hero: ReactNode;
-  today: ReactNode;
+  /** Hero + today block (one shareable module). */
+  top: ReactNode;
   forecast: ReactNode;
   map: ReactNode;
   hourly: ReactNode;
@@ -39,8 +39,7 @@ export function DashboardGrid({
   header,
   alerts,
   error,
-  hero,
-  today,
+  top,
   forecast,
   map,
   hourly,
@@ -58,8 +57,7 @@ export function DashboardGrid({
       {error}
       <View style={desktop ? styles.row : undefined} testID="dashboard-top-row">
         <View style={desktop ? styles.col : undefined} testID="dashboard-top-left">
-          {hero}
-          {today}
+          {top}
         </View>
         {desktop ? (
           <View style={[styles.col, styles.topRight]} testID="dashboard-top-right">
@@ -67,9 +65,7 @@ export function DashboardGrid({
           </View>
         ) : null}
       </View>
-      <View className="mt-3 mb-4" testID="dashboard-map-wrap">
-        {map}
-      </View>
+      <View testID="dashboard-map-wrap">{map}</View>
       {hourly}
       <View style={desktop ? styles.row : undefined} testID="dashboard-bottom-row">
         {desktop ? null : forecast}

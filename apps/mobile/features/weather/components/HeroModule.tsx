@@ -3,6 +3,8 @@ import { useDenseFontScale } from '../../../shared/theme/fontScale';
 import { TNUM, useTheme } from '../../../shared/theme/theme';
 import { View, TouchableOpacity } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
+import { SHARE_ICON_SIZE, ShareButton } from '../../../shared/share/ShareButton';
+import { useShareModule } from '../../../shared/share/shareContext';
 import type { CurrentObservation } from '@weather-cloud/shared';
 import {
   formatSigned,
@@ -51,6 +53,9 @@ const OBS_LABEL_WIDTH = 48;
  * (69 pt) is not cut at 390 pt and a scaled value is not wrapped.
  */
 const LAST_STRIP_CELL = { flex: 1, marginRight: -8 } as const;
+
+/** Room the condition phrase leaves at the right edge for the share button above the wind row. */
+const SHARE_GUTTER = SHARE_ICON_SIZE + 8;
 
 const TREND_ICON: Record<PressureTrend, IconName> = {
   rising: 'trending-up',
@@ -155,6 +160,7 @@ export function HeroModule({
   const obs = obsLines(current, units, nowMs);
   const k = useDenseFontScale();
   const { colors } = useTheme();
+  const shareable = useShareModule() !== null;
   // Change flashes compare polls of one location / station in one unit system.
   const resetKey = `${flashKey}|${units}|${current.stationId}`;
   // Observation age: warning color past 15 min, one slow pulse per minute past 30.
@@ -187,7 +193,11 @@ export function HeroModule({
         <View className="flex-1 justify-between" testID="hero-obs">
           <View>
             {condition && (condition.icon || condition.phrase) ? (
-              <View className="flex-row items-center" style={{ height: OBS_ROW_HEIGHT * k }} testID="hero-condition">
+              <View
+                className="flex-row items-center"
+                style={{ height: OBS_ROW_HEIGHT * k, paddingRight: shareable ? SHARE_GUTTER : 0 }}
+                testID="hero-condition"
+              >
                 <View style={{ width: OBS_LABEL_WIDTH }}>
                   {condition.icon && (
                     <Icon name={condition.icon} size={18} role="text-1" testID="hero-condition-icon" />
@@ -246,6 +256,12 @@ export function HeroModule({
               </DenseText>
             </PulseView>
           </TouchableOpacity>
+        </View>
+
+        {/* No title here: the share button takes the right end of the first observation row, out of the flow. */}
+        <View className="absolute right-0 top-0 justify-center" style={{ height: OBS_ROW_HEIGHT * k }}>
+          {/* 8 pt up: the last alert row starts there. */}
+          <ShareButton slopTop={8} />
         </View>
       </View>
 

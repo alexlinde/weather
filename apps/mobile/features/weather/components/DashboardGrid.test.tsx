@@ -28,8 +28,12 @@ function Grid({ layout }: { layout: DashboardLayout }) {
       header={slot('header')}
       alerts={slot('alerts')}
       error={null}
-      hero={slot('hero')}
-      today={slot('today')}
+      top={
+        <>
+          {slot('hero')}
+          {slot('today')}
+        </>
+      }
       forecast={slot('forecast')}
       map={<FakeMap />}
       hourly={slot('hourly')}

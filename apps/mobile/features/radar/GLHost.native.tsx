@@ -3,8 +3,8 @@
  * expo-three renderer. Native uses this; web uses GLHost.tsx (a WebGL2 canvas).
  */
 import * as Sentry from '@sentry/react-native';
-import { useRef } from 'react';
-import { PixelRatio, type LayoutChangeEvent } from 'react-native';
+import { useRef, useState } from 'react';
+import { Image, PixelRatio, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - expo-three ships loose types
@@ -13,12 +13,21 @@ import type * as THREE from 'three';
 
 import type { GLHostProps } from './glHostTypes';
 import { quietPixelStorei } from './glPixelStorei';
+import { snapshotFrame } from './glSnapshot.native';
+
+/** A picture of the current frame, shown over the GL view while the map is captured. */
+interface StillFrame {
+  uri: string;
+  onLoad: () => void;
+  onError: () => void;
+}
 
 export function GLHost({ onCreated, onResize, style }: GLHostProps) {
   // expo-gl resizes the drawing buffer on layout (GLView.layoutSubviews); the renderer and camera must
   // follow, or a resized view (the dashboard map going compact) draws the old viewport into the new buffer.
   const size = useRef<{ width: number; height: number } | null>(null);
   const created = useRef(false);
+  const [still, setStill] = useState<StillFrame | null>(null);
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
     const prev = size.current;
@@ -50,6 +59,22 @@ export function GLHost({ onCreated, onResize, style }: GLHostProps) {
           height,
           pixelRatio,
           endFrame: () => gl.endFrameEXP(),
+          freeze: async (render) => {
+            const shot = await snapshotFrame(gl, renderer, render);
+            const unfreeze = () => {
+              setStill(null);
+              shot.dispose();
+            };
+            try {
+              await new Promise<void>((resolve, reject) => {
+                setStill({ uri: shot.uri, onLoad: resolve, onError: () => reject(new Error('map still did not load')) });
+              });
+            } catch (err) {
+              unfreeze();
+              throw err;
+            }
+            return unfreeze;
+          },
         });
         // A layout that landed before the context: apply it now.
         const s = size.current;
@@ -58,6 +83,16 @@ export function GLHost({ onCreated, onResize, style }: GLHostProps) {
         }
       }}
     />
+    {still ? (
+      <Image
+        source={{ uri: still.uri }}
+        style={StyleSheet.absoluteFill}
+        fadeDuration={0}
+        onLoad={still.onLoad}
+        onError={still.onError}
+        testID="radar-still"
+      />
+    ) : null}
     </Sentry.Mask>
   );
 }

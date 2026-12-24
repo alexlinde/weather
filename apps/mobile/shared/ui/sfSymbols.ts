@@ -79,6 +79,7 @@ export const SF_SYMBOLS: Readonly<Record<string, SFSymbol>> = {
   refresh: 'arrow.clockwise',
   restore: 'arrow.counterclockwise',
   'arrow-expand': 'arrow.up.left.and.arrow.down.right',
+  'export-variant': 'square.and.arrow.up',
   radar: 'dot.radiowaves.left.and.right',
   ruler: 'ruler',
 };

@@ -4,6 +4,7 @@ import { DENSE_MAX_FONT_SCALE } from '../../../shared/theme/fontScale';
 import { HeroModule } from './HeroModule';
 import { todayCondition } from '../weather.utils';
 import type { CurrentObservation, ForecastDay } from '@weather-cloud/shared';
+import { ShareModuleContext } from '../../../shared/share/shareContext';
 
 const mockCurrent: CurrentObservation = {
   stationId: 'KCATRUCK306',
@@ -247,5 +248,16 @@ describe('HeroModule text size', () => {
     expect(['dew', 'rh', 'pressure', 'rain'].map((k) => flat(screen.getByTestId(`hero-strip-${k}`)).minWidth)).toEqual([64, 64, 96, 66]);
     expect(flat(screen.getByTestId('hero-strip-pressure')).width).toBeUndefined();
     expect(flat(screen.getByTestId('hero-strip-total')).flex).toBe(1);
+  });
+
+  it('has a share button only inside a shareable module', async () => {
+    const hero = <HeroModule current={mockCurrent} units="e" />;
+    const share = jest.fn();
+    const { rerender } = await render(hero);
+    expect(screen.queryByTestId('share-button')).toBeNull();
+    const context = { title: 'Current observations', capturing: false, share, setSource: () => undefined };
+    await rerender(<ShareModuleContext.Provider value={context}>{hero}</ShareModuleContext.Provider>);
+    await fireEvent.press(screen.getByLabelText('Share Current observations'));
+    expect(share).toHaveBeenCalledTimes(1);
   });
 });
