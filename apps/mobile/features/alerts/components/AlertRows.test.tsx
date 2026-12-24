@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { AlertRows } from './AlertRows';
 import type { PointAlert } from '../alerts.utils';
@@ -36,6 +37,14 @@ describe('AlertRows', () => {
     expect(screen.queryByTestId('alert-rows-item-0')).toBeNull();
     await rerender(<AlertRows alerts={alerts} />);
     expect(screen.getByTestId('alert-rows-item-3')).toBeTruthy();
+  });
+
+  it('styles its animated card with `style`: on web an animated view ignores classes', async () => {
+    await render(<AlertRows alerts={[pa('a', 'Wind Advisory')]} />);
+    const card = screen.getByTestId('alert-rows');
+    expect(card).toHaveStyle({ overflow: 'hidden' });
+    expect(StyleSheet.flatten(card.props.style).backgroundColor).toBeTruthy();
+    expect(card.props.className).toBeUndefined();
   });
 
   it('cannot hide the "Alerts unavailable" row', async () => {
