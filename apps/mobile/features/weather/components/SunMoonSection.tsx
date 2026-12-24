@@ -1,81 +1,73 @@
+import { useMemo } from 'react';
 import { View } from 'react-native';
-import { DenseText } from '../../../shared/ui/DenseText';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 import type { ForecastDay } from '@weather-cloud/shared';
 
-import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import { Icon } from '../../../shared/ui/Icon';
-import { useTheme, withAlpha, TNUM } from '../../../shared/theme/theme';
+import { DenseText } from '../../../shared/ui/DenseText';
+import { SectionHeader } from '../../../shared/ui/SectionHeader';
+import { useDenseFontScale } from '../../../shared/theme/fontScale';
+import { useTheme, TNUM } from '../../../shared/theme/theme';
+import {
+  bandLevelAt,
+  dayStartMs,
+  forecastBands,
+  moonDistanceKm,
+  moonPosition,
+  moonUpHours,
+  skyBands,
+  sunPosition,
+  supermoonKm,
+  type Place,
+} from '../sky.utils';
+import { INK, LEVEL_FILL, MOON } from '../skyColors';
+import { useSunMoonViewStore } from '../sunMoonView.store';
 import {
   civilTwilight,
-  dialAngle,
+  forecastOffsetMinutes,
   formatTimeParts,
-  isoOffsetMinutes,
   minutesToTimeParts,
+  moonSizeWords,
   moonTimes,
   nextFullMoon,
+  skyPositionWords,
   sunMoonDial,
 } from '../weather.utils';
+import { SkyDome } from './SkyDome';
+import { SunMoonDial } from './SunMoonDial';
+import { SunMoonViewButton } from './SunMoonViewButton';
 
 interface SunMoonSectionProps {
   /** Today's forecast day (sunrise/sunset, moonrise/moonset, moon phase). */
   today: ForecastDay | null | undefined;
-  /** Location, for first / last light (civil twilight, computed: the forecast has no twilight times). */
+  /** Location, for the sun's and moon's positions and first / last light. Without it: the dial only. */
   lat?: number | null;
   lon?: number | null;
   now: number;
   testID?: string;
 }
 
+/** Width and height of either drawing (pt). */
 const SIZE = 132;
-const C = SIZE / 2;
-const R = 56; // ring radius
-const DOT_SUN = 5.5;
-const DOT_MOON = 4.5;
-
-type AstroEvent = 'sunrise' | 'sunset' | 'moonrise' | 'moonset';
-
-/** Event dot fills (owner choice), the same in both schemes; a thin text-3 ring keeps white and black visible. */
-export const EVENT_FILL: Record<AstroEvent, string> = {
-  sunrise: '#f5c842', // yellow
-  sunset: '#e5484d', // red
-  moonrise: '#ffffff', // white
-  moonset: '#000000', // black
-};
-
-/** Point on a circle of radius r at a dial angle (degrees clockwise from the top). */
-function polar(deg: number, r: number): { x: number; y: number } {
-  const a = (deg * Math.PI) / 180;
-  return { x: C + r * Math.sin(a), y: C - r * Math.cos(a) };
-}
-
-/** Pie sector from angle a to angle b, clockwise. */
-function sector(a: number, b: number, r: number): string {
-  const sweep = (((b - a) % 360) + 360) % 360;
-  const p1 = polar(a, r);
-  const p2 = polar(b, r);
-  const large = sweep > 180 ? 1 : 0;
-  return `M ${C} ${C} L ${p1.x} ${p1.y} A ${r} ${r} 0 ${large} 1 ${p2.x} ${p2.y} Z`;
-}
+/** Width the time list needs (pt): swatch column, then text that grows with the text size. */
+const SWATCH_COLUMN = 18;
+const LIST_TEXT_WIDTH = 120;
 
 type TimeParts = { time: string; period: 'AM' | 'PM' } | null;
 
-/** One list row: a swatch (event dot, or the twilight shade), label, mono time or "—". */
-function TimeRow({
-  label,
-  time,
-  swatch,
-  shape = 'dot',
-  testID,
-}: {
-  label: string;
-  time: TimeParts;
-  /** Fill of the 10 pt swatch. */
-  swatch: string;
-  /** Square for a shaded band (twilight), circle for a dot on the ring. */
-  shape?: 'dot' | 'band';
-  testID: string;
-}) {
+/** What the dial shows at a time: a square in the shade it changes to, a circle for the moon's track. */
+type Swatch = { fill: string; circle?: { stroke: string } };
+
+const SWATCHES = {
+  firstLight: { fill: LEVEL_FILL.twilight },
+  sunrise: { fill: LEVEL_FILL.day },
+  sunset: { fill: LEVEL_FILL.twilight },
+  lastLight: { fill: LEVEL_FILL.night },
+  moonrise: { fill: MOON, circle: { stroke: INK } },
+  moonset: { fill: INK, circle: { stroke: MOON } },
+} satisfies Record<string, Swatch>;
+
+/** One list row: swatch, label, time or "—". */
+function TimeRow({ label, time, swatch, testID }: { label: string; time: TimeParts; swatch: Swatch; testID: string }) {
   const { colors } = useTheme();
   return (
     <View
@@ -88,13 +80,14 @@ function TimeRow({
         style={{
           width: 10,
           height: 10,
-          borderRadius: shape === 'dot' ? 5 : 2,
-          backgroundColor: swatch,
-          borderWidth: 1,
-          borderColor: colors['text-3'],
+          borderRadius: swatch.circle ? 5 : 2,
+          backgroundColor: swatch.fill,
+          borderWidth: swatch.circle ? 1.2 : 1,
+          borderColor: swatch.circle?.stroke ?? colors['text-3'],
         }}
+        testID={`${testID}-swatch`}
       />
-      <DenseText className="ml-2 w-20 text-label text-text-2">{label}</DenseText>
+      <DenseText className="ml-2 text-label text-text-2">{label}</DenseText>
       <View className="flex-1 items-end">
         {time ? (
           <DenseText className="text-label text-text-1" style={{ textAlign: 'right' }}>
@@ -110,165 +103,112 @@ function TimeRow({
 }
 
 /**
- * Sun & moon: a 24-hour dial (noon at the top, midnight at the bottom):
- * day, twilight (sunset → last light, first light → sunrise, lighter) and
- * night (darker) shading, rise/set times as dots on the ring and a hand at
- * the location's current time. Times on the right, centred on the dial; below,
- * the moon phase under the dial and the next full moon under the times.
+ * Sun & moon: a 24-hour dial (2D) or the sky dome (3D), flipped with the button in the title row, and the day's times on
+ * the right. Below: the moon phase and the next full moon, then where the moon is now and how large it looks.
+ * The times come from the forecast (first / last light: computed); positions are computed for the location.
  */
 export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionProps) {
-  const { colors, scheme } = useTheme();
-  if (!today) return null;
-  // Night darker than day in both schemes.
-  const dayFill = withAlpha(colors.accent, scheme === 'dark' ? 0.28 : 0.14);
-  const nightFill = scheme === 'dark' ? 'rgba(0,0,0,0.6)' : withAlpha(colors['text-3'], 0.38);
-  const twilightFill = scheme === 'dark' ? 'rgba(0,0,0,0.22)' : withAlpha(colors['text-3'], 0.16);
+  const view = useSunMoonViewStore((s) => s.view);
+  // Beside the drawing; on very narrow screens the row wraps and it takes the full width below.
+  const besideDrawing = {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: SWATCH_COLUMN + LIST_TEXT_WIDTH * useDenseFontScale(),
+  };
+  const place = useMemo<Place | null>(
+    () => (Number.isFinite(lat) && Number.isFinite(lon) ? { lat: lat as number, lon: lon as number } : null),
+    [lat, lon],
+  );
+  const offset = forecastOffsetMinutes(today);
+  // Without any time in the forecast (polar days), midnight by the sun: good enough to shade the dial.
+  const dayStart = dayStartMs(now, offset ?? (place ? Math.round(place.lon / 15) * 60 : 0));
   const dial = sunMoonDial(today, now);
-  const tw = civilTwilight(today, lat, lon);
-  // Night spans last light → first light; without twilight times (or none at this latitude) it falls back to
-  // sunset → sunrise. Twilight is drawn under it from sunset → sunrise.
-  const nightFrom = tw.lastLight ?? dial.sunset;
-  const nightTo = tw.firstLight ?? dial.sunrise;
-  const moon = moonTimes(today);
-  const offset = isoOffsetMinutes(today.sunrise) ?? isoOffsetMinutes(today.sunset);
-  const fullMoon = offset === null ? null : nextFullMoon(now, offset);
+  const in3d = view === '3d' && place !== null;
+  const bands = useMemo(
+    () => (in3d ? null : place ? skyBands(dayStart, place) : forecastBands(dial.sunrise, dial.sunset)),
+    [in3d, place, dayStart, dial.sunrise, dial.sunset],
+  );
+  if (!today) return null;
 
-  const ticks = [0, 6, 12, 18].map((h) => dialAngle(h * 60));
-  const tickLabels: [number, string][] = [
-    [12, '12p'],
-    [18, '6p'],
-    [0, '12a'],
-    [6, '6a'],
-  ];
-  const dots: { min: number | null; id: AstroEvent }[] = [
-    { min: dial.moonrise, id: 'moonrise' },
-    { min: dial.moonset, id: 'moonset' },
-    { min: dial.sunrise, id: 'sunrise' },
-    { min: dial.sunset, id: 'sunset' },
-  ];
+  const tw = civilTwilight(today, lat, lon);
+  const moon = moonTimes(today);
+  const fullMoon = offset === null ? null : nextFullMoon(now, offset);
+  const sunNow = place && sunPosition(now, place);
+  const moonNow = place && moonPosition(now, place);
+  const sunWords = sunNow && skyPositionWords(sunNow);
+  const moonWords = moonNow && skyPositionWords(moonNow);
+  const supermoon = supermoonKm(dayStart);
+  const moonSize = supermoon === null ? moonSizeWords(moonDistanceKm(now)) : `Supermoon, ${moonSizeWords(supermoon, true)}`;
+  const clock = minutesToTimeParts(dial.now === null ? null : Math.floor(dial.now));
+
+  // Spoken for the drawing: what it shows that the texts around it do not say.
+  const spoken = [
+    [
+      in3d ? `Sky dome facing ${place.lat >= 0 ? 'south' : 'north'}` : '24-hour dial',
+      clock && `${clock.time} ${clock.period}`,
+      bands && dial.now !== null && bandLevelAt(bands, dial.now),
+    ],
+    [sunWords && `Sun ${sunWords.spoken}`],
+    [in3d && moonWords && `Moon ${moonWords.spoken}`],
+  ]
+    .map((sentence) => sentence.filter(Boolean).join(', '))
+    .filter(Boolean)
+    .join('. ');
 
   return (
     <View className="mb-4" testID={testID}>
-      <SectionHeader title="Sun & moon" />
+      <SectionHeader title="Sun & moon" right={place ? <SunMoonViewButton /> : null} />
       <View className="mx-4 rounded-lg bg-surface p-3">
-        <View className="flex-row items-center">
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Svg width={SIZE} height={SIZE} testID="sun-moon-dial">
-              <Circle cx={C} cy={C} r={R} fill={dayFill} />
-              {dial.sunrise !== null && dial.sunset !== null && tw.firstLight !== null && tw.lastLight !== null && (
-                <Path
-                  d={sector(dialAngle(dial.sunset), dialAngle(dial.sunrise), R)}
-                  fill={twilightFill}
-                  testID="sun-moon-twilight"
-                />
-              )}
-              {nightFrom !== null && nightTo !== null && (
-                <Path
-                  d={sector(dialAngle(nightFrom), dialAngle(nightTo), R)}
-                  fill={nightFill}
-                  testID="sun-moon-night"
-                />
-              )}
-              <Circle cx={C} cy={C} r={R} fill="none" stroke={colors.border} strokeWidth={1.5} />
-              {ticks.map((a) => {
-                const p1 = polar(a, R - 5);
-                const p2 = polar(a, R);
-                return (
-                  <Line key={a} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke={colors['text-3']} strokeWidth={1.5} />
-                );
-              })}
-              {tickLabels.map(([h, label]) => {
-                const p = polar(dialAngle(h * 60), R - 15);
-                return (
-                  <SvgText key={label} x={p.x} y={p.y + 4} fontSize={11} fill={colors['text-2']} textAnchor="middle">
-                    {label}
-                  </SvgText>
-                );
-              })}
-              {dial.now !== null &&
-                (() => {
-                  const p = polar(dialAngle(dial.now), R - 2);
-                  return (
-                    <>
-                      <Line
-                        x1={C}
-                        y1={C}
-                        x2={p.x}
-                        y2={p.y}
-                        stroke={colors['text-1']}
-                        strokeWidth={2}
-                        strokeLinecap="round"
-                        testID="sun-moon-now"
-                      />
-                      <Circle cx={C} cy={C} r={3} fill={colors['text-1']} />
-                    </>
-                  );
-                })()}
-              {dots.map((d) => {
-                if (d.min === null) return null;
-                const p = polar(dialAngle(d.min), R);
-                return (
-                  <Circle
-                    key={d.id}
-                    cx={p.x}
-                    cy={p.y}
-                    r={d.id.startsWith('sun') ? DOT_SUN : DOT_MOON}
-                    fill={EVENT_FILL[d.id]}
-                    stroke={colors['text-3']}
-                    strokeWidth={1}
-                    testID={`sun-moon-dot-${d.id}`}
-                  />
-                );
-              })}
-            </Svg>
+        <View className="flex-row flex-wrap items-center justify-center gap-x-4">
+          <View accessible accessibilityRole="image" accessibilityLabel={spoken} testID="sun-moon-drawing">
+            {in3d && sunNow && moonNow ? (
+              <SkyDome size={SIZE} place={place} dayStart={dayStart} now={now} sun={sunNow} moon={moonNow} />
+            ) : bands ? (
+              <SunMoonDial
+                size={SIZE}
+                bands={bands}
+                moonUp={moonUpHours(dial.moonrise, dial.moonset, moon !== null && moonNow !== null && moonNow[2] > 0)}
+                moonrise={dial.moonrise}
+                moonset={dial.moonset}
+                now={dial.now}
+              />
+            ) : null}
           </View>
-          <View className="ml-4 flex-1" testID="sun-moon-times">
+          <View style={besideDrawing} testID="sun-moon-times">
             <TimeRow
               label="First light"
               time={minutesToTimeParts(tw.firstLight)}
-              swatch={twilightFill}
-              shape="band"
+              swatch={SWATCHES.firstLight}
               testID="sun-moon-first-light"
             />
             <TimeRow
               label="Sunrise"
               time={formatTimeParts(today.sunrise)}
-              swatch={EVENT_FILL.sunrise}
+              swatch={SWATCHES.sunrise}
               testID="sun-moon-sunrise"
             />
             <TimeRow
               label="Sunset"
               time={formatTimeParts(today.sunset)}
-              swatch={EVENT_FILL.sunset}
+              swatch={SWATCHES.sunset}
               testID="sun-moon-sunset"
             />
             <TimeRow
               label="Last light"
               time={minutesToTimeParts(tw.lastLight)}
-              swatch={twilightFill}
-              shape="band"
+              swatch={SWATCHES.lastLight}
               testID="sun-moon-last-light"
             />
             {moon && (
               <>
-                <TimeRow
-                  label="Moonrise"
-                  time={formatTimeParts(today.moonrise)}
-                  swatch={EVENT_FILL.moonrise}
-                  testID="sun-moon-moonrise"
-                />
-                <TimeRow
-                  label="Moonset"
-                  time={formatTimeParts(today.moonset)}
-                  swatch={EVENT_FILL.moonset}
-                  testID="sun-moon-moonset"
-                />
+                <TimeRow label="Moonrise" time={moon.rise} swatch={SWATCHES.moonrise} testID="sun-moon-moonrise" />
+                <TimeRow label="Moonset" time={moon.set} swatch={SWATCHES.moonset} testID="sun-moon-moonset" />
               </>
             )}
           </View>
         </View>
         {/* Same columns as above: phase centred under the dial, full moon under the times, on one centre line. */}
-        <View className="mt-1 flex-row items-center">
+        <View className="mt-1 flex-row flex-wrap items-center justify-center gap-x-4">
           <View className="flex-row items-center justify-center" style={{ width: SIZE }}>
             {moon?.phase ? (
               <View className="flex-row items-center" testID="sun-moon-phase">
@@ -279,7 +219,7 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
               </View>
             ) : null}
           </View>
-          <View className="ml-4 flex-1 items-center">
+          <View className="items-center" style={besideDrawing}>
             {fullMoon ? (
               <DenseText
                 className="text-center text-caption text-text-2"
@@ -291,6 +231,17 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
             ) : null}
           </View>
         </View>
+        {moonWords ? (
+          <View
+            className="mt-2.5 flex-row flex-wrap justify-between gap-x-3 border-t border-border pt-2"
+            accessible
+            accessibilityLabel={`Moon ${moonWords.spoken}. ${moonSize.replace('%', ' percent')}`}
+            testID="sun-moon-position"
+          >
+            <DenseText className="text-caption text-text-1">{`Moon ${moonWords.short}`}</DenseText>
+            <DenseText className="text-caption text-text-1">{moonSize}</DenseText>
+          </View>
+        ) : null}
       </View>
     </View>
   );

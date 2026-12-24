@@ -1,18 +1,40 @@
-import { describe, it, expect } from '@jest/globals';
-import { render, screen } from '@testing-library/react-native';
+import { beforeEach, describe, it, expect, jest } from '@jest/globals';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
-import { EVENT_FILL, SunMoonSection } from './SunMoonSection';
+import { ShareModuleContext, type ShareModule } from '../../../shared/share/shareContext';
+import { palette } from '../../../shared/theme/theme';
+import { useSchemeStore } from '../../../shared/theme/scheme.store';
+import { SunMoonSection } from './SunMoonSection';
+import * as sky from '../sky.utils';
+import { INK, LEVEL_FILL, MOON } from '../skyColors';
+import { SUN_MOON_VIEW_STORAGE_KEY, useSunMoonViewStore } from '../sunMoonView.store';
 import {
   civilTwilight,
   dialAngle,
   isoOffsetMinutes,
   localMinutesAt,
   minutesToTimeParts,
+  moonSizeWords,
   nextFullMoon,
-  solarCrossings,
+  skyPositionWords,
   sunMoonDial,
 } from '../weather.utils';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+const HIDDEN = { includeHiddenElements: true };
+const TRUCKEE = { lat: 39.328, lon: -120.183 };
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  useSunMoonViewStore.setState({ view: '2d' });
+  useSchemeStore.setState({ scheme: 'light' });
+});
 
 const today: ForecastDay = {
   dayOfWeek: 'Friday',
@@ -59,14 +81,15 @@ describe('sun/moon dial helpers', () => {
 });
 
 describe('SunMoonSection', () => {
-  it('draws the dial (night, event dots, now hand) and lists the times on the right', async () => {
-    await render(<SunMoonSection today={today} now={NOON} />);
-    expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
-    for (const id of ['sunrise', 'sunset', 'moonrise']) {
-      expect(screen.getByTestId(`sun-moon-dot-${id}`, { includeHiddenElements: true })).toBeTruthy();
-    }
-    expect(screen.queryByTestId('sun-moon-dot-moonset', { includeHiddenElements: true })).toBeNull();
-    expect(screen.getByTestId('sun-moon-now', { includeHiddenElements: true })).toBeTruthy();
+  it('draws the dial (shades, moon arc with its circles, now hand) and lists the times on the right', async () => {
+    await render(<SunMoonSection today={today} {...TRUCKEE} now={NOON} />);
+    expect(screen.getByTestId('sun-moon-base-twilight')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-sector-day')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-sector-night')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-moon-arc')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-dial-moonrise')).toBeTruthy();
+    expect(screen.queryByTestId('sun-moon-dial-moonset')).toBeNull();
+    expect(screen.getByTestId('sun-moon-now')).toBeTruthy();
     expect(screen.getByTestId('sun-moon-sunrise')).toHaveTextContent('Sunrise7:10 AM');
     expect(screen.getByTestId('sun-moon-sunset')).toHaveTextContent('Sunset4:37 PM');
     expect(screen.getByTestId('sun-moon-moonrise')).toHaveTextContent('Moonrise11:02 AM');
@@ -78,7 +101,7 @@ describe('SunMoonSection', () => {
     expect(screen.getByTestId('sun-moon-moonset').props.accessibilityLabel).toBe('No moonset today');
     expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
     // iOS renders SF Symbols (Icon.native.tsx): the waxing crescent symbol.
-    expect(screen.getByTestId('sun-moon-phase-glyph', { includeHiddenElements: true }).props.name).toBe(
+    expect(screen.getByTestId('sun-moon-phase-glyph', HIDDEN).props.name).toBe(
       'moonphase.waxing.crescent',
     );
   });
@@ -97,18 +120,183 @@ describe('SunMoonSection', () => {
   });
 });
 
-describe('SunMoonSection dot colors', () => {
-  it('fills sunrise yellow, sunset red, moonrise white and moonset black', async () => {
-    expect(EVENT_FILL).toEqual({ sunrise: '#f5c842', sunset: '#e5484d', moonrise: '#ffffff', moonset: '#000000' });
-    await render(<SunMoonSection today={{ ...today, moonset: '2026-12-11T23:40:00-0800' }} now={NOON} />);
-    for (const id of ['sunrise', 'sunset', 'moonrise', 'moonset'] as const) {
-      expect(screen.getByTestId(`sun-moon-dot-${id}`, { includeHiddenElements: true })).toBeTruthy();
+describe('list swatches', () => {
+  it('shows the shade the dial changes to, and the moon circles, in both views', async () => {
+    for (const view of ['2d', '3d'] as const) {
+      useSunMoonViewStore.setState({ view });
+      const { unmount } = await render(<SunMoonSection today={today} {...TRUCKEE} now={NOON} />);
+      const swatch = (id: string) => {
+        const st = StyleSheet.flatten(screen.getByTestId(`sun-moon-${id}-swatch`).props.style);
+        return [st.backgroundColor, st.borderRadius];
+      };
+      expect(swatch('first-light')).toEqual([LEVEL_FILL.twilight, 2]);
+      expect(swatch('sunrise')).toEqual([LEVEL_FILL.day, 2]);
+      expect(swatch('sunset')).toEqual([LEVEL_FILL.twilight, 2]);
+      expect(swatch('last-light')).toEqual([LEVEL_FILL.night, 2]);
+      expect(swatch('moonrise')).toEqual([MOON, 5]);
+      expect(swatch('moonset')).toEqual([INK, 5]);
+      await unmount();
     }
   });
 });
 
+describe('2D / 3D', () => {
+  const show = (props: Partial<Parameters<typeof SunMoonSection>[0]> = {}) =>
+    render(<SunMoonSection today={today} {...TRUCKEE} now={NOON} {...props} />);
+  const button = () => screen.getByTestId('sun-moon-view-toggle');
+  /** Everything rendered, for a NaN check. */
+  const dump = () => JSON.stringify(screen.toJSON(), (key, value) => (key.startsWith('_') ? undefined : value));
+
+  it('starts in 2D, flips with the button and remembers the choice', async () => {
+    const dome = jest.spyOn(sky, 'sunTrack');
+    await show();
+    expect(screen.getByTestId('sun-moon-dial')).toBeTruthy();
+    expect(dome).not.toHaveBeenCalled(); // nothing of the dome is computed in 2D
+    expect(button()).toHaveTextContent('2D');
+    expect(button().props.accessibilityLabel).toBe('Switch to 3D');
+
+    await fireEvent.press(button());
+    expect(screen.queryByTestId('sun-moon-dial')).toBeNull();
+    expect(screen.getByTestId('sun-moon-dome')).toBeTruthy();
+    expect(button()).toHaveTextContent('3D');
+    expect(button().props.accessibilityLabel).toBe('Switch to 2D');
+    expect(JSON.parse((await AsyncStorage.getItem(SUN_MOON_VIEW_STORAGE_KEY)) ?? '{}').state).toEqual({ view: '3d' });
+
+    await fireEvent.press(button());
+    expect(screen.getByTestId('sun-moon-dial')).toBeTruthy();
+    dome.mockRestore();
+  });
+
+  it('computes the tracks once a day, not every minute', async () => {
+    const dome = jest.spyOn(sky, 'sunTrack');
+    const bands = jest.spyOn(sky, 'skyBands');
+    const at = (now: number) => <SunMoonSection today={today} {...TRUCKEE} now={now} />;
+    const { rerender } = await render(at(NOON));
+    await rerender(at(NOON + 60_000));
+    expect(bands).toHaveBeenCalledTimes(1);
+    await fireEvent.press(button());
+    await rerender(at(NOON + 120_000));
+    await rerender(at(NOON + 180_000));
+    expect(dome).toHaveBeenCalledTimes(1);
+    await rerender(at(NOON + sky.DAY_MS));
+    expect(dome).toHaveBeenCalledTimes(2);
+    dome.mockRestore();
+    bands.mockRestore();
+  });
+
+  it('restores a saved view and ignores garbage', async () => {
+    const restore = async (view: string) => {
+      await AsyncStorage.setItem(SUN_MOON_VIEW_STORAGE_KEY, JSON.stringify({ state: { view }, version: 1 }));
+      await useSunMoonViewStore.persist.rehydrate();
+      return useSunMoonViewStore.getState().view;
+    };
+    expect(await restore('3d')).toBe('3d');
+    useSunMoonViewStore.setState({ view: '2d' });
+    expect(await restore('4d')).toBe('2d');
+  });
+
+  it('has no event markers in 3D and keeps the list and the lines below', async () => {
+    useSunMoonViewStore.setState({ view: '3d' });
+    await show();
+    expect(screen.queryByTestId('sun-moon-dial-moonrise')).toBeNull();
+    for (const id of ['sunrise', 'moonset', 'phase', 'full-moon', 'position']) {
+      expect(screen.getByTestId(`sun-moon-${id}`)).toBeTruthy();
+    }
+  });
+
+  it('without coordinates: no button, the dial from the forecast, no position line', async () => {
+    useSunMoonViewStore.setState({ view: '3d' });
+    await show({ lat: null, lon: null });
+    expect(screen.queryByTestId('sun-moon-view-toggle')).toBeNull();
+    expect(screen.queryByTestId('sun-moon-dome')).toBeNull();
+    expect(screen.queryByTestId('sun-moon-position')).toBeNull();
+    expect(screen.getByTestId('sun-moon-base-night')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-sector-day')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-drawing').props.accessibilityLabel).toBe('24-hour dial, 12:00 PM, day');
+  });
+
+  it('speaks what the drawing shows', async () => {
+    await show();
+    const label = () => screen.getByTestId('sun-moon-drawing').props.accessibilityLabel;
+    expect(label()).toMatch(/^24-hour dial, 12:00 PM, day\. Sun \d+ degrees up, south$/);
+    expect(screen.getByTestId('sun-moon-position').props.accessibilityLabel).toMatch(
+      /^Moon \d+ degrees (up, [a-z-]+|below the horizon)\. \d+ percent (wider|narrower) than average$/,
+    );
+    await fireEvent.press(button());
+    expect(label()).toMatch(/^Sky dome facing south, 12:00 PM\. Sun .*\. Moon /);
+  });
+
+  it('faces north in the southern hemisphere, with the noon sun up in the north', async () => {
+    useSunMoonViewStore.setState({ view: '3d' });
+    await show({ lat: -33.869, lon: 151.209, now: Date.parse('2026-12-11T12:00:00+11:00') });
+    expect(screen.getByTestId('sun-moon-drawing').props.accessibilityLabel).toMatch(/facing north.*Sun \d+ degrees up, n/);
+  });
+
+  it('calls a full moon within a day a supermoon', async () => {
+    const at = (iso: string) => ({ now: Date.parse(iso) });
+    await show(at('2026-12-24T12:00:00-08:00'));
+    expect(screen.getByTestId('sun-moon-position')).toHaveTextContent(/Supermoon, 8% wider$/);
+    await screen.rerender(<SunMoonSection today={today} {...TRUCKEE} {...at('2026-12-26T12:00:00-08:00')} />);
+    expect(screen.getByTestId('sun-moon-position')).toHaveTextContent(/\d% wider than average$/);
+    expect(screen.getByTestId('sun-moon-position')).not.toHaveTextContent(/Supermoon/);
+  });
+
+  it.each([
+    ['polar night', 78.22, 15.65, '2026-12-21T12:00:00Z', 'sun-moon-base-night'],
+    ['polar day', 78.22, 15.65, '2026-06-21T12:00:00Z', 'sun-moon-base-day'],
+    ['all-night twilight', 64.15, -21.94, '2026-06-21T12:00:00Z', 'sun-moon-base-twilight'],
+    ['the pole', 90, 0, '2026-03-01T12:00:00Z', 'sun-moon-base-night'],
+  ])('draws %s without NaN, also with no times in the forecast', async (_name, lat, lon, iso, base) => {
+    const bare = { ...today, sunrise: null, sunset: null, moonrise: null, moonset: null };
+    await show({ today: bare, lat, lon, now: Date.parse(iso) });
+    expect(screen.getByTestId(base)).toBeTruthy();
+    expect(screen.queryByTestId('sun-moon-now')).toBeNull(); // no UTC offset: no hand
+    expect(dump()).not.toMatch(/NaN|undefined|Infinity/);
+    await fireEvent.press(button());
+    expect(screen.getByTestId('sun-moon-dome')).toBeTruthy();
+    expect(dump()).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it('follows the scheme: accent button in 3D, surface in 2D', async () => {
+    useSchemeStore.setState({ scheme: 'dark' });
+    await show();
+    expect(dump()).toContain(`"backgroundColor":"${palette.dark.surface}"`);
+    await fireEvent.press(button());
+    expect(dump()).toContain(`"backgroundColor":"${palette.dark.accent}"`);
+  });
+
+  it('leaves the button out of a shared image', async () => {
+    const share = { title: 'Sun & moon', capturing: true, share: () => {}, setSource: () => {}, failed: false, area: { current: null } } as ShareModule;
+    await render(
+      <ShareModuleContext.Provider value={share}>
+        <SunMoonSection today={today} {...TRUCKEE} now={NOON} />
+      </ShareModuleContext.Provider>,
+    );
+    expect(StyleSheet.flatten(button().props.style).transform).toEqual([{ scale: 0 }]);
+  });
+});
+
+describe('position and size words', () => {
+  const v = (alt: number, az: number): sky.SkyVector => {
+    const r = Math.PI / 180;
+    return [Math.cos(alt * r) * Math.sin(az * r), Math.cos(alt * r) * Math.cos(az * r), Math.sin(alt * r)];
+  };
+  it('says where', () => {
+    expect(skyPositionWords(v(43, 90))).toEqual({ short: '43° up, E', spoken: '43 degrees up, east' });
+    expect(skyPositionWords(v(0.3, 157))).toEqual({ short: 'on the horizon, SSE', spoken: 'on the horizon, south-southeast' });
+    expect(skyPositionWords(v(-0.3, 315)).spoken).toBe('on the horizon, northwest');
+    expect(skyPositionWords(v(-12, 10)).short).toBe('12° below the horizon');
+  });
+  it('says how large', () => {
+    expect(moonSizeWords(356_763)).toBe('8% wider than average');
+    expect(moonSizeWords(405_000)).toBe('5% narrower than average');
+    expect(moonSizeWords(405_000, true)).toBe('5% narrower');
+    expect(moonSizeWords(385_100)).toBe('average size');
+  });
+});
+
 describe('twilight', () => {
-  const TRUCKEE = { lat: 39.33, lon: -120.18 };
+  const { solarCrossings } = sky;
 
   it('matches the forecast sunrise and sunset within a minute', () => {
     const c = solarCrossings('2026-12-11', TRUCKEE.lat, TRUCKEE.lon, -0.833);
@@ -131,16 +319,16 @@ describe('twilight', () => {
     await render(<SunMoonSection today={today} lat={TRUCKEE.lat} lon={TRUCKEE.lon} now={NOON} />);
     expect(screen.getByTestId('sun-moon-first-light')).toHaveTextContent('First light6:41 AM');
     expect(screen.getByTestId('sun-moon-last-light')).toHaveTextContent('Last light5:08 PM');
-    expect(screen.getByTestId('sun-moon-twilight', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-base-twilight')).toBeTruthy();
+    expect(screen.getByTestId('sun-moon-sector-night')).toBeTruthy();
     expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
   });
 
   it('shows dashes and no twilight band without a location', async () => {
     await render(<SunMoonSection today={today} now={NOON} />);
     expect(screen.getByTestId('sun-moon-first-light')).toHaveTextContent('First light—');
-    expect(screen.queryByTestId('sun-moon-twilight', { includeHiddenElements: true })).toBeNull();
-    expect(screen.getByTestId('sun-moon-night', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByTestId('sun-moon-base-twilight')).toBeNull();
+    expect(screen.getByTestId('sun-moon-base-night')).toBeTruthy();
   });
 });
 

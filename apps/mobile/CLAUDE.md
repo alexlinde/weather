@@ -77,13 +77,22 @@ refetches it), then `ForecastList` (5-day rows: 3-letter day names (the first ro
 own right-aligned columns under icon-only marks, units in the section header ("rain in · snow in"; metric mm / cm), high–low bars on a shared scale; columns (pt, gap 6): day 36 / icon 22 /
 precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38, the header marks on the same widths; text columns are `minWidth` × `k` around text without `numberOfLines`
 (see Styling: Text size), so "100%", "102.4" or "−10°" widen a cell and never ellipsize; at the largest dense text size on a 390 pt screen the bar shrinks to a stub), `SunMoonSection`
-(24-hour dial on the left: noon top, midnight bottom, day / twilight (sunset → last light, first light → sunrise; lighter) /
-night (last light → first light; darker) shading, dots on the ring (sunrise yellow, sunset red, moonrise white, moonset black: `EVENT_FILL`),
-a hand at the location's time from the forecast's UTC offset; times listed on the right, right-aligned in a tabular-figure column (First light, Sunrise, Sunset, Last light, Moonrise, Moonset), "—" for a missing event; the list is centred on the dial; a second row
-has the moon glyph + phase under the dial and "Next full moon Jan 22" under the list (`nextFullMoon`: computed, the date at
-the location, today's all day); helpers `sunMoonDial` / `dialAngle`). First / last light are civil twilight (sun 6° below the
-horizon), computed on the client (`civilTwilight` / `solarCrossings` in `weather.utils.ts`): the forecast has no twilight times) and `HistoryChart`. Sun and moon times are not in the top section. (The
+(see Sun & moon) and `HistoryChart`. Sun and moon times are not in the top section. (The
 Station section was removed: the top section shows every station value.)
+
+Sun & moon (`SunMoonSection`): a 132 pt drawing on the left, the times on the right (wraps below it on very narrow screens), then moon
+glyph + phase | "Next full moon Jan 22" (`nextFullMoon`), then where the moon is now | its size ("Supermoon, 8% wider" within a local day of
+a full moon under 360,000 km). `SunMoonViewButton` in the title row flips the drawing (`sunMoonView.store.ts`, persisted, default 2D);
+everything else is the same in both, so the height never changes.
+- 2D, `SunMoonDial`: 24-hour clock, noon on top; sectors from the sun's altitude (`skyBands`), hand = now, dotted arc outside = the moon is up
+  (`moonUpHours`), from the pale moonrise circle clockwise to the navy moonset one. No sun markers: the shade changes there, and
+  the list's squares are the shade it changes to.
+- 3D, `SkyDome`: tilt 28°, moon size exaggerated 4x, no event markers (the tracks meet the horizon). Track ends cross-fade: a day's
+  path does not close. It faces south, or north for places south of the equator. Its tracks are computed once a day, and only in 3D.
+- Astronomy: `sky.utils.ts` (pure; UTC ms in, tested against independent times). Colors: `skyColors.ts`, one data palette for both views and
+  schemes; everything else uses theme roles.
+- Event times come from the forecast, first / last light from `civilTwilight` (computed; the forecast has none). "Now" and midnight use the
+  forecast's UTC offset (`forecastOffsetMinutes`), never the device's zone. No coordinates: dial only, from sunrise / sunset, no button or position line.
 
 Desktop (web ≥ 1024, `useDashboardLayout` in `features/weather/`, `DESKTOP_LAYOUT_PX`; separate from the radar screen's
 768 `WIDE_LAYOUT_PX`): `DashboardGrid` lays the same modules out in rows, content capped at 1280 and centered (the phone
@@ -111,8 +120,8 @@ null, nothing renders a button and view-shot stays out of the bundle; Android ge
 - GL map: view-shot cannot read it. `RadarMap` registers `useCaptureSource`: `RadarController.freeze()` holds a playing loop
   (`RadarEngine.hold`) and `GLHost.native.tsx` lays a still over the surface (`glSnapshot.native.ts`: the multisampled frame is
   resolved into a temporary framebuffer for `takeSnapshotAsync`). `release` is always called, also after a timeout (15 s).
-- Radar screen: the button is in `RadarTopBar`, left of close (the button column is full: with the compass it already ends near
-  the pin card on a 667 pt phone and at the bottom edge in a 390 pt high window). Only the view behind `useCaptureArea()` is pictured
+- Radar screen: the button is in `RadarButtonColumn`, below "i" (in a low wide window the column starts beside the top bar so
+  all six buttons fit, `COLUMN_MAX_HEIGHT`). Only the view behind `useCaptureArea()` is pictured
   (`RadarSurface` `mapRef`: map, markers, pin), so no chrome has to be hidden or moved. What the chrome said is drawn into the
   `ShareCard` (`radarCapture.tsx`, through the `CaptureHold` fields): `header` = layer name (mode only in 3D / Volume) + `RadarLegendStrip`,
   `overlay` = `RadarPinCard` without buttons, `place` = the location, or "Map center 39.10°N, 94.58°W" when it does not project into the
@@ -151,9 +160,9 @@ plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cm
 drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans).
 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
-- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, share (iOS), close (44 pt each); then all six
+- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
-- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), "i" help (`radar-help-button`, directly below 2D/3D → `/help?section=map`), and a compass that resets north/tilt, shown only off the mode's default
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), "i" help (`radar-help-button`, directly below 2D/3D → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
@@ -163,7 +172,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric and British units, readout included).
-- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (weather station, dew point and humidity, pressure trend; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
+- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (weather station, dew point and humidity, pressure trend, sun and moon; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
@@ -209,6 +218,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `features/weather/weather.store.ts` — Zustand: per-location weather (`byLocation`, data persisted for offline start, see Network resilience), persisted global `units` (`'e' | 'm' | 'h'` = Imperial / Metric / British, picked in Settings via `setUnits`; unknown persisted values load as `'e'`), `hasHydrated`
 - `features/weather/useSelectedLocationWeather.ts` — selected location + its weather + render units
 - `features/weather/weather.api.ts` / `weather.utils.ts` — typed backend calls; icon codes, per-quantity unit helpers (`tempUnit`, `speedUnit`, `rainUnit`, `snowUnit`, `pressureUnit`, `distanceUnit`, `spoken…`, `imperialMeasures` / `imperialSpeed`: British `'h'` is mph / miles with metric for the rest), formatting
+- `features/weather/sky.utils.ts` — sun and moon positions, day / twilight / night, full moons (see Sun & moon)
 - `features/locations/locations.store.ts` — persisted saved locations (home, current location, added), selection, `onboarded`
 - `features/locations/currentLocation.ts` (+ `currentLocation.store.ts`, `useCurrentLocation.ts`) — device location (expo-location; `navigator.geolocation` on web), see Built-in locations
 - `shared/share/` — share a module as an image (iOS only), see Sharing

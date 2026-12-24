@@ -8,7 +8,6 @@
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 
-import { ShareButton } from '../../../shared/share/ShareButton';
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
@@ -76,7 +75,6 @@ export function RadarTopBar(props: RadarTopBarProps) {
             </DenseText>
           </View>
         ) : null}
-        <ShareButton chrome label="Share radar" disabled={!frame.timestamp} style={styles.share} />
         <TouchableOpacity
           style={styles.close}
           onPress={props.onClose}
@@ -134,7 +132,6 @@ function makeStyles(c: Palette) {
     sub: { color: c['text-2'], ...typeStyle('caption') },
     timeCol: { alignItems: 'flex-end' },
     time: { color: c['text-1'], ...typeStyle('label'), ...MONO },
-    share: { marginRight: -8 },
     close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
     chips: { flexDirection: 'row', gap: 4, marginTop: 4 },
     chip: {

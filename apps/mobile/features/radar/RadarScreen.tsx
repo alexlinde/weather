@@ -6,7 +6,7 @@
  *
  * Chrome (pro layout, map first):
  *  - top bar: location, product · mode, frame time + age, close; product chips
- *  - right column: recenter, Layers, 2D/3D, help (i), reset north/tilt (when off default)
+ *  - right column: recenter, Layers, 2D/3D, help (i), share (iOS), reset north/tilt (when off default)
  *  - bottom: compact legend strip (hidden while a pin card shows) over the timeline
  *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
  * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
@@ -39,7 +39,7 @@ import { ShareableModule } from '../../shared/share/ShareableModule';
 import { ShareNotice } from '../../shared/share/ShareNotice';
 import { useCaptureArea, useCaptureSource } from '../../shared/share/shareContext';
 import { useSelectedLocationWeather } from '../weather/useSelectedLocationWeather';
-import { RadarButtonColumn, BUTTON_SIZE } from './components/RadarButtonColumn';
+import { RadarButtonColumn, BUTTON_SIZE, COLUMN_MAX_HEIGHT } from './components/RadarButtonColumn';
 import { RadarLayersPanel } from './components/RadarLayersPanel';
 import { RadarLegendStrip } from './components/RadarLegendStrip';
 import { RadarTimeline } from './components/RadarTimeline';
@@ -156,7 +156,9 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   const bottomGap = Math.max(insets.bottom, EDGE);
   const barWidth = wide ? Math.min(BAR_MAX_W, winW - 2 * EDGE - BUTTON_SIZE - 16) : winW - 2 * EDGE;
   const columnRight = EDGE;
-  const columnTop = topBarBottom + EDGE;
+  const belowTopBar = topBarBottom + EDGE;
+  // In a low window the column starts beside the top bar (the wide layout leaves it room), so its last button stays on screen.
+  const columnTop = wide && belowTopBar + COLUMN_MAX_HEIGHT > winH - EDGE ? topBarTop : belowTopBar;
   const sideRight = columnRight + BUTTON_SIZE + EDGE;
   const onTopLayout = (e: LayoutChangeEvent) => setTopBarH(e.nativeEvent.layout.height);
   const onBottomLayout = (e: LayoutChangeEvent) => setBottomH(e.nativeEvent.layout.height);
@@ -340,6 +342,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
           onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
+          canShare={!!radar.frame.timestamp}
           onHelp={() => router.push('/help?section=map')}
           bearing={orientation.bearing}
           showReset={showReset}
@@ -381,7 +384,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
               styles.panel,
               styles.layers,
               wide
-                ? { top: columnTop, right: sideRight, width: LAYERS_W }
+                ? { top: belowTopBar, right: sideRight, width: LAYERS_W }
                 : { left: EDGE, right: EDGE, bottom: bottomGap },
             ]}
           >
@@ -414,7 +417,8 @@ function makeStyles(c: Palette) {
     // Chrome floats over the map on scrim panels (legible over any basemap).
     panel: { ...scrimPanel(c), position: 'absolute', borderRadius: 12 },
     topBar: { paddingLeft: 12, paddingRight: 6, paddingTop: 2, paddingBottom: 8 },
-    bottomBar: { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 2, gap: 2 },
+    // Same space above and below: the play button is as tall as its row, so uneven padding shows as an off-center button.
+    bottomBar: { paddingHorizontal: 8, paddingVertical: 6, gap: 4 },
     column: { position: 'absolute' },
     notice: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
     pill: { position: 'relative' },

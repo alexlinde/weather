@@ -195,6 +195,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; l
       { id: 'station', label: 'Weather station' },
       { id: 'humidity', label: 'Dew point and humidity' },
       { id: 'pressure', label: 'Pressure trend' },
+      { id: 'sunmoon', label: 'Sun and moon' },
       ...(CAN_SHARE ? [{ id: 'share', label: 'Sharing' }] : []),
     ],
   },
@@ -607,6 +608,32 @@ export function HelpScreen() {
           </P>
         </Section>
 
+        <Section id="sunmoon" title="Sun and moon">
+          <P>
+            The button next to the title switches between two pictures of the same day. It shows the one you are looking
+            at, and the app remembers your choice.
+          </P>
+          <Bullet label="2D">
+            A 24-hour clock with noon at the top and midnight at the bottom. Blue is day, plum is twilight, navy is
+            night, and the white hand is the time at the place. The dotted line around it shows when the moon is up:
+            clockwise from the pale circle (moonrise) to the navy one (moonset).
+          </Bullet>
+          <Bullet label="3D">
+            The sky over the place, as if you stood in the middle of the green disc. The yellow line is the path of the
+            sun today and the white line that of the moon; dashed parts are below the horizon. The thin dotted line
+            from the center points toward the sun or moon and shows how high it is.
+          </Bullet>
+          <P>
+            First light and last light are when the sun is 6 degrees below the horizon: outdoors you can usually still
+            see without a lamp. The colored squares in the list are the colors the clock changes to at that time.
+          </P>
+          <P>
+            The bottom line says where the moon is now and how large it looks. The moon's distance changes, so it can
+            look up to about 8% wider or narrower than average. The 3D picture exaggerates this four times, with a
+            dashed ring for an average moon. A full moon that is especially close is called a supermoon.
+          </P>
+        </Section>
+
         {CAN_SHARE ? (
           <Section id="share" title="Sharing a picture">
             <P>
@@ -615,7 +642,7 @@ export function HelpScreen() {
               level with the big temperature.
             </P>
             <P>
-              On the full-screen map it is at the top, next to the close button. That picture shows the map without the
+              On the full-screen map it is on the right, below the i button. That picture shows the map without the
               buttons, with the layer name and its colors above it. If you moved the map away from your place, it gives
               the coordinates of the middle of the map instead.
             </P>

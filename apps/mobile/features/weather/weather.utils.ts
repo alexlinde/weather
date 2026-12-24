@@ -1,5 +1,16 @@
 import type { CurrentObservation, ForecastDay, Units } from '@weather-cloud/shared';
 
+import {
+  altitudeDeg,
+  azimuthDeg,
+  CIVIL_ALT,
+  dayStartMs,
+  fullMoonFrom,
+  moonWidthExcess,
+  solarCrossings,
+  type SkyVector,
+} from './sky.utils';
+
 export type { Units } from '@weather-cloud/shared';
 
 /** A MaterialCommunityIcons glyph name (`@expo/vector-icons`). */
@@ -715,45 +726,6 @@ export function moonTimes(
 
 // ── Next full moon (computed; the forecast has none) ────────────────────────
 
-/** TT − UT (Delta T), seconds: about 69–70 s in the 2020s. */
-const DELTA_T_S = 70;
-
-/**
- * UTC time (ms) of the full moon of lunation `n` (the one after the new moon
- * `n` lunations after January 2000): Meeus, Astronomical Algorithms ch. 49,
- * main periodic terms; good to a few minutes.
- */
-function fullMoonMs(n: number): number {
-  const k = n + 0.5;
-  const T = k / 1236.85;
-  const rad = Math.PI / 180;
-  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
-  const M = (2.5534 + 29.1053567 * k - 0.0000014 * T * T) * rad; // sun's anomaly
-  const P = (201.5643 + 385.81693528 * k + 0.0107582 * T * T) * rad; // moon's anomaly
-  const F = (160.7108 + 390.67050284 * k - 0.0016118 * T * T) * rad; // latitude argument
-  const node = (124.7746 - 1.56375588 * k + 0.0020672 * T * T) * rad;
-  const jde =
-    2451550.09766 +
-    29.530588861 * k +
-    0.00015437 * T * T -
-    0.40614 * Math.sin(P) +
-    0.17302 * E * Math.sin(M) +
-    0.01614 * Math.sin(2 * P) +
-    0.01043 * Math.sin(2 * F) +
-    0.00734 * E * Math.sin(P - M) -
-    0.00515 * E * Math.sin(P + M) +
-    0.00209 * E * E * Math.sin(2 * M) -
-    0.00111 * Math.sin(P - 2 * F) -
-    0.00057 * Math.sin(P + 2 * F) +
-    0.00056 * E * Math.sin(2 * P + M) -
-    0.00042 * Math.sin(3 * P) +
-    0.00042 * E * Math.sin(M + 2 * F) +
-    0.00038 * E * Math.sin(M - 2 * F) -
-    0.00024 * E * Math.sin(2 * P - M) -
-    0.00017 * Math.sin(node);
-  return (jde - 2440587.5) * 86400000 - DELTA_T_S * 1000;
-}
-
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -774,12 +746,8 @@ export interface FullMoon {
  * day off.
  */
 export function nextFullMoon(nowMs: number, offsetMin: number): FullMoon {
-  const localDay = (ms: number) => Math.floor((ms + offsetMin * 60000) / 86400000);
-  // Start a lunation or two early, then step forward.
-  let n = Math.floor((nowMs - Date.UTC(2000, 0, 6)) / (29.530588861 * 86400000)) - 2;
-  let ms = fullMoonMs(n);
-  while (localDay(ms) < localDay(nowMs)) ms = fullMoonMs(++n);
-  const date = new Date(localDay(ms) * 86400000);
+  const ms = fullMoonFrom(dayStartMs(nowMs, offsetMin));
+  const date = new Date(ms + offsetMin * 60000);
   const month = MONTHS[date.getUTCMonth()];
   const day = date.getUTCDate();
   return { ms, short: `${month.slice(0, 3)} ${day}`, spoken: `${month} ${day}` };
@@ -800,6 +768,17 @@ export function isoOffsetMinutes(iso: string | null | undefined): number | null 
   const m = /([+-])(\d{2}):?(\d{2})$/.exec(iso);
   if (!m) return null;
   return (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+}
+
+/** The location's UTC offset (minutes) from any of a forecast day's times; null when it has none (some polar days). */
+export function forecastOffsetMinutes(
+  day: Pick<ForecastDay, 'sunrise' | 'sunset' | 'moonrise' | 'moonset'> | null | undefined,
+): number | null {
+  for (const iso of [day?.sunrise, day?.sunset, day?.moonrise, day?.moonset]) {
+    const offset = isoOffsetMinutes(iso);
+    if (offset !== null) return offset;
+  }
+  return null;
 }
 
 /**
@@ -824,7 +803,7 @@ export function sunMoonDial(
   day: Pick<ForecastDay, 'sunrise' | 'sunset' | 'moonrise' | 'moonset'> | null | undefined,
   nowMs: number,
 ): SunMoonDial {
-  const offset = isoOffsetMinutes(day?.sunrise) ?? isoOffsetMinutes(day?.sunset);
+  const offset = forecastOffsetMinutes(day);
   const now = offset === null ? null : ((((nowMs / 60000 + offset) % 1440) + 1440) % 1440);
   return {
     sunrise: isoLocalMinutes(day?.sunrise),
@@ -836,39 +815,6 @@ export function sunMoonDial(
 }
 
 // ── Twilight (computed; the forecast has no twilight times) ─────────────────
-
-const RAD = Math.PI / 180;
-
-/**
- * UTC times (ms) when the sun's centre crosses `altitudeDeg` on the calendar
- * date `ymd` ("2026-12-11") at a location: the sunrise equation with the
- * equation of time (NOAA-grade, about a minute). -6 = civil twilight
- * (first / last light), -0.833 = sunrise / sunset. Null for an event that does
- * not happen that day (polar day or night).
- */
-export function solarCrossings(
-  ymd: string,
-  lat: number,
-  lon: number,
-  altitudeDeg: number,
-): { rise: number | null; set: number | null } {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
-  if (!m) return { rise: null, set: null };
-  const noonUtcMs = Date.UTC(+m[1], +m[2] - 1, +m[3], 12);
-  const n = Math.round(noonUtcMs / 86400000 + 2440587.5 - 2451545.0 + 0.0008);
-  const jStar = n - lon / 360;
-  const M = ((357.5291 + 0.98560028 * jStar) % 360) * RAD;
-  const C = 1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M);
-  const lambda = ((M / RAD + C + 180 + 102.9372) % 360) * RAD;
-  const jTransit = 2451545.0 + jStar + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * lambda);
-  const sinDec = Math.sin(lambda) * Math.sin(23.4397 * RAD);
-  const cosDec = Math.cos(Math.asin(sinDec));
-  const cosW = (Math.sin(altitudeDeg * RAD) - Math.sin(lat * RAD) * sinDec) / (Math.cos(lat * RAD) * cosDec);
-  if (cosW < -1 || cosW > 1) return { rise: null, set: null };
-  const w = Math.acos(cosW) / RAD;
-  const toMs = (j: number) => (j - 2440587.5) * 86400000;
-  return { rise: toMs(jTransit - w / 360), set: toMs(jTransit + w / 360) };
-}
 
 /** Minutes after local midnight for a UTC time at a UTC offset (minutes). */
 export function localMinutesAt(utcMs: number, offsetMin: number): number {
@@ -886,16 +832,42 @@ export function minutesToTimeParts(minutes: number | null): { time: string; peri
 
 /** First and last light (civil twilight) at the location, as local minutes; null when unknown. */
 export function civilTwilight(
-  day: Pick<ForecastDay, 'validDate' | 'sunrise' | 'sunset'> | null | undefined,
+  day: Pick<ForecastDay, 'validDate' | 'sunrise' | 'sunset' | 'moonrise' | 'moonset'> | null | undefined,
   lat: number | null | undefined,
   lon: number | null | undefined,
 ): { firstLight: number | null; lastLight: number | null } {
-  const offset = isoOffsetMinutes(day?.sunrise) ?? isoOffsetMinutes(day?.sunset);
+  const offset = forecastOffsetMinutes(day);
   const ymd = day?.sunrise?.slice(0, 10) ?? day?.validDate;
   if (!day || lat == null || lon == null || offset === null || !ymd) return { firstLight: null, lastLight: null };
-  const c = solarCrossings(ymd, lat, lon, -6);
+  const c = solarCrossings(ymd, lat, lon, CIVIL_ALT);
   return {
     firstLight: c.rise === null ? null : localMinutesAt(c.rise, offset),
     lastLight: c.set === null ? null : localMinutesAt(c.set, offset),
   };
+}
+
+// ── Where the sun and moon are, in words ────────────────────────────────────
+
+const DIR_WORDS: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
+
+/** "SSE" -> "south-southeast". */
+function spokenCardinal(dir: string): string {
+  const words = [...dir].map((c) => DIR_WORDS[c]);
+  return words.length === 3 ? `${words[0]}-${words[1]}${words[2]}` : words.join('');
+}
+
+/** Place in the sky: "43° up, E", "on the horizon, E" or "12° below the horizon", and as spoken. */
+export function skyPositionWords(v: SkyVector): { short: string; spoken: string } {
+  const alt = Math.round(altitudeDeg(v));
+  const dir = degToCardinal(azimuthDeg(v));
+  if (alt < 0) return { short: `${-alt}° below the horizon`, spoken: `${-alt} degrees below the horizon` };
+  if (alt === 0) return { short: `on the horizon, ${dir}`, spoken: `on the horizon, ${spokenCardinal(dir)}` };
+  return { short: `${alt}° up, ${dir}`, spoken: `${alt} degrees up, ${spokenCardinal(dir)}` };
+}
+
+/** Apparent width of the moon at a distance: "5% narrower than average" (`brief`: "5% narrower"). */
+export function moonSizeWords(km: number, brief = false): string {
+  const pct = Math.round(moonWidthExcess(km) * 100);
+  if (pct === 0) return 'average size';
+  return `${Math.abs(pct)}% ${pct > 0 ? 'wider' : 'narrower'}${brief ? '' : ' than average'}`;
 }

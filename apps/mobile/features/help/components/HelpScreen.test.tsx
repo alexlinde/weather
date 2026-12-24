@@ -30,7 +30,7 @@ jest.mock('expo-router', () => ({
 }));
 
 const layout = (y: number) => ({ nativeEvent: { layout: { x: 0, y, width: 300, height: 100 } } });
-const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'home', 'station', 'humidity', 'pressure', 'safety'];
+const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'home', 'station', 'humidity', 'pressure', 'sunmoon', 'safety'];
 const testIdFor = (id: string) => (['map', 'home'].includes(id) ? `help-group-${id}` : id === 'safety' ? 'help-group-safety' : `radar-help-section-${id}`);
 /** Lay out every group/section at y = 100 * index. */
 const layoutAll = async () => {
@@ -57,7 +57,7 @@ describe('HelpScreen', () => {
     useSchemeStore.setState({ scheme });
     useRadarProductStore.setState({ registry: products });
     await render(<HelpScreen />);
-    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'humidity', 'pressure', 'share', 'safety']) {
+    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'humidity', 'pressure', 'sunmoon', 'share', 'safety']) {
       expect(screen.getByTestId(`radar-help-section-${id}`)).toBeTruthy();
     }
     for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h']) {

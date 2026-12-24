@@ -6,12 +6,16 @@
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 
+import { ShareButton } from '../../../shared/share/ShareButton';
 import { Icon, type IconName } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { scrimPanel, typeStyle, useThemedStyles } from './radarChrome';
 import type { ViewMode } from '../types';
 
 export const BUTTON_SIZE = 44;
+const GAP = 8;
+/** Height with every button shown (recenter, Layers, 2D/3D, help, share, compass). */
+export const COLUMN_MAX_HEIGHT = 6 * BUTTON_SIZE + 5 * GAP;
 
 export interface RadarButtonColumnProps {
   viewMode: ViewMode;
@@ -20,6 +24,8 @@ export interface RadarButtonColumnProps {
   onRecenter?: () => void;
   onToggleLayers: () => void;
   onToggle3d: () => void;
+  /** There is a frame to share (the button itself shows on iOS only). */
+  canShare?: boolean;
   /** Open the help page; the "i" button shows only when given. */
   onHelp?: () => void;
   /** Camera bearing (deg); the reset button shows when `showReset`. */
@@ -79,6 +85,7 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
       })}
       {props.onHelp &&
         button({ id: 'radar-help-button', label: 'Radar help', icon: 'information-outline', onPress: props.onHelp })}
+      <ShareButton chrome label="Share radar" disabled={!props.canShare} style={styles.button} />
       {props.showReset && (
         <TouchableOpacity
           style={styles.button}
@@ -98,7 +105,7 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
 
 function makeStyles(c: Palette) {
   const styles = StyleSheet.create({
-    column: { gap: 8 },
+    column: { gap: GAP },
     button: {
       ...scrimPanel(c),
       width: BUTTON_SIZE,

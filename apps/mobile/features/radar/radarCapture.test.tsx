@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ShareModuleContext, type ShareModule } from '../../shared/share/shareContext';
-import { RadarTopBar } from './components/RadarTopBar';
+import { RadarButtonColumn } from './components/RadarButtonColumn';
 import type { RadarController } from './RadarController';
 import { RadarCamera } from './RadarCamera';
 import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pinOverlay } from './radarCapture';
@@ -82,18 +82,18 @@ describe('radar image content', () => {
   });
 });
 
-describe('RadarTopBar share button', () => {
-  const bar = (timestamp: string | null) => (
-    <RadarTopBar
-      locationName="Home"
-      productLabel="Reflectivity"
+describe('RadarButtonColumn share button', () => {
+  const column = (canShare: boolean) => (
+    <RadarButtonColumn
       viewMode="composite"
-      frame={{ index: 0, total: 1, timestamp, formattedTime: '', isGap: false, gapMinutes: null }}
-      products={null}
-      product="reflectivity"
-      onSelectProduct={jest.fn()}
-      onClose={jest.fn()}
-      width={374}
+      layersOpen={false}
+      onToggleLayers={jest.fn()}
+      onToggle3d={jest.fn()}
+      onHelp={jest.fn()}
+      canShare={canShare}
+      bearing={0}
+      showReset
+      onResetOrientation={jest.fn()}
     />
   );
   const share = jest.fn();
@@ -102,17 +102,24 @@ describe('RadarTopBar share button', () => {
   };
 
   it('is absent without the share context (web, Android)', async () => {
-    await render(bar('2026-12-09T00:04:00Z'));
+    await render(column(true));
     expect(screen.queryByTestId('share-button')).toBeNull();
   });
 
   it('is a 44 pt "Share radar" button, off until a frame shows', async () => {
-    await render(<ShareModuleContext.Provider value={context}>{bar(null)}</ShareModuleContext.Provider>);
+    await render(<ShareModuleContext.Provider value={context}>{column(false)}</ShareModuleContext.Provider>);
     expect(screen.getByLabelText('Share radar').props.accessibilityState).toMatchObject({ disabled: true });
-    await render(<ShareModuleContext.Provider value={context}>{bar('2026-12-09T00:04:00Z')}</ShareModuleContext.Provider>);
+    await render(<ShareModuleContext.Provider value={context}>{column(true)}</ShareModuleContext.Provider>);
     const button = screen.getByLabelText('Share radar');
     expect(button).toHaveStyle({ width: 44, height: 44 });
     await fireEvent.press(button);
     expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('sits below help and above the compass', async () => {
+    await render(<ShareModuleContext.Provider value={context}>{column(true)}</ShareModuleContext.Provider>);
+    expect(screen.getAllByRole('button').map((b) => b.props.testID).slice(-3)).toEqual([
+      'radar-help-button', 'share-button', 'radar-reset-orientation',
+    ]);
   });
 });
