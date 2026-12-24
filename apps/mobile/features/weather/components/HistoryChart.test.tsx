@@ -55,6 +55,15 @@ describe('HistoryChart', () => {
     expect(screen.getAllByLabelText('No precipitation')).toHaveLength(4);
   });
 
+  it('keeps the row for an all-dry week, and drops it when the station has no totals at all', async () => {
+    const week = (precipTotal: number | null) => history.map((d) => ({ ...d, precipTotal }));
+    await render(<HistoryChart history={week(0)} currentTemp={39} units="e" />);
+    expect(screen.getAllByText('—')).toHaveLength(7);
+    expect(screen.getByText('Precipitation (in)')).toBeTruthy();
+    await screen.rerender(<HistoryChart history={week(null)} currentTemp={39} units="e" />);
+    expect(screen.queryByText('Precipitation (in)')).toBeNull();
+  });
+
   it('grows with its column only with fill, and never below its normal height', async () => {
     const layout = (height: number) =>
       act(async () => {

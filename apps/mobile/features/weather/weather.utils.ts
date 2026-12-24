@@ -419,7 +419,7 @@ export function stripCells(
     {
       key: 'total',
       // The station's since-midnight total, not a rolling 24 h.
-      label: 'Rain (today)',
+      label: 'Rain (day)',
       value: current.precipTotal !== null ? Math.max(0, current.precipTotal).toFixed(rd) : null,
       unit: l.precip,
     },

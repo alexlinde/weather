@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { View } from 'react-native';
 import type { ForecastDay } from '@weather-cloud/shared';
 
-import { Icon } from '../../../shared/ui/Icon';
 import { DenseText } from '../../../shared/ui/DenseText';
 import { SectionHeader } from '../../../shared/ui/SectionHeader';
 import { useDenseFontScale } from '../../../shared/theme/fontScale';
@@ -19,7 +18,7 @@ import {
   supermoonKm,
   type Place,
 } from '../sky.utils';
-import { INK, LEVEL_FILL, MOON } from '../skyColors';
+import { INK, LEVEL_FILL, MOON, moonOutline } from '../skyColors';
 import { useSunMoonViewStore } from '../sunMoonView.store';
 import {
   civilTwilight,
@@ -32,6 +31,7 @@ import {
   skyPositionWords,
   sunMoonDial,
 } from '../weather.utils';
+import { MoonPhaseGlyph } from './MoonPhaseGlyph';
 import { SkyDome } from './SkyDome';
 import { SunMoonDial } from './SunMoonDial';
 import { SunMoonViewButton } from './SunMoonViewButton';
@@ -55,20 +55,20 @@ const LIST_TEXT_WIDTH = 120;
 type TimeParts = { time: string; period: 'AM' | 'PM' } | null;
 
 /** What the dial shows at a time: a square in the shade it changes to, a circle for the moon's track. */
-type Swatch = { fill: string; circle?: { stroke: string } };
+type Swatch = { fill: string; circle?: boolean };
 
 const SWATCHES = {
   firstLight: { fill: LEVEL_FILL.twilight },
   sunrise: { fill: LEVEL_FILL.day },
   sunset: { fill: LEVEL_FILL.twilight },
   lastLight: { fill: LEVEL_FILL.night },
-  moonrise: { fill: MOON, circle: { stroke: INK } },
-  moonset: { fill: INK, circle: { stroke: MOON } },
+  moonrise: { fill: MOON, circle: true },
+  moonset: { fill: INK, circle: true },
 } satisfies Record<string, Swatch>;
 
 /** One list row: swatch, label, time or "—". */
 function TimeRow({ label, time, swatch, testID }: { label: string; time: TimeParts; swatch: Swatch; testID: string }) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   return (
     <View
       className="h-6 flex-row items-center"
@@ -83,7 +83,7 @@ function TimeRow({ label, time, swatch, testID }: { label: string; time: TimePar
           borderRadius: swatch.circle ? 5 : 2,
           backgroundColor: swatch.fill,
           borderWidth: swatch.circle ? 1.2 : 1,
-          borderColor: swatch.circle?.stroke ?? colors['text-3'],
+          borderColor: swatch.circle ? moonOutline(scheme) : colors['text-3'],
         }}
         testID={`${testID}-swatch`}
       />
@@ -212,7 +212,7 @@ export function SunMoonSection({ today, lat, lon, now, testID }: SunMoonSectionP
           <View className="flex-row items-center justify-center" style={{ width: SIZE }}>
             {moon?.phase ? (
               <View className="flex-row items-center" testID="sun-moon-phase">
-                <Icon name={moon.icon} size={14} role="text-2" testID="sun-moon-phase-glyph" />
+                <MoonPhaseGlyph name={moon.icon} testID="sun-moon-phase-glyph" />
                 <DenseText className="ml-1.5 text-caption text-text-2" numberOfLines={1}>
                   {moon.phase}
                 </DenseText>

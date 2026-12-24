@@ -36,7 +36,7 @@ interface HeroModuleProps {
   testID?: string;
 }
 
-/** Strip column widths (pt) on the shared axes 0 / 60 / 120 from the card's content edge, then Rain (hr) at 214 and Rain (today) at 268. */
+/** Strip column widths (pt) on the shared axes 0 / 60 / 120 from the card's content edge, then Rain (hr) at 214 and Rain (day) at 268. */
 export const STRIP_WIDTHS = [60, 60, 94, 54] as const;
 /** Kept free at the end of a strip cell, also when a scaled value (Baro + trend arrow) widens it. */
 const STRIP_GUTTER = 4;
@@ -51,8 +51,8 @@ export const STRIP_VALUE_HEIGHT = 20;
 const OBS_LABEL_WIDTH = 48;
 
 /**
- * The last strip cell takes the rest of the row and may run 8 pt into the card's padding, so "Rain (today)"
- * (69 pt) is not cut and a scaled value is not wrapped.
+ * The last strip cell takes the rest of the row and may run 8 pt into the card's padding, so "Rain (day)"
+ * is not cut and a scaled value is not wrapped.
  */
 const LAST_STRIP_CELL = { flex: 1, marginRight: -8 } as const;
 

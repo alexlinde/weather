@@ -3,7 +3,7 @@ import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
 
 import { useTheme } from '../../../shared/theme/theme';
 import type { MoonUp, SkyBand } from '../sky.utils';
-import { INK, LEVEL_FILL, MOON, ON_SKY } from '../skyColors';
+import { INK, LEVEL_FILL, MOON, moonOutline, ON_SKY } from '../skyColors';
 import { dialAngle } from '../weather.utils';
 
 interface SunMoonDialProps {
@@ -51,7 +51,7 @@ function arc(c: number, from: number, to: number, r: number, pie: boolean): stri
  * when the moon is up, clockwise from moonrise (pale circle) to moonset (navy circle).
  */
 export function SunMoonDial({ size, bands, moonUp, moonrise, moonset, now }: SunMoonDialProps) {
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const c = size / 2;
   // Twilight lies under the day and night sectors, so no seam shows the card between two of them.
   const base = bands.length === 1 ? bands[0].level : bands.some((b) => b.level === 'twilight') ? 'twilight' : 'night';
@@ -74,7 +74,7 @@ export function SunMoonDial({ size, bands, moonUp, moonrise, moonset, now }: Sun
         cy={p.y}
         r={4.4}
         fill={rise ? MOON : INK}
-        stroke={rise ? INK : MOON}
+        stroke={moonOutline(scheme)}
         strokeWidth={1.2}
         testID={rise ? 'sun-moon-dial-moonrise' : 'sun-moon-dial-moonset'}
       />

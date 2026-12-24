@@ -171,7 +171,7 @@ export function HistoryChart({ history, currentTemp, units, fill = false, testID
         </View>
 
         {/* Precipitation row */}
-        {validDays.some((d) => d.precipTotal !== null && d.precipTotal > 0) && (
+        {validDays.some((d) => d.precipTotal !== null) && (
           <View className="border-t border-border pb-2 pt-2">
             <View className="flex-row" style={{ gap: BAR_GAP, paddingLeft: PADDING.left, paddingRight: PADDING.right }}>
               {validDays.map((d) => (

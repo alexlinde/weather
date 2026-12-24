@@ -143,7 +143,7 @@ describe('unit helpers', () => {
       ['RH', '56%', undefined],
       ['Baro', '1013', 'hPa'],
       ['Rain (hr)', '1.2', 'mm'],
-      ['Rain (today)', '3.3', 'mm'],
+      ['Rain (day)', '3.3', 'mm'],
     ]);
     expect(partAmount(2.5, 0, null, 'h')).toEqual({ kind: 'rain', value: '2.5', unit: 'mm' });
     expect(partAmount(0, 3, '2-4', 'h')).toEqual({ kind: 'snow', value: '2–4', unit: 'cm' });
@@ -185,7 +185,7 @@ describe('stripCells', () => {
       ['RH', '56%', undefined],
       ['Baro', '30.07', 'inHg'],
       ['Rain (hr)', '0.00', 'in'],
-      ['Rain (today)', '0.00', 'in'],
+      ['Rain (day)', '0.00', 'in'],
     ]);
     expect(cells[2].trend).toBe('falling');
     expect(stripCells(current, 'm').map((c) => c.unit)).toEqual([undefined, undefined, 'hPa', 'mm', 'mm']);

@@ -22,13 +22,13 @@ between groups, 8 + hairline + 8 between observed and forecast, 12 before the "R
    station line (id, distance, "7 min ago") bottom-aligned, one line; it is a button (`hero-station-button`, `onStationPress`
    from `app/index.tsx`) opening `/station?locationId=<selected>`; a fallback obs (`fallbackFrom`) gets a small
    `alert-circle-outline` (danger) before it and "{id} offline" in its label; missing rows leave space. Then the strip (`stripCells`,
-   columns 60/60/94/54/flex, 4 pt kept free at their end): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain (hr), Rain (today) (the
+   columns 60/60/94/54/flex, 4 pt kept free at their end): Dew, RH, Baro + tendency icon (`pressureTrend.store.ts`), Rain (hr), Rain (day) (the
    station's since-midnight total); labels carry no unit, the unit follows the value in caption size ("29.92 inHg",
    "0.12 in"); hPa is rounded to whole numbers to fit; null → "—". Wind always shows its label ("—" without a wind sensor).
    Text size (see Styling): the 56 pt display temperature and its unit never scale (`maxFontSizeMultiplier={1}`: "−10" fills the
    120 pt block as designed); everything else is `DenseText`, and the 70 pt row, the 18 pt observation rows and the strip's
    20 pt value line are heights × `k`. Strip columns are `minWidth`s (a scaled "29.92 inHg" + trend widens its cell instead of
-   wrapping); the last cell may run 8 pt into the card's padding ("Rain (today)" is 69 pt, the cell 66 + 8 at 390).
+   wrapping); the last cell may run 8 pt into the card's padding (the cell is 66 + 8 at 390, 51 + 8 at 375).
 4. `TodayBlock` — hairline, then two forecast rows (`forecastRows`; 20 pt each, 2 apart; label-size text on a 20 pt line),
    every cell left-aligned on the strip's axes, in reading order label → temperature → precipitation → condition:
    label 60 at 0 (semibold `text-2`) | H / L 60 at 60 (kind in a 13 pt slot, `text-2`, then the value in `text-1`, so
@@ -81,11 +81,11 @@ precip 40 / rain 34 / snow 32 / low 38 / bar flex (min 8) / high 38, the header 
 Station section was removed: the top section shows every station value.)
 
 Sun & moon (`SunMoonSection`): a 132 pt drawing on the left, the times on the right (wraps below it on very narrow screens), then moon
-glyph + phase | "Next full moon Jan 22" (`nextFullMoon`), then where the moon is now | its size ("Supermoon, 8% wider" within a local day of
+glyph (`MoonPhaseGlyph`: lit part pale, rest navy) + phase | "Next full moon Jan 22" (`nextFullMoon`), then where the moon is now | its size ("Supermoon, 8% wider" within a local day of
 a full moon under 360,000 km). `SunMoonViewButton` in the title row flips the drawing (`sunMoonView.store.ts`, persisted, default 2D);
 everything else is the same in both, so the height never changes.
 - 2D, `SunMoonDial`: 24-hour clock, noon on top; sectors from the sun's altitude (`skyBands`), hand = now, dotted arc outside = the moon is up
-  (`moonUpHours`), from the pale moonrise circle clockwise to the navy moonset one. No sun markers: the shade changes there, and
+  (`moonUpHours`), from the pale moonrise circle clockwise to the navy moonset one (both outlined in `moonOutline(scheme)`, so they look the same size). No sun markers: the shade changes there, and
   the list's squares are the shade it changes to.
 - 3D, `SkyDome`: tilt 28°, moon size exaggerated 4x, no event markers (the tracks meet the horizon). Track ends cross-fade: a day's
   path does not close. It faces south, or north for places south of the equator. Its tracks are computed once a day, and only in 3D.

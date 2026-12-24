@@ -80,7 +80,7 @@ describe('HeroModule', () => {
     expect(screen.getByTestId('hero-wind-value')).toHaveTextContent(/NW 14 G 25.*mph/);
     expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro1012 hPa/);
     expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain (hr)0.6 mm');
-    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent('Rain (today)2.2 mm');
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent('Rain (day)2.2 mm');
   });
 
   it('leaves the location name to the header', async () => {
@@ -95,7 +95,7 @@ describe('HeroModule', () => {
     expect(screen.getByTestId('hero-strip-pressure')).toHaveTextContent(/^Baro29\.95 inHg/);
     expect(screen.getByTestId('hero-strip-trend-rising', { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByTestId('hero-strip-rain')).toHaveTextContent('Rain (hr)0.00 in');
-    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent(/^Rain \(today\)\d\.\d\d in/);
+    expect(screen.getByTestId('hero-strip-total')).toHaveTextContent(/^Rain \(day\)\d\.\d\d in/);
     expect(screen.queryByTestId('hero-data-line')).toBeNull();
   });
 

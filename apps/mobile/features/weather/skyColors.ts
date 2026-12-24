@@ -15,6 +15,10 @@ export const SUN = '#f5c842';
 export const MOON = '#eef1f6';
 /** Outlines on the sky; also the moonset circle. */
 export const INK = '#10182a';
+/** Outline of the moon circles and the phase glyph on the card: one color for both, or the one that fades into the card looks smaller. */
+export function moonOutline(scheme: 'light' | 'dark'): string {
+  return scheme === 'dark' ? MOON : INK;
+}
 /** Hand, letters and helper lines on the sky. */
 export const ON_SKY = '#ffffff';
 /** Average-size ring where it lies on the lit moon. */

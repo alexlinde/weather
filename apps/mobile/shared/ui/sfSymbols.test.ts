@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals';
-import { ICON_CODE_MAP, moonIcon } from '../../features/weather/weather.utils';
+import { ICON_CODE_MAP } from '../../features/weather/weather.utils';
 import { SF_SYMBOLS } from './sfSymbols';
 
 // No @types/node in this package: type the little of fs / path used here.
@@ -67,13 +67,5 @@ describe('SF Symbols mapping', () => {
     const missing = [...new Set(Object.values(ICON_CODE_MAP))].filter((n) => !(n in SF_SYMBOLS));
     expect(missing).toEqual([]);
     expect('thermometer' in SF_SYMBOLS).toBe(true); // fallback for unknown codes
-  });
-
-  it('maps every moon phase glyph', () => {
-    const phases = [
-      'New Moon', 'Waxing Crescent', 'First Quarter', 'Waxing Gibbous', 'Full Moon',
-      'Waning Gibbous', 'Last Quarter', 'Waning Crescent',
-    ];
-    for (const p of phases) expect(moonIcon(p) in SF_SYMBOLS).toBe(true);
   });
 });

@@ -34,15 +34,6 @@ export const SF_SYMBOLS: Readonly<Record<string, SFSymbol>> = {
   'thermometer-high': 'thermometer.high',
   thermometer: 'thermometer.medium',
 
-  // Moon phases (MoonIconName)
-  'moon-new': 'moonphase.new.moon',
-  'moon-waxing-crescent': 'moonphase.waxing.crescent',
-  'moon-first-quarter': 'moonphase.first.quarter',
-  'moon-waxing-gibbous': 'moonphase.waxing.gibbous',
-  'moon-full': 'moonphase.full.moon',
-  'moon-waning-gibbous': 'moonphase.waning.gibbous',
-  'moon-last-quarter': 'moonphase.last.quarter',
-  'moon-waning-crescent': 'moonphase.waning.crescent',
 
   // Pressure tendency
   'trending-up': 'arrow.up.right',

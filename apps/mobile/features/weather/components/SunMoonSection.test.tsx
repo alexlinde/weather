@@ -100,10 +100,8 @@ describe('SunMoonSection', () => {
     expect(screen.getByTestId('sun-moon-moonset')).toHaveTextContent('Moonset—');
     expect(screen.getByTestId('sun-moon-moonset').props.accessibilityLabel).toBe('No moonset today');
     expect(screen.getByTestId('sun-moon-phase')).toHaveTextContent(/Waxing crescent$/);
-    // iOS renders SF Symbols (Icon.native.tsx): the waxing crescent symbol.
-    expect(screen.getByTestId('sun-moon-phase-glyph', HIDDEN).props.name).toBe(
-      'moonphase.waxing.crescent',
-    );
+    expect(screen.getByTestId('sun-moon-phase-glyph', HIDDEN)).toBeTruthy();
+    expect(screen.getByTestId('moon-phase-lit', HIDDEN)).toBeTruthy();
   });
 
   it('hides the moon rows when the backend has no moon fields, and never shows day length', async () => {
@@ -135,6 +133,17 @@ describe('list swatches', () => {
       expect(swatch('last-light')).toEqual([LEVEL_FILL.night, 2]);
       expect(swatch('moonrise')).toEqual([MOON, 5]);
       expect(swatch('moonset')).toEqual([INK, 5]);
+      await unmount();
+    }
+  });
+
+  it('outlines both moon circles in one color, which flips with the scheme', async () => {
+    for (const [scheme, outline] of [['light', INK], ['dark', MOON]] as const) {
+      useSchemeStore.setState({ scheme });
+      const { unmount } = await render(<SunMoonSection today={today} {...TRUCKEE} now={NOON} />);
+      for (const id of ['moonrise', 'moonset']) {
+        expect(screen.getByTestId(`sun-moon-${id}-swatch`)).toHaveStyle({ borderColor: outline });
+      }
       await unmount();
     }
   });
