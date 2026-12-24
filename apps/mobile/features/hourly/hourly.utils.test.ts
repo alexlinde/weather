@@ -21,7 +21,6 @@ import {
   localClock,
   niceScale,
   observedLine,
-  leaveResetsSelection,
   parseLocal,
   precipMax,
   readout,
@@ -29,6 +28,7 @@ import {
   slotAt,
   sourceLine,
   tempScale,
+  touchIntent,
   windMax,
 } from './hourly.utils';
 
@@ -309,12 +309,17 @@ describe('source lines', () => {
   });
 });
 
-describe('leaveResetsSelection', () => {
-  it('resets on a mouse leaving, keeps the tapped hour when a finger or pen lifts', () => {
-    expect(leaveResetsSelection('mouse')).toBe(true);
-    expect(leaveResetsSelection('touch')).toBe(false);
-    expect(leaveResetsSelection('pen')).toBe(false);
-    expect(leaveResetsSelection(undefined)).toBe(false);
+describe('touchIntent', () => {
+  it('is a tap until the finger has moved, then sideways scrubs and vertical scrolls', () => {
+    expect(touchIntent('tap', 3, -4)).toBe('tap');
+    expect(touchIntent('tap', -12, 5)).toBe('scrub');
+    expect(touchIntent('tap', 5, 12)).toBe('scroll');
+    expect(touchIntent('tap', 8, 8)).toBe('scroll');
+  });
+
+  it('keeps what it decided for the rest of the touch', () => {
+    expect(touchIntent('scroll', 80, 12)).toBe('scroll');
+    expect(touchIntent('scrub', 12, 80)).toBe('scrub');
   });
 });
 

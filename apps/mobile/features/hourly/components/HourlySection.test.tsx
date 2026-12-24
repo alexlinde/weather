@@ -65,6 +65,8 @@ describe('HourlyChart', () => {
   const width = 358;
   // Plot: left pad 40, right pad 8 → 310 pt over 60 hour steps.
   const xFor = (i: number) => 40 + (i / 60) * 310;
+  const touch = (event: 'responderGrant' | 'responderMove' | 'responderRelease' | 'responderTerminate', x: number, y = 100) =>
+    fireEvent(screen.getByTestId('hourly-scrub'), event, { nativeEvent: { locationX: x, pageX: x + 16, pageY: y } });
 
   it('draws NWS and observed series, precipitation as rain and snow, and the now marker', async () => {
     await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
@@ -82,19 +84,38 @@ describe('HourlyChart', () => {
   it('scrubs to an hour and shows forecast and observed (no Δ column)', async () => {
     await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
     // Slot 4 = 12Z = 4 AM PST, observed and NWS.
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderGrant', { nativeEvent: { locationX: xFor(4) } });
+    await touch('responderGrant', xFor(4));
+    expect(screen.queryByTestId('hourly-cursor')).toBeNull(); // nothing yet: this may be a page scroll
+    await touch('responderRelease', xFor(4));
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sat 4 AM · 8 h ago');
     expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('21°');
     expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('24°');
     expect(screen.queryByTestId('hourly-readout-temp-delta')).toBeNull();
     expect(screen.getByTestId('hourly-readout-precip-nws')).toHaveTextContent(/in$/);
     expect(screen.getByTestId('hourly-cursor')).toBeTruthy();
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(30) } });
+    await touch('responderGrant', xFor(4));
+    await touch('responderMove', xFor(30));
     expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent('Sun 6 AM · in 18 h');
     expect(screen.getByTestId('hourly-readout-temp-nws')).toHaveTextContent('37°');
     expect(screen.getByTestId('hourly-readout-temp-obs')).toHaveTextContent('');
     expect(screen.getByTestId('hourly-readout-nws')).toHaveTextContent(/NWS|%/);
     expect(screen.getByTestId('hourly-scrub').props.accessibilityValue.text).toMatch(/^Sunday 6 AM, in 18 hours\./);
+  });
+
+  it('keeps the hour on a vertical swipe, even one that drifts sideways or that the page takes over', async () => {
+    await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
+    await touch('responderGrant', xFor(30));
+    await touch('responderRelease', xFor(30));
+    const title = 'Sun 6 AM · in 18 h';
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent(title);
+    await touch('responderGrant', xFor(10), 100);
+    await touch('responderMove', xFor(10) + 4, 130);
+    await touch('responderMove', xFor(20), 180);
+    await touch('responderRelease', xFor(20), 180);
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent(title);
+    await touch('responderGrant', xFor(10), 100);
+    await touch('responderTerminate', xFor(10), 104);
+    expect(screen.getByTestId('hourly-readout-title')).toHaveTextContent(title);
   });
 
   it('ticks per hour while scrubbing and marks now / midnight; the chart layer stays mounted', async () => {
@@ -103,13 +124,14 @@ describe('HourlyChart', () => {
     haptics.hapticMark.mockClear();
     await render(<HourlyChart data={makeHourly()} nowMs={FIXTURE_NOW} width={width} />);
     const chart = screen.getByTestId('hourly-svg');
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderGrant', { nativeEvent: { locationX: xFor(14) } });
+    await touch('responderGrant', xFor(18));
+    await touch('responderMove', xFor(14));
     expect(haptics.hapticTick).toHaveBeenCalledTimes(1);
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(14) } });
+    await touch('responderMove', xFor(14));
     expect(haptics.hapticTick).toHaveBeenCalledTimes(1); // same hour: nothing
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(24) } });
+    await touch('responderMove', xFor(24));
     expect(haptics.hapticMark).toHaveBeenCalledTimes(1); // Sun midnight
-    await fireEvent(screen.getByTestId('hourly-scrub'), 'responderMove', { nativeEvent: { locationX: xFor(11) } });
+    await touch('responderMove', xFor(11));
     expect(haptics.hapticMark).toHaveBeenCalledTimes(2); // passed now
     expect(screen.getByTestId('hourly-svg')).toBe(chart);
     expect(screen.getByTestId('hourly-cursor')).toBeTruthy();

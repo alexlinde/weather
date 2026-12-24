@@ -567,11 +567,6 @@ export function observedLine(data: HourlyForecast, hasObserved: boolean): string
   return data.observedStale ? `Observed: ${data.stationId} · offline copy` : null;
 }
 
-/** Web: only a mouse leaving the chart resets the readout to now; a finger lift (touch / pen) keeps the tapped hour. */
-export function leaveResetsSelection(pointerType: string | undefined): boolean {
-  return pointerType === 'mouse';
-}
-
 /**
  * Haptic for a scrub step from hour `prev` to hour `next`: `mark` (stronger) when the step reaches or passes "now" or
  * a local midnight, `tick` for any other change, null when the hour did not change. The hours passed are those after
@@ -584,4 +579,16 @@ export function scrubHaptic(model: Pick<HourlyModel, 'slots' | 'nowIndex'>, prev
     if (i === model.nowIndex || model.slots[i].local.hour === 0) return 'mark';
   }
   return 'tick';
+}
+
+/** Travel (pt) before a touch counts as a drag: less than the page scroll needs to start. */
+const DRAG_SLOP = 6;
+
+/** What a touch on the chart has become: still a tap, a sideways scrub, or a vertical swipe (the page's). */
+export type TouchIntent = 'tap' | 'scrub' | 'scroll';
+
+/** Intent of a touch that has moved (dx, dy) since it landed. Once decided it keeps for the whole touch. */
+export function touchIntent(current: TouchIntent, dx: number, dy: number): TouchIntent {
+  if (current !== 'tap' || Math.max(Math.abs(dx), Math.abs(dy)) < DRAG_SLOP) return current;
+  return Math.abs(dx) > Math.abs(dy) ? 'scrub' : 'scroll';
 }

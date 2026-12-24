@@ -12,7 +12,6 @@ import {
   buildModel,
   linePath,
   observedLine,
-  leaveResetsSelection,
   precipMax,
   readout,
   readoutSpeech,
@@ -21,10 +20,12 @@ import {
   slotAt,
   sourceLine,
   tempScale,
+  touchIntent,
   windMax,
   type Cell,
   type HourlyModel,
   type ReadoutRow,
+  type TouchIntent,
 } from '../hourly.utils';
 
 // Layout (pt). Panels share the x axis: temperature, precipitation, wind arrows, wind, time axis.
@@ -41,6 +42,8 @@ const WIND_H = 30;
 const AXIS_TOP = WIND_TOP + WIND_H + 2;
 export const HOURLY_CHART_HEIGHT = AXIS_TOP + 18;
 const ARROW_EVERY = 6;
+// Web: the browser keeps vertical swipes (page scroll) and leaves sideways drags to the chart (RN-web passes touchAction on).
+const WEB_PAN_Y = Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null;
 
 interface HourlyChartProps {
   data: HourlyForecast;
@@ -63,8 +66,8 @@ function indexAtX(x: number, innerW: number, count: number): number {
 /**
  * NWS hourly chart with the station's observed hours overlaid: temperature and
  * dew point (NWS dashed, observed solid), precipitation chance and amount,
- * wind speed and gust with direction arrows. Tap / drag (native) or hover
- * (web) reads one hour; otherwise the readout shows the current hour.
+ * wind speed and gust with direction arrows. Tap, drag sideways or hover
+ * (mouse) reads one hour, a vertical swipe scrolls the page; otherwise the readout shows the current hour.
  */
 export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   const { scheme } = useTheme();
@@ -73,6 +76,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
   const [selected, setSelected] = useState<number | null>(null);
   // The hour on screen, for the scrub haptics (handlers can fire several times between renders).
   const shownIndex = useRef<number | null>(null);
+  const touch = useRef<{ x: number; y: number; intent: TouchIntent } | null>(null);
 
   if (!model) {
     return (
@@ -97,44 +101,70 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
     shownIndex.current = next;
     setSelected(next);
   };
-  const onTouch = (e: GestureResponderEvent) => select(indexAtX(e.nativeEvent.locationX, innerW, n));
+  // One finger: a tap (read on lifting) or a sideways drag selects an hour; a vertical swipe scrolls the page and
+  // changes nothing, so nothing is selected until the touch has shown which it is.
+  const touchStart = (x: number, y: number) => {
+    touch.current = { x, y, intent: 'tap' };
+  };
+  const touchMove = (x: number, y: number, chartX: number) => {
+    const t = touch.current;
+    if (!t) return;
+    t.intent = touchIntent(t.intent, x - t.x, y - t.y);
+    if (t.intent === 'scrub') select(indexAtX(chartX, innerW, n));
+  };
+  const touchEnd = (chartX: number) => {
+    if (touch.current?.intent === 'tap') select(indexAtX(chartX, innerW, n));
+    touch.current = null;
+  };
+  const touchCancel = () => {
+    touch.current = null;
+  };
   // Web: pointer events only (mouse hover, touch and pen), x measured against the scrub element's own rect.
   // The responder's locationX is relative to whichever element the browser reports, and mobile browsers send
   // compatibility mouse events after a finger lifts: both made the selection jump on lift. Pointer events have
   // neither problem.
   type WebPointer = {
-    nativeEvent: { clientX?: number; pointerType?: string };
-    currentTarget?: { getBoundingClientRect?: () => { left: number } };
+    nativeEvent: { clientX: number; clientY: number; pointerType?: string };
+    currentTarget: { getBoundingClientRect: () => { left: number } };
   };
-  const selectAtPointer = (e: WebPointer) => {
-    const left = e.currentTarget?.getBoundingClientRect?.().left;
-    if (typeof e.nativeEvent.clientX !== 'number' || typeof left !== 'number') return;
-    select(indexAtX(e.nativeEvent.clientX - left, innerW, n));
+  const onPointer = (handle: (p: { x: number; y: number; chartX: number; mouse: boolean }) => void) => (ev: PointerEvent) => {
+    const { nativeEvent: e, currentTarget } = ev as unknown as WebPointer;
+    const { left } = currentTarget.getBoundingClientRect();
+    handle({ x: e.clientX, y: e.clientY, chartX: e.clientX - left, mouse: e.pointerType === 'mouse' });
   };
-  const webProps =
+  const inputProps =
     Platform.OS === 'web'
       ? {
-          onPointerDown: (ev: PointerEvent) => {
-            const e = ev as unknown as WebPointer;
-            if (e.nativeEvent.pointerType !== 'mouse') selectAtPointer(e);
-          },
-          // Touch / pen moves only arrive while the finger is down; a mouse moving is hover.
-          onPointerMove: (ev: PointerEvent) => selectAtPointer(ev as unknown as WebPointer),
+          onPointerDown: onPointer((p) => {
+            if (!p.mouse) touchStart(p.x, p.y);
+          }),
+          // A mouse moving is hover: it selects right away.
+          onPointerMove: onPointer((p) => {
+            if (p.mouse) select(indexAtX(p.chartX, innerW, n));
+            else touchMove(p.x, p.y, p.chartX);
+          }),
+          onPointerUp: onPointer((p) => {
+            if (!p.mouse) touchEnd(p.chartX);
+          }),
+          // The browser took the touch over to scroll the page.
+          onPointerCancel: touchCancel,
           // Only a mouse leaving resets to now: a finger lifting keeps the tapped hour (as on native).
-          onPointerLeave: (ev: PointerEvent) => {
-            if (leaveResetsSelection((ev as unknown as WebPointer).nativeEvent.pointerType)) {
+          onPointerLeave: onPointer((p) => {
+            if (p.mouse) {
               shownIndex.current = model.nowIndex;
               setSelected(null);
             }
-          },
+          }),
         }
       : {
           onStartShouldSetResponder: () => true,
           onMoveShouldSetResponder: () => true,
           // Let the page scroll take over a vertical swipe.
           onResponderTerminationRequest: () => true,
-          onResponderGrant: onTouch,
-          onResponderMove: onTouch,
+          onResponderGrant: ({ nativeEvent: e }: GestureResponderEvent) => touchStart(e.pageX, e.pageY),
+          onResponderMove: ({ nativeEvent: e }: GestureResponderEvent) => touchMove(e.pageX, e.pageY, e.locationX),
+          onResponderRelease: ({ nativeEvent: e }: GestureResponderEvent) => touchEnd(e.locationX),
+          onResponderTerminate: touchCancel,
         };
 
   return (
@@ -145,7 +175,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
         <ChartSvg model={model} data={data} width={width} scheme={scheme} />
         <CursorSvg model={model} width={width} selected={index} />
         <View
-          style={{ position: 'absolute', left: 0, top: 0, width, height: HOURLY_CHART_HEIGHT }}
+          style={[{ position: 'absolute', left: 0, top: 0, width, height: HOURLY_CHART_HEIGHT }, WEB_PAN_Y]}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel="Hourly forecast chart"
@@ -156,7 +186,7 @@ export function HourlyChart({ data, nowMs, width, testID }: HourlyChartProps) {
             select(Math.max(0, Math.min(n - 1, index + step)));
           }}
           testID="hourly-scrub"
-          {...webProps}
+          {...inputProps}
         />
       </View>
       <Readout info={info} series={series} />
