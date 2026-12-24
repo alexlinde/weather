@@ -309,3 +309,105 @@ def test_endpoint_errors(client, monkeypatch):
     assert client.get("/api/radar/nowcast", params={"lat": 95, "lon": 0}).status_code == 422
     ok = client.get("/api/radar/nowcast", params={"lat": LAT, "lon": LON})
     assert ok.status_code == 200 and ok.json()["precip_type"] is None
+
+
+# ── Warm-up ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def live(monkeypatch):
+    """Four published frames 10 min apart in memory; counted motion and PrecipFlag work."""
+    from backend import disk_cache, motion
+    from backend.cache import tilt_cache
+
+    N.clear_caches()
+    stamps = [f"2026-12-09T20:{m:02d}:00Z" for m in (0, 10, 20, 30)]
+    comp = _grid(_blob(ROW, COL, 10, 40.0))
+    meta = {"north": 54.995, "west": -129.995}
+    state = {"stamps": stamps, "motion": 0, "flag_keys": ["key"], "flag": 0}
+    monkeypatch.setattr(disk_cache, "list_tilt_grid_timestamps", lambda: [
+        {"timestamp": ts, "has_composite": True, "rev": 1} for ts in state["stamps"]])
+    monkeypatch.setattr(tilt_cache, "get", lambda ts, **kw: {"composite": comp, "meta": meta})
+
+    def compute(a, b):
+        state["motion"] += 1
+        z = np.zeros((26, 53), np.float32)
+        return z, z, z + 0.9
+
+    def find(ts, offline):
+        state["flag"] += 1
+        return state["flag_keys"].pop(0) if state["flag_keys"] else None
+
+    monkeypatch.setattr(motion, "compute_motion_field", compute)
+    monkeypatch.setattr(N, "_find_precipflag_key", find)
+    monkeypatch.setattr(N, "_decode_precipflag", lambda key, offline: _grid({(int(ROW), int(COL)): 1.0}))
+    yield state
+    N.clear_caches()
+
+
+def test_warm_leaves_nothing_for_the_first_request(client, live):
+    N.start_warm().join(30)
+    assert live["motion"] == 3 and live["flag"] == 1
+    r = client.get("/api/radar/nowcast", params={"lat": LAT, "lon": LON})
+    assert r.status_code == 200 and r.json()["precip_type"] == "rain"
+    assert live["motion"] == 3 and live["flag"] == 1  # request reused both
+
+
+def test_warm_waits_for_the_decode_slots_without_deadlock(client, live):
+    """Warm-up and a request while a 0.005° product decode holds every slot."""
+    import threading
+
+    from backend import pipeline
+
+    with pipeline._build_lock, pipeline._products_lock:   # held by a refresh / product sync
+        with pipeline._all_decode_slots():
+            warm = N.start_warm()
+            req = threading.Thread(target=N.build_nowcast, args=(LAT, LON), daemon=True)
+            req.start()
+            warm.join(0.2)
+            assert warm.is_alive() and live["motion"] == 0
+        warm.join(30)
+        req.join(30)
+    assert not warm.is_alive() and not req.is_alive()
+    assert live["motion"] == 3 and live["flag"] == 1
+
+
+def test_warm_looks_again_for_a_late_precipflag(live, monkeypatch):
+    clock = [1000.0]
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(N.time, "sleep", sleep)
+    monkeypatch.setattr(N.time, "monotonic", lambda: clock[0])
+    live["flag_keys"] = [None, "late"]
+    N.warm()
+    assert len(slept) == 1 and slept[0] > N.FLAG_RETRY_S
+    assert N.get_precipflag(live["stamps"][-1])[0] == "late" and live["flag"] == 2
+
+    # Never published: gives up after a few tries.
+    N.clear_caches()
+    slept.clear()
+    live["flag_keys"] = []
+    N.warm()
+    assert len(slept) == N.WARM_FLAG_TRIES - 1
+
+    # A newer frame arrived meanwhile: leave it to that frame's warm-up.
+    N.clear_caches()
+    live["flag"] = 0
+    monkeypatch.setattr(N.time, "sleep", lambda s: live["stamps"].append("2026-12-09T20:32:00Z"))
+    N.warm()
+    assert live["flag"] == 1
+
+
+def test_warm_never_raises(live, monkeypatch):
+    live["stamps"].clear()
+    N.warm()                                              # no frames yet
+
+    def boom():
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(N, "_latest_inputs", boom)
+    N.warm()

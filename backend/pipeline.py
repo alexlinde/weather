@@ -939,6 +939,40 @@ def _prerender_composite_tiles(timestamps: list[str], z: int = 4) -> int:
     return count
 
 
+def _prerender_overviews(timestamps: list[str]) -> int:
+    """Pre-render the reflectivity overviews (both factors) that clients fetch on open."""
+    from .tiles import overview_cache, overview_lock, render_overview
+
+    refl = products_mod.REFLECTIVITY
+    count = 0
+    for ts in timestamps:
+        for factor in (8, 4):
+            with overview_lock(ts, refl.id, factor):
+                entry = tilt_cache.get(ts)
+                if entry is None or entry.get("composite") is None:
+                    break
+                key = (ts, refl.id, entry["meta"].get("rev"), factor)
+                if overview_cache.get(key) is None:
+                    overview_cache.put(
+                        key, render_overview(entry["composite"], entry["meta"], refl.codec, factor),
+                    )
+                    count += 1
+    return count
+
+
+def _prerender_frames(timestamps: list[str]) -> tuple[int, int]:
+    """Pre-render overviews and z=4 composite tiles of *timestamps* (oldest first),
+    newest frame first. Returns (overviews, tiles) rendered."""
+    overviews = tiles = 0
+    for ts in reversed(timestamps):
+        overviews += _prerender_overviews([ts])
+        tiles += _prerender_composite_tiles([ts])
+    # The pass used the frames newest first; restore the LRU order (oldest evicted first).
+    for ts in timestamps:
+        tilt_cache.touch(ts)
+    return overviews, tiles
+
+
 def warm_from_disk(limit: int = 30) -> int:
     """DEV_MODE: load recent frames from disk without touching S3.
 
@@ -962,8 +996,8 @@ def warm_from_disk(limit: int = 30) -> int:
     if not recent:
         logger.warning("No servable frames on disk (and no raw files to rebuild from)")
 
-    n = _prerender_composite_tiles([e["timestamp"] for e in recent])
-    logger.info("Pre-rendered %d composite tiles (z=4)", n)
+    n_ov, n = _prerender_frames([e["timestamp"] for e in recent])
+    logger.info("Pre-rendered %d overviews, %d composite tiles (z=4)", n_ov, n)
     compute_all_motion()
     # Products from the raw cache only (offline: never downloads).
     sync_products(10 * 365 * 86400, offline=True, timestamps=[e["timestamp"] for e in recent])
@@ -997,6 +1031,8 @@ def seed_frames(count: int = 60) -> int:
     """
     from concurrent.futures import ThreadPoolExecutor
 
+    from . import nowcast
+
     logger.info("Seeding frame cache (%d frames × %d levels)…", count, len(ALL_LEVELS))
     lookback = count * 120 + 600
     with _build_lock:
@@ -1012,9 +1048,11 @@ def seed_frames(count: int = 60) -> int:
                 len(built), total, len(_published_entries()))
     _log_gap_stats()
 
+    nowcast.start_warm()
+
     recent = [e["timestamp"] for e in _published_entries()[-30:]]
-    n = _prerender_composite_tiles(recent)
-    logger.info("Pre-rendered %d composite tiles for default viewport (z=4)", n)
+    n_ov, n = _prerender_frames(recent)
+    logger.info("Pre-rendered %d overviews, %d composite tiles for default viewport (z=4)", n_ov, n)
 
     compute_all_motion()
 
@@ -1082,12 +1120,15 @@ def refresh_new_frames(lookback_s: float = REFRESH_LOOKBACK_S) -> int:
     Lists every level for the last *lookback_s* (cheap ``StartAfter`` listings),
     builds frames once all 33 levels exist or ``COMPLETE_TIMEOUT_S`` passed,
     rebuilds frames for which NOAA published more levels after they were built,
-    pre-renders z=4 composite tiles and computes new motion fields.
+    pre-renders overviews and z=4 composite tiles, warms the nowcast (own
+    thread) and computes new motion fields.
 
     Returns the number of frames built or rebuilt. Skips (returns 0) while a
     seed is running.
     """
     from concurrent.futures import ThreadPoolExecutor
+
+    from . import nowcast
 
     if not _build_lock.acquire(blocking=False):
         return 0
@@ -1106,9 +1147,11 @@ def refresh_new_frames(lookback_s: float = REFRESH_LOOKBACK_S) -> int:
     if not built:
         return 0
 
-    n = _prerender_composite_tiles(built)
-    if n:
-        logger.info("  Refresh: pre-rendered %d composite tiles", n)
+    nowcast.start_warm()
+
+    n_ov, n = _prerender_frames(built)
+    if n_ov or n:
+        logger.info("  Refresh: pre-rendered %d overviews, %d composite tiles", n_ov, n)
 
     motion_count = compute_all_motion()
     if motion_count:

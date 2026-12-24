@@ -3,6 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { LocationHeader } from './LocationHeader';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: (h: string) => mockPush(h) }) }));
 
@@ -16,6 +19,20 @@ describe('LocationHeader', () => {
     expect(screen.getByTestId('location-header-name')).toHaveTextContent('Cabin');
     await fireEvent.press(screen.getByTestId('location-header-switcher'));
     expect(mockPush).toHaveBeenCalledWith('/locations');
+  });
+
+  it('marks the current location with its icon and says so', async () => {
+    const { rerender } = await render(<LocationHeader name="Truckee" isCurrent />);
+    expect(screen.getByTestId('location-header-name')).toHaveTextContent('Truckee');
+    expect(screen.getByTestId('location-header-current-icon')).toBeTruthy();
+    const label = () => screen.getByTestId('location-header-switcher').props.accessibilityLabel;
+    expect(label()).toBe('Truckee, current location. Switch location');
+    // City not known yet.
+    await rerender(<LocationHeader name="Current location" isCurrent />);
+    expect(label()).toBe('Current location. Switch location');
+    await rerender(<LocationHeader name="Cabin" />);
+    expect(label()).toBe('Cabin. Switch location');
+    expect(screen.queryByTestId('location-header-current-icon')).toBeNull();
   });
 
   it('the gear opens the Settings screen', async () => {

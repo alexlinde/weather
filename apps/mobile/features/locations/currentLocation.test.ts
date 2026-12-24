@@ -35,7 +35,7 @@ function perm(status: 'granted' | 'denied' | 'undetermined') {
 function pos(lat: number, lon: number): Location.LocationObject {
   return { coords: { latitude: lat, longitude: lon }, timestamp: 0 } as unknown as Location.LocationObject;
 }
-const place = (name: string, context: string): LocationResult => ({ name, context, lat: 0, lon: 0, timezone: null, placeId: null });
+const place = (name: string, context: string, city: string | null = name): LocationResult => ({ name, context, city, lat: 0, lon: 0, timezone: null, placeId: null });
 const current = () => useLocationsStore.getState().locations.find((l) => l.id === CURRENT_ID)!;
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -59,7 +59,7 @@ describe('refreshCurrentLocation', () => {
     expect(useCurrentLocationStore.getState()).toMatchObject({ permission: 'granted', checked: true, locating: false, error: null });
     await flush();
     expect(geocode).toHaveBeenCalledWith(39.5, -119.8);
-    expect(current().context).toBe('Reno, Nevada');
+    expect(current()).toMatchObject({ context: 'Reno, Nevada', city: 'Reno' });
     // Not selected: no weather fetch.
     expect(fetchLocation).not.toHaveBeenCalled();
   });
@@ -148,6 +148,65 @@ describe('applyCurrentFix', () => {
     await flush();
     expect(current().context).toBeNull();
     expect(applyCurrentFix({ lat: 39.5001, lon: -119.8 })).toBe(false);
+  });
+
+  it('retries a failed lookup on the next fix, for the stored coordinates', async () => {
+    geocode.mockRejectedValueOnce(new Error('offline'));
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    await flush();
+    expect(geocode).toHaveBeenCalledTimes(1); // no retry on its own
+    expect(applyCurrentFix({ lat: 39.503, lon: -119.8 })).toBe(false); // ~330 m: not written
+    await flush();
+    expect(geocode).toHaveBeenCalledTimes(2);
+    expect(geocode).toHaveBeenLastCalledWith(39.5, -119.8);
+    expect(current().city).toBe('Reno');
+    // Known now: no more lookups.
+    applyCurrentFix({ lat: 39.503, lon: -119.8 });
+    expect(geocode).toHaveBeenCalledTimes(2);
+  });
+
+  it('an install with coordinates and place text but no city gets one, without a weather refetch', async () => {
+    useLocationsStore.setState({
+      selectedId: CURRENT_ID,
+      locations: makeDefaultLocations().map((l) =>
+        l.id === CURRENT_ID ? { ...l, lat: 39.33, lon: -120.18, context: 'Church Street, California' } : l,
+      ),
+    });
+    geocode.mockResolvedValue(null);
+    applyCurrentFix({ lat: 39.33, lon: -120.18 });
+    await flush();
+    expect(current().context).toBe('Church Street, California'); // an empty answer doesn't erase it
+    __resetCurrentLocationForTests(); // next session
+    geocode.mockResolvedValue(place('Church Street', 'Historic Truckee, California, United States', 'Truckee'));
+    applyCurrentFix({ lat: 39.33, lon: -120.18 });
+    await flush();
+    expect(current()).toMatchObject({ context: 'Church Street, Historic Truckee', city: 'Truckee' });
+    expect(fetchLocation).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again this session where the geocoder has no city', async () => {
+    geocode.mockResolvedValue(place('Somewhere', 'Nevada, United States', null));
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    await flush();
+    expect(current()).toMatchObject({ context: 'Somewhere, Nevada', city: null });
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    await flush();
+    expect(geocode).toHaveBeenCalledTimes(1);
+  });
+
+  it('one lookup at a time; a move during one is looked up after it', async () => {
+    let answer: (r: LocationResult | null) => void = () => undefined;
+    geocode.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    geocode.mockResolvedValue(place('Truckee', 'California, United States'));
+    applyCurrentFix({ lat: 39.33, lon: -120.18 });
+    expect(geocode).toHaveBeenCalledTimes(1);
+    answer(place('Reno', 'Nevada, United States'));
+    await flush();
+    expect(geocode).toHaveBeenCalledTimes(2);
+    expect(geocode).toHaveBeenLastCalledWith(39.33, -120.18);
+    expect(current()).toMatchObject({ context: 'Truckee, California', city: 'Truckee' });
   });
 });
 

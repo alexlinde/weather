@@ -22,6 +22,7 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import gzip
 import logging
 import os
 import re
@@ -31,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
@@ -194,7 +195,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Weather Radar API", version="5.0.0", lifespan=lifespan)
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Level 9 (the default) costs 5-8x the CPU of 6 for ~1 % smaller tiles; bodies
+# under 128 KB (every tile) are compressed on the event loop.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -263,6 +266,19 @@ def _published_entry(timestamp: str) -> dict | None:
     return None
 
 
+def _published_rev(timestamp: str, product_id: str) -> int | None:
+    """Current rev of a frame's product from the timestamps list, without loading the
+    frame. None: unknown product, unpublished frame, or product not attached."""
+    from .products import PRODUCTS
+
+    product = PRODUCTS.get(product_id)
+    pub = _published_entry(timestamp) if product is not None else None
+    if pub is None:
+        return None
+    rev = pub.get("rev") if product.is_reflectivity else (pub.get("products") or {}).get(product.id)
+    return rev or None
+
+
 def _tile_response(content: bytes) -> Response:
     return Response(content=content, media_type="application/octet-stream", headers=_TILE_HEADERS)
 
@@ -291,20 +307,16 @@ def _product_grid(entry: dict, product_id: str):
 
 
 def _serve_2d_tile(product_id: str, timestamp: str, z: int, x: int, y: int) -> Response:
-    from .products import PRODUCTS
     from .tiles import composite_tile_cache, render_product_raw
 
     # Tile cache first, keyed by the current revs from the timestamps list, so a
     # cached tile never needs its frame in memory.
     _check_zoom(z)
-    known = PRODUCTS.get(product_id)
-    pub = _published_entry(timestamp) if known is not None else None
-    if pub is not None:
-        rev = pub.get("rev") if known.is_reflectivity else (pub.get("products") or {}).get(known.id)
-        if rev:
-            cached = composite_tile_cache.get((timestamp, known.id, rev, z, x, y))
-            if cached is not None:
-                return _tile_response(cached)
+    rev = _published_rev(timestamp, product_id)
+    if rev:
+        cached = composite_tile_cache.get((timestamp, product_id, rev, z, x, y))
+        if cached is not None:
+            return _tile_response(cached)
 
     entry = _frame_entry(timestamp, z)
     product, grid, rev = _product_grid(entry, product_id)
@@ -366,7 +378,9 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
 
 
 @app.get("/api/radar/overview-raw/{timestamp}.bin")
-def radar_overview_raw(timestamp: str, factor: int = 8, product: str = "reflectivity"):
+def radar_overview_raw(
+    request: Request, timestamp: str, factor: int = 8, product: str = "reflectivity",
+):
     """Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).
 
     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon grid of
@@ -376,37 +390,40 @@ def radar_overview_raw(timestamp: str, factor: int = 8, product: str = "reflecti
     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
     """
     from .cache import tilt_cache
-    from .tiles import OVERVIEW_FACTORS, overview_bounds, overview_cache, overview_from_composite
+    from .tiles import OVERVIEW_FACTORS, overview_cache, overview_lock, render_overview
 
     if factor not in OVERVIEW_FACTORS:
         raise HTTPException(status_code=400, detail=f"factor must be one of {OVERVIEW_FACTORS}")
-    entry = tilt_cache.get(timestamp)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Timestamp not found")
-    prod, grid, rev = _product_grid(entry, product)
 
-    nj, ni = grid.shape
-    shape = (-(-nj // factor), -(-ni // factor))
-    cache_key = (timestamp, prod.id, rev, factor)
-    cached = overview_cache.get(cache_key)
-    if cached is None:
-        cached = overview_from_composite(grid, factor, prod.codec).tobytes()
-        overview_cache.put(cache_key, cached)
+    # Cache first, keyed by the published rev: a hit never needs its frame in memory.
+    def _cached():
+        rev = _published_rev(timestamp, product)
+        return overview_cache.get((timestamp, product, rev, factor)) if rev else None
 
-    b = overview_bounds(entry["meta"], factor, shape)
-    return Response(
-        content=cached,
-        media_type="application/octet-stream",
-        headers={
-            **_TILE_HEADERS,
-            "X-Width": str(shape[1]),
-            "X-Height": str(shape[0]),
-            "X-North": f"{b['north']:.6f}",
-            "X-South": f"{b['south']:.6f}",
-            "X-West": f"{b['west']:.6f}",
-            "X-East": f"{b['east']:.6f}",
-        },
-    )
+    overview = _cached()
+    if overview is None:
+        with overview_lock(timestamp, product, factor):
+            overview = _cached()
+            if overview is None:
+                entry = tilt_cache.get(timestamp)
+                if entry is None:
+                    raise HTTPException(status_code=404, detail="Timestamp not found")
+                prod, grid, rev = _product_grid(entry, product)
+                cache_key = (timestamp, prod.id, rev, factor)
+                overview = overview_cache.get(cache_key)
+                if overview is None:
+                    overview = render_overview(grid, entry["meta"], prod.codec, factor)
+                    overview_cache.put(cache_key, overview)
+
+    headers = {**_TILE_HEADERS, **overview.headers}
+    # Same test as GZipMiddleware, which leaves an already encoded response alone
+    # (so Vary is set here) and adds Vary to an identity one itself.
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        content = overview.gz
+        headers |= {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+    else:
+        content = gzip.decompress(overview.gz)
+    return Response(content=content, media_type="application/octet-stream", headers=headers)
 
 
 # ── Motion vector tiles ──────────────────────────────────────────────────────

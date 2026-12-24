@@ -469,7 +469,8 @@ export function HelpScreen() {
           </P>
           <P>
             The crosshair button on the right edge recenters the map on your selected location. Add, remove or switch
-            locations by tapping the location name at the top of the home screen.
+            locations by tapping the location name at the top of the home screen. When you follow your current
+            location, the name there is the city you are in, with a location symbol in front of it.
           </P>
         </Section>
 

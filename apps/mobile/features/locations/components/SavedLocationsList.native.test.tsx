@@ -86,8 +86,8 @@ const prompt = promptRename as jest.MockedFunction<typeof promptRename>;
 
 const locations: SavedLocation[] = [
   makeHomeLocation(),
-  { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, isCurrent: false },
-  { id: 'b', name: 'Reno', context: 'NV', lat: 39.5, lon: -119.8, stationId: null, isHome: false, isCurrent: false },
+  { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, city: null, isCurrent: false },
+  { id: 'b', name: 'Reno', context: 'NV', lat: 39.5, lon: -119.8, stationId: null, isHome: false, city: null, isCurrent: false },
 ];
 
 const onSelect = jest.fn<(id: string) => void>();

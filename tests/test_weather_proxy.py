@@ -153,6 +153,7 @@ def _search_raw(n=12):
             "ianaTimeZone": ["America/New_York"] * n,
             "placeId": [f"p{i}" for i in range(n)],
             "neighborhood": [None] * n,
+            "city": ["New York City"] * n,
         }
     }
 
@@ -166,6 +167,7 @@ def test_reshape_locations_fields_and_cap():
     assert r.lat == 40.65 and r.lon == -73.95
     assert r.timezone == "America/New_York"
     assert r.placeId == "p0"
+    assert r.city == "New York City"
 
 
 def test_reshape_locations_neighborhood_and_empty():
@@ -174,6 +176,9 @@ def test_reshape_locations_neighborhood_and_empty():
     r = service._reshape_locations(raw)[0]
     assert r.name == "Park Slope"
     assert r.context == "Brooklyn, New York, United States"
+    assert r.city == "New York City"
+    del raw["location"]["city"]  # upstream may omit it
+    assert service._reshape_locations(raw)[0].city is None
     assert service._reshape_locations({}) == []
     assert service._reshape_locations({"location": {}}) == []
 
@@ -670,6 +675,7 @@ def _point_raw(**over):
         "longitude": -120.181,
         "displayName": "Historic Truckee",
         "neighborhood": "Church Street",
+        "city": "Truckee",
         "adminDistrict": "California",
         "country": "United States",
         "ianaTimeZone": "America/Los_Angeles",
@@ -695,6 +701,7 @@ def test_locations_point_happy_path_uses_requested_coords(monkeypatch):
     assert len(data) == 1
     assert data[0]["name"] == "Church Street"
     assert data[0]["context"] == "Historic Truckee, California, United States"
+    assert data[0]["city"] == "Truckee"
     assert data[0]["lat"] == 39.331 and data[0]["lon"] == -120.17
     assert data[0]["timezone"] == "America/Los_Angeles"
     assert data[0]["placeId"] == "abc123"
@@ -707,11 +714,12 @@ def test_locations_point_no_neighborhood_uses_display(monkeypatch):
     cache.clear()
 
     async def fake(url, params):
-        return _point_raw(neighborhood=None, displayName="Truckee")
+        return _point_raw(neighborhood=None, displayName="Truckee", city=None)
 
     monkeypatch.setattr(service, "_weather_fetch", fake)
     d = _client().get("/api/weather/locations/point?lat=39.33&lon=-120.18").json()["data"]
     assert d[0]["name"] == "Truckee"
+    assert d[0]["city"] is None
     assert d[0]["context"] == "California, United States"
 
 

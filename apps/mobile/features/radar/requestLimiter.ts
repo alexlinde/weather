@@ -6,6 +6,7 @@
  *
  * A queued task whose AbortSignal fires before it starts never runs (resolves
  * null); a running task gets the signal and is expected to stop (fetch does).
+ * `front` / `prioritize` put a task ahead of the queue (it still waits for a slot).
  */
 export class RequestLimiter {
   private _running = 0;
@@ -21,7 +22,13 @@ export class RequestLimiter {
     return this._queue.length;
   }
 
-  run<T>(task: (signal?: AbortSignal) => Promise<T | null>, signal?: AbortSignal): Promise<T | null> {
+  /** Move the queued task with this signal to the front (no-op when it is running or done). */
+  prioritize(signal: AbortSignal): void {
+    const i = this._queue.findIndex((q) => q.signal === signal);
+    if (i > 0) this._queue.unshift(...this._queue.splice(i, 1));
+  }
+
+  run<T>(task: (signal?: AbortSignal) => Promise<T | null>, signal?: AbortSignal, front = false): Promise<T | null> {
     return new Promise<T | null>((resolve) => {
       const start = () => {
         if (signal?.aborted) {
@@ -41,8 +48,10 @@ export class RequestLimiter {
           this._next();
         });
       };
+      const item = { run: start, signal, drop: () => resolve(null) };
       if (this._running < this.max) start();
-      else this._queue.push({ run: start, signal, drop: () => resolve(null) });
+      else if (front) this._queue.unshift(item);
+      else this._queue.push(item);
     });
   }
 

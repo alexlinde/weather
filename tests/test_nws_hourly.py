@@ -558,11 +558,20 @@ def test_route_british(client, monkeypatch):
     assert d["observed"][1]["precip"] == 2.5
 
 
+def age_grid(seconds):
+    """Make the cached grid expired and *seconds* old."""
+    entry = nws._store["grid:REV_32_101"]
+    entry.expires_at = 0
+    entry.fetched_at = time.time() - seconds
+    return entry
+
+
 def test_route_stale_and_errors(client, monkeypatch):
     state = patch_upstream(monkeypatch, grid=recent_grid())
     assert client.get("/api/weather/hourly", params={"lat": 39.3, "lon": -120.1}).json()["data"]["stale"] is False
-    # Expire the cache and fail upstream: the last good copy is served as stale.
-    nws._store["grid:REV_32_101"].expires_at = 0
+    # Expire the cache (past the revalidate window) and fail upstream: the last
+    # good copy is served as stale.
+    age_grid(nws.GRID_SWR_S + 1)
     state["grid"] = nws.UpstreamError("HTTP 500")
     assert client.get("/api/weather/hourly", params={"lat": 39.3, "lon": -120.1}).json()["data"]["stale"] is True
     # Nothing cached: 502.
@@ -571,6 +580,209 @@ def test_route_stale_and_errors(client, monkeypatch):
     assert r.status_code == 502
     r = client.get("/api/weather/hourly", params={"lat": 39.3, "lon": -120.1, "stationId": "../x"})
     assert r.status_code == 422
+
+
+# ── Stale-while-revalidate (grid) ───────────────────────────────────────────
+
+NEWER = {"updateTime": "2026-12-12T13:00:00+00:00"}
+OLDER = {"updateTime": "2026-12-12T09:00:00+00:00"}
+
+
+@pytest.fixture
+def swr(monkeypatch):
+    """Grid upstream that blocks on a gate; the cache starts with one good copy."""
+
+    class Upstream:
+        calls = 0
+        result = recent_grid() | NEWER
+
+        def __init__(self):
+            self.gate = asyncio.Event()
+
+    def run(scenario):
+        async def main():
+            up = Upstream()
+
+            async def fetch_grid(gp):
+                up.calls += 1
+                await up.gate.wait()
+                if isinstance(up.result, Exception):
+                    raise up.result
+                return up.result
+
+            up.gate.set()
+            up.result = recent_grid()
+            monkeypatch.setattr(nws, "_fetch_grid", fetch_grid)
+            await nws.get_grid(GP)
+            up.gate.clear()
+            up.calls = 0
+            up.result = recent_grid() | NEWER
+            await scenario(up)
+
+        nws.clear_cache()
+        asyncio.run(asyncio.wait_for(main(), 5))
+        nws.clear_cache()
+
+    return run
+
+
+async def finish_refresh(up):
+    [task] = nws._refreshing.values()
+    up.gate.set()
+    await task
+    await asyncio.sleep(0)  # done callbacks
+    assert not nws._refreshing
+
+
+def test_swr_returns_at_once_and_refreshes_once(swr):
+    async def scenario(up):
+        old = age_grid(44 * 60)
+        got = await asyncio.gather(*(nws.get_grid(GP, swr=True) for _ in range(5)))
+        got.append(await nws.get_grid(GP, swr=True))
+        assert all(g == (old.value, old.fetched_at, False) for g in got)
+        assert up.calls == 1                     # one background fetch, still waiting
+        await finish_refresh(up)
+        grid, fetched_at, stale = await nws.get_grid(GP, swr=True)
+        assert grid["updateTime"] == NEWER["updateTime"] and not stale
+        assert fetched_at > old.fetched_at and up.calls == 1
+
+    swr(scenario)
+
+
+@pytest.mark.parametrize("age,kwargs", [
+    (45 * 60 + 1, {"swr": True}),                # too old to show unrefreshed
+    (11 * 60, {}),                               # the poller doesn't opt in
+    (11 * 60, {"swr": True, "force": True}),
+])
+def test_swr_blocks_when_not_allowed(swr, age, kwargs):
+    async def scenario(up):
+        age_grid(age)
+        task = asyncio.create_task(nws.get_grid(GP, **kwargs))
+        await asyncio.sleep(0.01)
+        assert not task.done() and up.calls == 1 and not nws._refreshing
+        up.gate.set()
+        grid, _, stale = await task
+        assert grid["updateTime"] == NEWER["updateTime"] and not stale
+
+    swr(scenario)
+
+
+def test_force_fetches_even_when_fresh(swr):
+    async def scenario(up):
+        up.gate.set()
+        grid, _, _ = await nws.get_grid(GP, force=True)
+        assert up.calls == 1 and grid["updateTime"] == NEWER["updateTime"]
+
+    swr(scenario)
+
+
+@pytest.mark.parametrize("failure", [nws.UpstreamError("HTTP 500"), ValueError("bug")])
+def test_swr_failed_refresh_keeps_the_old_grid(swr, failure, caplog):
+    async def scenario(up):
+        old = age_grid(20 * 60)
+        up.result = failure
+        assert (await nws.get_grid(GP, swr=True))[0] is old.value
+        await finish_refresh(up)                 # doesn't raise
+        assert any("grid:REV_32_101" in r.getMessage() for r in caplog.records)
+        up.result = recent_grid() | NEWER
+        grid, _, stale = await nws.get_grid(GP, swr=True)   # still served, retried
+        assert grid is old.value and not stale
+        await finish_refresh(up)
+        assert up.calls == 2
+        assert (await nws.get_grid(GP, swr=True))[0]["updateTime"] == NEWER["updateTime"]
+
+    swr(scenario)
+
+
+def test_swr_never_goes_back_to_an_older_update_time(swr):
+    async def scenario(up):
+        old = age_grid(20 * 60)
+        up.result = recent_grid() | OLDER
+        await nws.get_grid(GP, swr=True)
+        await finish_refresh(up)
+        assert (await nws.get_grid(GP, swr=True))[0] is old.value and up.calls == 1
+
+    swr(scenario)
+
+
+# ── Observations load alongside the grid ────────────────────────────────────
+
+
+def _hourly(**kw):
+    from backend.weather.routes import hourly
+
+    return hourly(**{"lat": 39.3, "lon": -120.1, "units": "e", "stationId": "KTEST1", **kw})
+
+
+def test_observations_are_fetched_concurrently_with_the_grid(client, monkeypatch):
+    patch_upstream(monkeypatch)
+
+    async def main():
+        grid_started, obs_started = asyncio.Event(), asyncio.Event()
+
+        async def fetch_grid(gp):
+            grid_started.set()
+            await obs_started.wait()             # deadlocks if fetched in sequence
+            return recent_grid()
+
+        async def fetch_obs(station_id, api_key):
+            obs_started.set()
+            await grid_started.wait()
+            return []
+
+        monkeypatch.setattr(nws, "_fetch_grid", fetch_grid)
+        monkeypatch.setattr(nws, "_fetch_observations", fetch_obs)
+        return await asyncio.wait_for(_hourly(), 5)
+
+    res = asyncio.run(main())
+    assert res.covered and res.data.observed == []
+
+
+@pytest.mark.parametrize("obs", ["hangs", "fails"])
+def test_grid_failure_is_502_and_leaves_no_observation_task(client, monkeypatch, obs):
+    from fastapi import HTTPException
+
+    patch_upstream(monkeypatch)
+    cancelled = []
+    unhandled = []
+
+    async def main():
+        asyncio.get_running_loop().set_exception_handler(lambda loop, ctx: unhandled.append(ctx))
+        obs_started = asyncio.Event()
+
+        async def fetch_grid(gp):
+            await obs_started.wait()
+            await asyncio.sleep(0)
+            raise nws.UpstreamError("HTTP 500")
+
+        async def fetch_obs(station_id, api_key):
+            obs_started.set()
+            if obs == "fails":
+                raise nws.UpstreamError("down")
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                cancelled.append(1)
+                raise
+
+        monkeypatch.setattr(nws, "_fetch_grid", fetch_grid)
+        monkeypatch.setattr(nws, "_fetch_observations", fetch_obs)
+        with pytest.raises(HTTPException) as exc:
+            await asyncio.wait_for(_hourly(), 5)
+        assert exc.value.status_code == 502
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    asyncio.run(main())
+    import gc
+
+    gc.collect()  # "exception was never retrieved" is reported on collection
+    assert cancelled == ([1] if obs == "hangs" else []) and not unhandled
+
+
+def test_outside_coverage_fetches_no_observations(client, monkeypatch):
+    patch_upstream(monkeypatch, point=None, records=AssertionError("fetched"))
+    r = client.get("/api/weather/hourly", params={"lat": 51.5, "lon": -0.12, "stationId": "KTEST1"})
+    assert r.status_code == 200 and r.json()["covered"] is False
 
 
 def test_poll_once_refreshes_tracked(client, monkeypatch, tmp_path):

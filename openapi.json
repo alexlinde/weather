@@ -2428,6 +2428,17 @@
             ],
             "title": "Context"
           },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
           "lat": {
             "type": "number",
             "title": "Lat"

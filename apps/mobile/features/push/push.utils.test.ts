@@ -14,7 +14,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 function saved(id: string, name: string, lat: number | null = 40, lon: number | null = -74): SavedLocation {
-  return { id, name, context: null, lat, lon, stationId: null, isHome: false, isCurrent: false };
+  return { id, name, context: null, lat, lon, stationId: null, isHome: false, city: null, isCurrent: false };
 }
 
 describe('toPushLocations', () => {

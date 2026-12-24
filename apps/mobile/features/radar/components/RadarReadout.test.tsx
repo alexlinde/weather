@@ -89,7 +89,7 @@ describe('RadarReadout layout', () => {
 describe('RadarReadout precision', () => {
   it('uses 2-decimal coordinates and 1-decimal distance under 10 mi', async () => {
     useLocationsStore.setState({
-      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, isCurrent: false }],
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, city: null, isCurrent: false }],
       selectedId: 'home',
     });
     defaultRadarReadoutStore.getState().setPin({ lng: -96.4, lat: 35.55 });
@@ -100,7 +100,7 @@ describe('RadarReadout precision', () => {
 
   it('uses whole miles at 10 mi and beyond', async () => {
     useLocationsStore.setState({
-      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, isCurrent: false }],
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, city: null, isCurrent: false }],
       selectedId: 'home',
     });
     defaultRadarReadoutStore.getState().setPin({ lng: -95.5, lat: 35.5 });
@@ -111,7 +111,7 @@ describe('RadarReadout precision', () => {
   it('uses kilometers when units are Metric', async () => {
     useWeatherStore.setState({ units: 'm' });
     useLocationsStore.setState({
-      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, isCurrent: false }],
+      locations: [{ id: 'home', name: 'Home', context: null, lat: 35.5, lon: -96.5, stationId: null, isHome: true, city: null, isCurrent: false }],
       selectedId: 'home',
     });
     defaultRadarReadoutStore.getState().setPin({ lng: -95.5, lat: 35.5 });

@@ -176,6 +176,8 @@ class Expo:
 @pytest.fixture
 def expo(monkeypatch, tmp_path):
     push.reset_store(tmp_path / "push")
+    # register_device prunes by the wall clock: keep it at the alerts' own time.
+    monkeypatch.setattr(push.time, "time", NOW.timestamp)
     mock = Expo()
     monkeypatch.setattr(push, "_client", httpx.AsyncClient(transport=httpx.MockTransport(mock.handler)))
     yield mock
@@ -576,6 +578,232 @@ def test_poll_with_nws_and_expo_errors_does_not_raise(expo, nws):
     assert run(push.poll_once(NOW)) == 0
 
 
+# ── One notification per alert per device ───────────────────────────────────
+
+HOME, NEAR, FAR = "35.100,-97.400", "35.110,-97.400", "39.300,-120.200"
+
+
+def current(lat=35.11, lon=-97.4):
+    """The built-in current location, by default ~1 km from Home."""
+    return loc("current", "Brooklyn", lat, lon)
+
+
+def cabin():
+    return loc("cabin", "Cabin", 39.3, -120.2)
+
+
+def titles(expo):
+    return [m["title"] for m in expo.messages]
+
+
+def poll(nws, now=NOW, **by_point):
+    """One poll with these alerts in effect (home=, near=, far=)."""
+    points = {"home": HOME, "near": NEAR, "far": FAR}
+    nws.by_point = {points[k]: v for k, v in by_point.items()}
+    return run(push.poll_once(now))
+
+
+@pytest.mark.parametrize(
+    "names,expected",
+    [
+        (["Home"], "Home"),
+        (["Home", "Brooklyn"], "Home & Brooklyn"),
+        (["Home", "Brooklyn", "Cabin"], "Home, Brooklyn +1"),
+        (["Home", "Brooklyn", "Cabin", "Work"], "Home, Brooklyn +2"),
+        (["Home", "Home"], "Home"),
+        (["Home", "Brooklyn", "Home"], "Home & Brooklyn"),
+    ],
+)
+def test_format_places(names, expected):
+    assert push.format_places(names) == expected
+
+
+@pytest.mark.parametrize("primed", [True, False])
+def test_alert_covering_two_locations_sends_one_message(expo, nws, primed):
+    run(register(locations=[loc(), current()], primed=primed))
+    tor = pa("tor1", "Tornado Warning")
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    (msg,) = expo.messages
+    assert msg["title"] == "Tornado Warning · Home & Brooklyn"
+    assert msg["data"] == {"alertId": "tor1", "locationId": "home"}
+    assert {k[1] for k in push.get_store().sent} == {"home", "current"}
+    assert all(l["primed"] for l in push.get_store().devices[TOKEN]["locations"])
+    assert poll(nws, home=[tor], near=[tor]) == 0
+
+
+def test_merged_message_follows_stored_order_and_counts_the_rest(expo, nws):
+    run(register(locations=[current(), cabin(), loc()], primed=True))
+    tor = pa("tor1", "Tornado Warning")
+    assert poll(nws, home=[tor], near=[tor], far=[tor]) == 1
+    (msg,) = expo.messages
+    assert msg["title"] == "Tornado Warning · Brooklyn, Cabin +1"
+    assert msg["data"]["locationId"] == "current"
+
+
+def test_same_name_is_printed_once(expo, nws):
+    run(register(locations=[loc(), loc("home2", "Home", lat=35.11)], primed=True))
+    tor = pa("tor1", "Tornado Warning")
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    assert titles(expo) == ["Tornado Warning · Home"]
+
+
+def test_different_alerts_are_not_merged(expo, nws):
+    run(register(locations=[loc(), current()], primed=True))
+    assert poll(nws, home=[pa("a", "Flood Warning")], near=[pa("b", "Flood Warning")]) == 2
+    assert sorted(titles(expo)) == ["Flood Warning · Brooklyn", "Flood Warning · Home"]
+
+
+def test_location_entering_a_sent_alert_is_silent(expo, nws):
+    tor = pa("tor1", "Tornado Warning")
+    run(register(locations=[loc(), current(39.3, -120.2)], primed=True))
+    assert poll(nws, home=[tor]) == 1
+    # The current location moves into the area, then another location is added there.
+    run(register(locations=[loc(), current()]))
+    assert poll(nws, home=[tor], near=[tor]) == 0
+    run(register(locations=[loc(), current(), loc("work", "Work", lat=35.11)]))
+    assert poll(nws, home=[tor], near=[tor]) == 0
+    assert {k[1] for k in push.get_store().sent} == {"home", "current", "work"}
+
+
+def test_location_entering_an_update_of_a_sent_alert_is_silent(expo, nws):
+    run(register(locations=[loc(), current()], primed=True))
+    assert poll(nws, home=[pa("svr1", "Severe Thunderstorm Warning")]) == 1
+    svr2 = pa("svr2", "Severe Thunderstorm Warning", references=["svr1"])
+    assert poll(nws, near=[svr2]) == 0
+
+
+def test_escalation_covering_two_locations_notifies_once(expo, nws):
+    run(register(locations=[loc(), current()], primed=True))
+    assert poll(nws, home=[pa("svr1", "Severe Thunderstorm Warning")]) == 1
+    # Brooklyn has no record of the chain: the escalation is judged for the device.
+    tor = pa("tor2", "Tornado Warning", references=["svr1"])
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    assert titles(expo)[-1] == "Tornado Warning · Home & Brooklyn"
+    assert poll(nws, home=[tor], near=[tor]) == 0
+    tor3 = pa("tor3", "Tornado Warning", references=["tor2"])
+    assert poll(nws, home=[tor3], near=[tor3]) == 0
+
+
+@pytest.mark.parametrize("refs", [["w2"], ["w2", "w1"]])
+@pytest.mark.parametrize("event", ["Tornado Watch", "Tornado Warning"])
+def test_silent_update_carries_told_along_the_chain(expo, nws, tmp_path, event, refs):
+    run(register(locations=[loc(), current(), cabin()], primed=True))
+    assert poll(nws, home=[pa("w1", event)]) == 1
+    w2 = pa("w2", event, references=["w1"])
+    assert poll(nws, home=[w2]) == 0
+    push.reset_store(tmp_path / "push")  # told-ness survives a restart
+    # Another location comes under the silent update itself ...
+    assert poll(nws, home=[w2], near=[w2]) == 0
+    # ... and a third one only under its next update.
+    assert poll(nws, far=[pa("w3", event, references=refs)]) == 0
+    # A real escalation still gets through, once.
+    worse = pa("w4", event, references=["w3"], parameters={"tornadoDamageThreat": "CATASTROPHIC"})
+    assert poll(nws, home=[worse], far=[worse]) == 1
+
+
+def test_silently_primed_watch_still_notifies_when_it_covers_home(expo, nws):
+    run(register(primed=True))
+    run(register(locations=[loc(), current()]))  # Brooklyn is new: not primed
+    watch = pa("toa", "Tornado Watch")
+    assert poll(nws, near=[watch]) == 0
+    assert push.get_store().sent[(TOKEN, "current", "toa")].notified is False
+    # The first notification names every location covered, Brooklyn included.
+    assert poll(nws, home=[watch], near=[watch]) == 1
+    assert titles(expo) == ["Tornado Watch · Home & Brooklyn"]
+    assert push.get_store().sent[(TOKEN, "current", "toa")].notified is True
+    assert poll(nws, home=[watch], near=[watch]) == 0
+
+
+def test_update_of_silently_primed_watch_notifies_for_home(expo, nws):
+    run(register(primed=True))
+    run(register(locations=[loc(), current()]))
+    assert poll(nws, near=[pa("toa", "Tornado Watch")]) == 0
+    toa2 = pa("toa2", "Tornado Watch", references=["toa"])
+    assert poll(nws, near=[toa2]) == 0  # suppressed update of an untold watch
+    assert push.get_store().sent[(TOKEN, "current", "toa2")].notified is False
+    assert poll(nws, home=[pa("toa3", "Tornado Watch", references=["toa2"])]) == 1
+
+
+def test_failed_merged_message_commits_nothing_and_is_retried(expo, nws):
+    # Home is primed, Brooklyn is not: its watch would be primed silently alone.
+    run(register(primed=True))
+    run(register(locations=[loc(), current()]))
+    watch = pa("toa", "Tornado Watch")
+    expo.fail = True
+    assert poll(nws, home=[watch], near=[watch]) == 0
+    store = push.get_store()
+    assert store.sent == {}
+    assert [l["primed"] for l in store.devices[TOKEN]["locations"]] == [True, False]
+    expo.fail = False
+    assert poll(nws, home=[watch], near=[watch]) == 1
+    assert titles(expo) == ["Tornado Watch · Home & Brooklyn"]
+    assert all(l["primed"] for l in store.devices[TOKEN]["locations"])
+    assert poll(nws, home=[watch], near=[watch]) == 0
+
+
+def test_silent_update_of_a_failed_message_is_not_recorded(expo, nws):
+    # Points are cached separately: Brooklyn can already show the update of the
+    # alert Home still shows. The older one is decided first, whatever the order.
+    run(register(locations=[current(), loc()], primed=True))
+    old = pa("svr1", "Severe Thunderstorm Warning", sent="2026-12-11T16:00:00-06:00")
+    new = pa("svr2", "Severe Thunderstorm Warning", sent="2026-12-11T22:05:00Z", references=["svr1"])
+    expo.fail = True
+    assert poll(nws, home=[old], near=[new]) == 0
+    assert push.get_store().sent == {}  # else svr2 would never be sent
+    expo.fail = False
+    assert poll(nws, home=[old], near=[new]) == 1
+    assert [m["data"]["alertId"] for m in expo.messages] == ["svr1"]
+    assert poll(nws, home=[new], near=[new]) == 0
+
+
+def test_removing_a_covered_location_does_not_resend(expo, nws):
+    run(register(locations=[loc(), current()], primed=True))
+    tor = pa("tor1", "Tornado Warning")
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    run(register(locations=[current()]))
+    assert {k[1] for k in push.get_store().sent} == {"current"}
+    assert poll(nws, near=[tor]) == 0
+    # Told-ness lives on in Brooklyn's record: adding Home back is silent too.
+    run(register(locations=[loc(), current()]))
+    assert poll(nws, home=[tor], near=[tor]) == 0
+
+
+def test_devices_are_independent(expo, nws):
+    tor = pa("tor1", "Tornado Warning")
+    run(register(TOKEN, [loc(), current()], primed=True))
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    run(register(TOKEN2, [loc(), current()], primed=True))
+    assert poll(nws, home=[tor], near=[tor]) == 1
+    assert [m["to"] for m in expo.messages] == [TOKEN, TOKEN2]
+
+
+def test_old_sent_file(expo, nws, tmp_path):
+    """Before told-ness was carried, silent updates were saved as notified=False."""
+    run(register(locations=[loc(), current(), cabin()], primed=True))
+
+    def rec(loc_id, alert_id, event, **notified):
+        state = AlertState.of(event, {}).to_json()
+        return {"token": TOKEN, "locationId": loc_id, "alertId": alert_id, "state": state, "until": END.timestamp(), **notified}
+
+    sent = [
+        # The production duplicate: one alert recorded as sent at both locations.
+        rec("home", "dup", "Flood Warning", notified=True),
+        rec("current", "dup", "Flood Warning", notified=True),
+        rec("home", "svr2", "Severe Thunderstorm Warning", notified=False),  # update of a sent one
+        rec("home", "toa", "Tornado Watch", notified=False),  # silently primed
+        rec("home", "older", "Wind Advisory"),  # no flag at all
+    ]
+    (tmp_path / "push" / "sent.json").write_text(json.dumps({"version": 1, "sent": sent}))
+    store = push.reset_store(tmp_path / "push")
+    assert {k[2]: r.notified for k, r in store.sent.items()} == {
+        "dup": True, "svr2": True, "toa": False, "older": True,
+    }
+    dup = pa("dup", "Flood Warning")
+    svr3 = pa("svr3", "Severe Thunderstorm Warning", references=["svr2"])
+    assert poll(nws, home=[dup], near=[dup, svr3], far=[dup]) == 0
+    assert poll(nws, far=[pa("toa", "Tornado Watch")]) == 1
+
+
 # ── Test endpoint ────────────────────────────────────────────────────────────
 
 
@@ -602,3 +830,66 @@ def test_test_push_rate_limited(client, monkeypatch):
     reg(client)
     codes = [client.post("/api/push/test", json={"token": TOKEN}).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+# ── Expiry ───────────────────────────────────────────────────────────────────
+
+
+async def _seen(days_ago: float, token=TOKEN):
+    await register(token=token)
+    push.get_store().devices[token]["updatedAt"] = push._iso(NOW - timedelta(days=days_ago))
+
+
+def _expire(at=NOW):
+    return run(push.expire_devices(at))
+
+
+def test_expiry_leaves_recent_devices_alone(expo):
+    run(_seen(82))
+    assert _expire() == set()
+    assert expo.messages == [] and TOKEN in push.get_store().devices
+
+
+def test_expiry_notice_once_then_removal(expo):
+    run(_seen(83))
+    assert _expire() == set()
+    assert [m["title"] for m in expo.messages] == ["Weather alerts are about to stop"]
+    _expire(NOW + timedelta(days=6))
+    assert len(expo.messages) == 1 and TOKEN in push.get_store().devices
+    assert _expire(NOW + timedelta(days=7)) == {TOKEN}
+    assert push.get_store().devices == {} and len(expo.messages) == 1
+    assert json.loads(push.get_store().devices_path.read_text())["devices"] == {}
+
+
+def test_expiry_long_silent_device_still_gets_the_full_notice(expo):
+    run(_seen(200))
+    assert _expire() == set()
+    assert _expire(NOW + timedelta(days=6)) == set()
+    assert _expire(NOW + timedelta(days=7)) == {TOKEN}
+
+
+def test_expiry_registering_after_the_notice_keeps_the_device(expo):
+    run(_seen(85))
+    _expire()
+    run(register())
+    assert "expiryNoticeAt" not in push.get_store().devices[TOKEN]
+    push.get_store().devices[TOKEN]["updatedAt"] = push._iso(NOW)
+    assert _expire(NOW + timedelta(days=10)) == set()
+    assert len(expo.messages) == 1
+
+
+@pytest.mark.parametrize("failure", ["transport", "ticket"])
+def test_expiry_failed_notice_is_retried_and_never_expires_unwarned(expo, failure):
+    run(_seen(120))
+    accept = expo.ticket_for
+    if failure == "transport":
+        expo.fail = True
+    else:
+        expo.ticket_for = lambda m: {"status": "error", "details": {"error": "MessageRateExceeded"}}
+    assert _expire() == set()
+    assert _expire(NOW + timedelta(days=30)) == set()
+    assert "expiryNoticeAt" not in push.get_store().devices[TOKEN]
+    expo.fail, expo.ticket_for = False, accept
+    assert _expire(NOW + timedelta(days=30)) == set()
+    assert "expiryNoticeAt" in push.get_store().devices[TOKEN]
+    assert _expire(NOW + timedelta(days=37)) == {TOKEN}

@@ -820,6 +820,8 @@ export interface components {
             name: string;
             /** Context */
             context?: string | null;
+            /** City */
+            city?: string | null;
             /** Lat */
             lat: number;
             /** Lon */

@@ -37,6 +37,11 @@ Disk: 2.5–3.5 KB per issuance, ~24–48 issuances a day → ~2–5 MB per loca
 ~15–25 KB per station per month. Retention `FORECAST_LOG_RETENTION_DAYS` (400 days, pruned daily);
 at most 100 cells and 100 stations tracked.
 
+Freshness: `/api/weather/hourly` caches a grid for 10 min. Past that, a grid fetched less than 45 min ago
+is returned at once (`stale: false`, `fetchedAt` tells its age) while one background task refreshes it
+(and logs a new issuance); older, the request waits for api.weather.gov. The poller always waits for the
+real fetch. Station observations load concurrently with the grid.
+
 Gaps: logging only covers cells / stations someone opened in the app in the last 7 days, and only
 while the backend runs (a restart loses nothing on disk; the poller resumes from `tracked.json`). The
 PWS hourly feed covers 7 days, so an outage under a week is back-filled for observations, not for

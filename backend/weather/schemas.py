@@ -81,6 +81,8 @@ class CurrentObservationResponse(BaseModel):
 class LocationResult(BaseModel):
     name: str
     context: Optional[str] = None
+    # The city itself: ``name`` is often a neighborhood or street.
+    city: Optional[str] = None
     lat: float
     lon: float
     timezone: Optional[str] = None

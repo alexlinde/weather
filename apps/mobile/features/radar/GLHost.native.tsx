@@ -12,6 +12,7 @@ import { Renderer } from 'expo-three';
 import type * as THREE from 'three';
 
 import type { GLHostProps } from './glHostTypes';
+import { quietPixelStorei } from './glPixelStorei';
 
 export function GLHost({ onCreated, onResize, style }: GLHostProps) {
   // expo-gl resizes the drawing buffer on layout (GLView.layoutSubviews); the renderer and camera must
@@ -38,6 +39,7 @@ export function GLHost({ onCreated, onResize, style }: GLHostProps) {
         const width = bufW / pixelRatio;
         const height = bufH / pixelRatio;
 
+        quietPixelStorei(gl);
         const renderer = new Renderer({ gl, alpha: true }) as unknown as THREE.WebGLRenderer;
         renderer.setSize(bufW, bufH, false);
 

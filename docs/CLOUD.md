@@ -176,8 +176,8 @@ The `data/` directory persists across container rebuilds since it's a bind mount
 
 ## Push alerts and nowcast
 
-- Push: a 60 s poller in the app container sends via Expo push (`PUSH_POLLER=0` disables it). Set `PUSH_TIME_SENSITIVE=1` only after the iOS app has the time-sensitive notifications entitlement. Push needs an EAS device build; see `CLAUDE.md`.
-- Nowcast: the first request after each new radar frame builds motion fields (four dense CONUS composites, ~400 MB transient) under a pipeline decode slot, so it shares the decode memory budget with the pipeline. Count this against the VM memory (see Memory & Swap).
+- Push: a 60 s poller in the app container sends via Expo push (`PUSH_POLLER=0` disables it). A device gets at most one notification per alert, naming every saved location it covers; updates notify again only if they escalate (rules: `backend/push.py` docstring). A device whose app hasn't been opened for 90 days is removed, at least 7 days after an "open Wx" notice was sent to it; the app re-registers on launch, and at most daily on return to the foreground. Set `PUSH_TIME_SENSITIVE=1` only after the iOS app has the time-sensitive notifications entitlement. Push needs an EAS device build; see `CLAUDE.md`.
+- Nowcast: after each new radar frame a background thread (`nowcast.warm`) builds motion fields (four dense CONUS composites, ~400 MB transient) under a pipeline decode slot, so it shares the decode memory budget with the pipeline. Count this against the VM memory (see Memory & Swap).
 
 ## TLS / HTTPS
 
@@ -209,12 +209,12 @@ Per frame, the sparse CSR grids cost 8 bytes per cell with echo, so memory scale
 
 Until 2026-12-14 the caches were bounded by entry count only. The frame cache (30 frames) alone reached **~4.4 GB** on an active day, the atlas tile cache up to 1 GB, and glibc kept **~2 GB of freed memory** in its per-thread arenas (the many decode / download / request threads each grow an arena of freed numpy buffers, which RSS never gives back). That OOM-killed the app at 6.7 GB on the 8 GB VM. Fixes:
 
-1. **Byte budgets** for every in-memory cache (env, MB): `TILT_CACHE_MB` (frames, default **1536**), `TILE_CACHE_MB` (atlas tiles, **256**), `COMPOSITE_TILE_CACHE_MB` (2D tiles, **192**), `OVERVIEW_CACHE_MB` (**96**). The old count variables still work as an extra cap (`TILT_CACHE_SIZE` default 30; `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE` unset by default).
-2. **Lazy display levels.** Only 3D / volume atlas tiles read the 8 display-level grids (60 % of a frame), so a frame-cache miss loads only the composite and products, and under the byte budget the display grids of the least recently used frames are dropped before whole frames. The 2D data of ~20–25 frames stays in memory on an active day (all 30 on a quiet one). Startup (pre-render, motion) therefore loads 2D data only, which removed the ~4 GB jump right after a restart.
-3. **Tile caches first.** Tile endpoints look a tile up with the current revs from the timestamps list before touching the frame, so cached tiles never pull a frame into memory.
+1. **Byte budgets** for every in-memory cache (env, MB): `TILT_CACHE_MB` (frames, default **3072**; 1536 until 2026-12-24), `TILE_CACHE_MB` (atlas tiles, **256**), `COMPOSITE_TILE_CACHE_MB` (2D tiles, **192**), `OVERVIEW_CACHE_MB` (**96**). The old count variables still work as an extra cap (`TILT_CACHE_SIZE` default 30; `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE` unset by default).
+2. **Lazy display levels.** Only 3D / volume atlas tiles read the 8 display-level grids (60 % of a frame), so a frame-cache miss loads only the composite and products, and under the byte budget the display grids of the least recently used frames are dropped before whole frames. The 2D data of all 30 loop frames stays in memory on an active day (only 18 fitted in the former 1536 MB on 2026-12-24). Startup (pre-render, motion) therefore loads 2D data only, which removed the ~4 GB jump right after a restart.
+3. **Tile caches first.** Tile and overview endpoints look their entry up with the current revs from the timestamps list before touching the frame, so cached ones never pull a frame into memory. Reflectivity overviews are pre-rendered and stored gzipped (~10 MB for 30 frames).
 4. **glibc malloc** (`Dockerfile`): `MALLOC_ARENA_MAX=2` and `MALLOC_MMAP_THRESHOLD_=1048576` (every allocation of 1 MB or more is its own mmap and goes back to the OS when freed), plus `malloc_trim(0)` after the seed and after each refresh that built a frame (`main.release_free_memory`).
 
-### Measured (2026-12-14, active day)
+### Measured (2026-12-14, active day, `TILT_CACHE_MB=1536`)
 
 Local Docker container from the runtime image (`python:3.15-slim`, glibc), `--cpus 2 --memory 7g` to mirror the VM; RSS sampled every 5 s from `/proc/self/status`, cache bytes from the caches themselves, `mallinfo2()` for heap in use vs free. "Load" = a synthetic client fetching 7,175 tiles across the last 30 frames (composite z5/z6, atlas z5/z7, all products, overviews, nowcast) twice, 8 concurrent.
 
@@ -228,7 +228,7 @@ Local Docker container from the runtime image (`python:3.15-slim`, glibc), `--cp
 
 Same warm restart + load, isolating the malloc settings (with the cache fixes): glibc defaults: peak 4.9 GB, HWM 6.0 GB, steady 4.5 GB (2.2 GB of it free heap); `MALLOC_ARENA_MAX=2`: peak 4.0 GB, HWM 4.6 GB, steady 3.4 GB; plus `malloc_trim`: steady 2.8 GB after the first trim; plus `MALLOC_MMAP_THRESHOLD_=1MB`: steady 2.3 GB, free heap ~0.1 GB. The fixed mmap threshold cost ~5–10 % of tile throughput under saturating load (2 vCPU); frame builds were unchanged (~11 s per frame).
 
-Budget on an active day: frame cache ≤ 1.5 GB + tile caches ≤ 0.55 GB + runtime ~0.3 GB ≈ 2.4 GB steady; refresh builds, product decodes and nowcast motion add 1.5–2 GB transient. So steady state stays under ~3 GB and peaks under ~5 GB, ~5 GB below the container cap. To trade memory for fewer disk loads, raise `TILT_CACHE_MB` (each 2D frame is ~60 MB on an active day); keep peak + headroom under the 10 GB cap.
+Budget on an active day (calculated, not yet measured at 3072): frame cache ≤ 3.0 GB + tile caches ≤ 0.55 GB + runtime ~0.3 GB ≈ 3.9 GB steady; refresh builds, product decodes and nowcast motion add 1.5–2 GB transient, so peaks stay around 6 GB, ~4 GB below the container cap. (Cross-check: the measured high-water mark under load, 4.3 GB at 1536, plus 1.5 GB = 5.8 GB.) A 2D frame was ~60 MB on 2026-12-14 and ~87 MB on 2026-12-24 (30 frames ≈ 2.6 GB); if days get heavier, raise `TILT_CACHE_MB` only while peak + headroom stays under the 10 GB cap.
 
 Check on the VM: `sudo docker stats --no-stream`; OOM history: `sudo dmesg -T | grep -i "killed process"` and `sudo docker inspect weather-app-1 --format '{{.State.OOMKilled}} {{.RestartCount}}'`.
 

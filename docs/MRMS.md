@@ -103,7 +103,7 @@ Products are **not** part of the build: they are attached to the published frame
 
 1. List all 33 levels for the last `count × 2 min + 10 min` and cluster the keys into frames.
 2. Run `_sync_frames` oldest-first: frames already on disk with a composite and no late levels are skipped, so a restart only fetches what's new. Legacy frames are upgraded.
-3. Pre-render z=4 composite tiles for the 30 most recent frames (CONUS default viewport: 8 tiles × ~5 ms).
+3. Warm the nowcast (`nowcast.start_warm`, own thread), then pre-render the reflectivity overviews (factors 8 and 4) and z=4 composite tiles (CONUS default viewport: 8 tiles × ~5 ms) of the 30 most recent frames, newest first.
 4. Compute motion fields for consecutive frame pairs from the stored composites.
 5. Attach products to the published frames (`sync_products`, below).
 
@@ -113,7 +113,7 @@ In `DEV_MODE`, `warm_from_disk()` does the same offline from the raw cache (no S
 
 1. **Discover**: list every level for the last 30 min (`StartAfter`; 33 small requests).
 2. **Build / rebuild**: build frames that are complete or past the 4-min timeout, and rebuild frames with late levels (see *Stamps and completeness*).
-3. **Pre-render** z=4 composite tiles for built frames.
+3. **Warm / pre-render**: warm the nowcast in its own thread, pre-render overviews and z=4 composite tiles for built and rebuilt frames. The frames are already published by then.
 4. **Motion**: compute motion fields for new or invalidated pairs.
 5. **Products**: start `sync_products` in a background thread unless one is already running (`start_product_sync`).
 6. **Purge**: remove frame grids older than 3 hours, raw GRIB2 older than 1 hour (`RAW_MAX_AGE_H`), and trim to 60 frames.
@@ -125,10 +125,10 @@ Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while 
 **ConusTiltCache (`cache.py`):**
 - Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR | None, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
 - RAM per frame scales with the echo (CSR = 8 bytes per non-zero cell). Measured on an active day (2026-12-14, composite nnz ~3.4 M): **~145 MB per frame**: display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE 12, VIL 11, echo tops 7, rotation 0.8, MESH ~0). A quiet frame is ~19 MB.
-- Bounded by bytes (`TILT_CACHE_MB`, default 1536) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the 3D / volume atlas tiles, so they are **lazy**: a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (~20–25 frames on an active day at the default budget, all 30 on a quiet one).
+- Bounded by bytes (`TILT_CACHE_MB`, default 3072) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the 3D / volume atlas tiles, so they are **lazy**: a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (all 30 frames at the default budget, even at the ~87 MB per 2D frame of 2026-12-24).
 - `put` replaces the entry when a frame is rebuilt (a rebuilt frame keeps its products); `set_product` attaches or replaces one product; misses fall back to disk
 
-**Tile caches (`tiles.py`):** `composite_tile_cache` (`COMPOSITE_TILE_CACHE_MB`, default 192 MB of 64 KB tiles; holds the 2D tiles of every product), `raw_tile_cache` (atlas, `TILE_CACHE_MB`, default 256 MB of 512 KB tiles) and `overview_cache` (`OVERVIEW_CACHE_MB`, default 96). Byte-bounded LRUs (the `*_SIZE` variables add an optional entry cap). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer (charged only a per-entry overhead). The tile endpoints look the tile up first with the current revs from the timestamps list, so a cached tile is served without loading its frame.
+**Tile caches (`tiles.py`):** `composite_tile_cache` (`COMPOSITE_TILE_CACHE_MB`, default 192 MB of 64 KB tiles; holds the 2D tiles of every product), `raw_tile_cache` (atlas, `TILE_CACHE_MB`, default 256 MB of 512 KB tiles) and `overview_cache` (`OVERVIEW_CACHE_MB`, default 96; gzipped rasters with their `X-*` headers). Byte-bounded LRUs (the `*_SIZE` variables add an optional entry cap). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer (charged only a per-entry overhead). The tile and overview endpoints look their entry up first with the current revs from the timestamps list, so a cached tile or overview is served without loading its frame.
 
 **On-disk (`disk_cache.py`):**
 - `data/raw/{level}/`: raw `.grib2.gz` from S3 for all 33 levels (~11 MB per frame on a quiet day, ~45 MB on an active one (2026-12-14); 1 h retention ≈ 30 frames: 330 MB – 1.4 GB in steady state, about twice that for the first hour after a full 60-frame seed, because retention is by file mtime). Used for late-level rebuilds, composite carry-forward and offline DEV rebuilds.
@@ -215,7 +215,7 @@ Measured on a local 10-frame seed (2026-12-09, active weather):
 
 ## Tile Rendering (`tiles.py`)
 
-Tiles are rendered on demand from the sparse grids and served as **raw single-channel uint8** (`application/octet-stream`, gzip via middleware, `Cache-Control: public, max-age=3600, immutable`). They upload straight into an R8 `DataTexture` on web and native. There is no PNG path.
+Tiles are rendered on demand from the sparse grids and served as **raw single-channel uint8** (`application/octet-stream`, gzip level 6 via middleware, `Cache-Control: public, max-age=3600, immutable`). They upload straight into an R8 `DataTexture` on web and native. There is no PNG path.
 
 | Endpoint | Payload | Used by |
 |---|---|---|
@@ -234,12 +234,14 @@ Render cost: composite ~5 ms per z4 tile (~1 ms at z5+); atlas ~30 ms per z4 til
 
 ### Overview (low-resolution full-CONUS composite)
 
-`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~15 ms). It uses the same uint8 encoding as the tiles (the product's codec for `?product=`) and is cached per `(ts, product, rev, factor)`.
+`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~20 ms at 4 M cells). It uses the same uint8 encoding as the tiles (the product's codec for `?product=`) and is cached per `(ts, product, rev, factor)`.
+
+The client requests the whole loop's overviews (~29) at once on open, so the reflectivity ones are pre-rendered (both factors, ~10 MB for 30 frames; other products on demand). They are stored gzipped (level 6) and sent as is with `Content-Encoding: gzip`, or decompressed for a client that doesn't accept gzip. Concurrent identical misses render once (`overview_lock`).
 
 | factor | resolution | raster | raw | gzip (storm stamp 20261208-224842) | 30 frames on GPU |
 |---|---|---|---|---|---|
-| 8 (mobile) | 0.08° ≈ 6–9 km | 875×438 | 374 KB | 18 KB | ≈ 11.5 MB |
-| 4 (desktop) | 0.04° ≈ 3–4.5 km | 1750×875 | 1.5 MB | 56 KB | ≈ 46 MB |
+| 8 (mobile) | 0.08° ≈ 6–9 km | 875×438 | 374 KB | 18 KB (~78 KB on 2026-12-24) | ≈ 11.5 MB |
+| 4 (desktop) | 0.04° ≈ 3–4.5 km | 1750×875 | 1.5 MB | 56 KB (~264 KB) | ≈ 46 MB |
 
 Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 keeps mobile within its ~15 MB overview budget and is only ~2× magnified at z5.
 
@@ -281,7 +283,7 @@ The value is sampled from bytes already on the client, with no extra request and
 
 ### Overview fallback (composite mode)
 
-On every `/timestamps` update the client loads the newest frame's overview first, then the rest of the loop. Overviews are R8 textures, one per frame. They are disposed when their frame leaves the loop or is rebuilt with a new rev, and count toward the texture budget: mobile ≈ 29 MB of tiles + 11.5 MB of overviews.
+On every `/timestamps` update the client loads the newest frame's overview at once, then the rest of the loop when the on-screen tiles have settled (10 s at the latest), 3 at a time, newest first. Overviews are R8 textures, one per frame. They are disposed when their frame leaves the loop or is rebuilt with a new rev, and count toward the texture budget: mobile ≈ 29 MB of tiles + 11.5 MB of overviews.
 
 - A tile mesh whose composite texture for the current frame isn't loaded renders from the overview instead (`u_useOverview`). It samples by converting the fragment's Mercator position to lon/lat, since the overview is a regular lat/lon grid, and keeps the same motion-advected interpolation between frames A and B.
 - A full-CONUS background mesh renders the overview everywhere **outside** the visible tile set: it discards inside `u_excludeRect`, the Mercator rect of the tile meshes. So each screen area is drawn by exactly one mesh and nothing is alpha-blended twice.
@@ -446,6 +448,8 @@ The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 
 2. **Trajectory.** From the point, trace upstream through the motion field in 1-minute midpoint steps, resampling the field each step so curved flow bends the path.
 3. **Neighbourhood.** Sample a disc around the upstream point of radius 2 + 0.3 * t km (max 20 km); representative dBZ = 75th percentile of the disc (no echo counts as dry); probability = fraction of the disc at or above 20 dBZ (15 dBZ for snow).
 4. **Precip type.** `PrecipFlag_00.00` is fetched in `nowcast.py` (own one-entry cache, not in the product registry) and sampled along the trajectory (5 km radius, near-term leads only).
+
+**Warm-up.** `warm()` builds the model and fetches PrecipFlag in a background thread as soon as a seed or refresh has built frames, so requests find both ready; a request arriving meanwhile waits on the same locks. If PrecipFlag isn't published yet it looks again every `FLAG_RETRY_S` (60 s), up to 3 tries, while the frame is the newest.
 
 **Why motion is recomputed.** The stored per-frame motion fields (2-min pairs, used for animation) come from block matching on 8x-subsampled data. Before sub-pixel refinement (motion algorithm v2) they moved in whole 0.08 deg steps per frame, about 4 km/min: only 0 or ~4 km/min was resolvable, and in the hindcast they scored no better than no motion at all. Matching over 10-30 min baselines resolves speeds finely and averages out frame-to-frame noise, so the nowcast still uses its own longer baselines (now also sub-pixel refined); the 2-min fields have not been re-tested as a nowcast input.
 

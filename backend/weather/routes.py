@@ -180,24 +180,33 @@ async def hourly(
         return HourlyForecastResponse(covered=False)
     except nws.UpstreamError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    try:
-        grid, fetched_at, stale = await nws.get_grid(gp)
-    except nws.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    await forecast_log.touch(gp, stationId)
 
     tz = nws.resolve_tz(gp.time_zone)
     since = (time.time() // 3600) * 3600 - nws.PAST_HOURS * 3600
-
     observed = None
     observed_stale = False
+
+    # The station's history loads alongside the grid.
     key = os.getenv("WU_API_KEY", "")
+    obs_task = None
     if stationId is not None and key:
+        obs_task = asyncio.create_task(nws.get_observations(stationId, key))
+    try:
         try:
-            records, _, observed_stale = await nws.get_observations(stationId, key)
-            observed = nws.observed_hours(records, units, tz, since)
-        except nws.UpstreamError:
-            observed = None  # the chart shows the forecast alone
+            grid, fetched_at, stale = await nws.get_grid(gp, swr=True)
+        except nws.UpstreamError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        await forecast_log.touch(gp, stationId)
+        if obs_task is not None:
+            try:
+                records, _, observed_stale = await obs_task
+                observed = nws.observed_hours(records, units, tz, since)
+            except nws.UpstreamError:
+                observed = None  # the chart shows the forecast alone
+    finally:
+        if obs_task is not None:  # no-op unless we are leaving early (grid failed)
+            obs_task.cancel()
+            await asyncio.gather(obs_task, return_exceptions=True)
 
     return HourlyForecastResponse(
         covered=True,

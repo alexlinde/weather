@@ -22,6 +22,9 @@ import {
 
 export const PUSH_STORAGE_KEY = 'weather.push';
 
+/** Register again after this long even if nothing changed: the backend expires devices it hasn't heard from (90 days). */
+export const PUSH_RENEW_MS = 24 * 60 * 60 * 1000;
+
 /** Why push can't be used at all on this build/device, or null if it can. */
 export type PushUnavailable = 'unsupported' | 'no-project' | 'not-device';
 
@@ -48,12 +51,14 @@ export interface PushState extends PersistedPush {
   testError: string | null;
   /** Locations signature last registered with the backend this session. */
   syncedSignature: string | null;
+  /** When that was (epoch ms; this session). */
+  syncedAt: number;
 
   /** Switch on: ask for permission, get the token, register all saved locations. */
   enable: () => Promise<void>;
   /** Switch off: unregister (best effort) and forget the token. */
   disable: () => Promise<void>;
-  /** Re-register if enabled and the locations (or token) changed. Never prompts. */
+  /** Re-register if enabled and the locations (or token) changed, or after `PUSH_RENEW_MS`. Never prompts. */
   sync: () => Promise<void>;
   sendTest: () => Promise<void>;
 }
@@ -97,7 +102,8 @@ export const usePushStore = create<PushState>()(
           const signature = pushSignature(locations);
           const prev = get();
           if (!prev.enabled) return; // switched off meanwhile
-          if (prev.token === token && prev.syncedSignature === signature && wasEnabled) {
+          const fresh = Date.now() - prev.syncedAt < PUSH_RENEW_MS;
+          if (prev.token === token && prev.syncedSignature === signature && wasEnabled && fresh) {
             set({ status: 'enabled' });
             return;
           }
@@ -109,7 +115,7 @@ export const usePushStore = create<PushState>()(
           if (prev.token && prev.token !== token) {
             void unregisterPush(prev.token).catch(() => undefined);
           }
-          set({ token, status: 'enabled', error: null, syncedSignature: signature });
+          set({ token, status: 'enabled', error: null, syncedSignature: signature, syncedAt: Date.now() });
         } catch (err) {
           // Keep `enabled`: a transient failure is retried on the next sync.
           set({ status: 'error', error: message(err), syncedSignature: null });
@@ -145,6 +151,7 @@ export const usePushStore = create<PushState>()(
         testState: 'idle',
         testError: null,
         syncedSignature: null,
+        syncedAt: 0,
 
         enable: async () => {
           set({ enabled: true, testState: 'idle', testError: null });

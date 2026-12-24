@@ -72,6 +72,10 @@ const RADAR_NUM_BANDS = 8;
 const COMPOSITE_KEEP_IN_ATLAS_MODE = 64;
 /** Concurrent radar tile fetches (atlas tiles are 512 KB). */
 const MAX_TILE_REQUESTS = { mobile: 6, desktop: 12 } as const;
+/** Concurrent overview fetches, the newest frame's aside. */
+const MAX_OVERVIEW_REQUESTS = 3;
+/** The loop's other overviews start this long after the newest one's at the latest, whatever the tiles do. */
+export const OVERVIEW_REST_MAX_WAIT_MS = 10_000;
 
 /**
  * Textures a cache has disposed. A material still pointing at one would make
@@ -471,15 +475,34 @@ interface OverviewEntry {
   lu: number;
 }
 
+/** `now`: outside the limiter; `front`: the next free slot; `queue`: in turn. */
+type OverviewPriority = 'now' | 'front' | 'queue';
+
+interface OverviewLoad {
+  promise: Promise<OverviewEntry | null>;
+  ctrl: AbortController;
+}
+
 /** One low-res overview texture per frame; disposed when its frame leaves the loop. */
 class OverviewTextureCache {
   private _textures = new Map<string, OverviewEntry>();
-  private _loading = new Map<string, Promise<OverviewEntry | null>>();
+  /** Queued and in-flight loads. */
+  private _loading = new Map<string, OverviewLoad>();
   private _product: ProductId = REFLECTIVITY;
+  private _limiter = new RequestLimiter(MAX_OVERVIEW_REQUESTS);
 
   constructor(
     private _opts: { apiBase: string; factor: number; onLoad: () => void; maxTextures: number },
   ) {}
+
+  /** Abort queued and in-flight loads (all, or those `drop` selects); they can be requested again at once. */
+  abortLoads(drop: (key: string) => boolean = () => true): void {
+    for (const [k, l] of this._loading) {
+      if (!drop(k)) continue;
+      this._loading.delete(k);
+      l.ctrl.abort();
+    }
+  }
 
   /** Switch product; drops the previous product's overviews. */
   setProduct(product: ProductId): void {
@@ -529,27 +552,39 @@ class OverviewTextureCache {
     return v === undefined ? null : v;
   }
 
-  async load(frame: FrameRef): Promise<OverviewEntry | null> {
+  async load(frame: FrameRef, priority: OverviewPriority = 'queue'): Promise<OverviewEntry | null> {
     const ref = productFrameRef(frame, this._product);
     const k = this.key(frame);
     if (!ref || k == null) return null;
     const existing = this._textures.get(k);
     if (existing) return existing;
     const inflight = this._loading.get(k);
-    if (inflight) return inflight;
-    const p = this._doLoad(k, ref);
-    this._loading.set(k, p);
+    if (inflight) {
+      if (priority !== 'queue') this._limiter.prioritize(inflight.ctrl.signal);
+      return inflight.promise;
+    }
+    const ctrl = new AbortController();
+    const load: OverviewLoad = { ctrl, promise: this._doLoad(k, ref, ctrl.signal, priority) };
+    this._loading.set(k, load);
     try {
-      return await p;
+      return await load.promise;
     } finally {
-      this._loading.delete(k);
+      // Not if it was aborted and requested again meanwhile.
+      if (this._loading.get(k) === load) this._loading.delete(k);
     }
   }
 
-  private async _doLoad(k: string, frame: FrameRef): Promise<OverviewEntry | null> {
+  private async _doLoad(
+    k: string,
+    frame: FrameRef,
+    signal: AbortSignal,
+    priority: OverviewPriority,
+  ): Promise<OverviewEntry | null> {
     const product = this._product;
-    const o = await loadOverviewTexels(this._opts.apiBase, frame, this._opts.factor, product);
-    if (!o || product !== this._product) return null;
+    const fetchTexels = () => loadOverviewTexels(this._opts.apiBase, frame, this._opts.factor, product, signal);
+    const o = await (priority === 'now' ? fetchTexels() : this._limiter.run(fetchTexels, signal, priority === 'front'));
+    // Aborted: product switch, frame out of the loop, disposed.
+    if (!o || signal.aborted) return null;
     const tex = new THREE.DataTexture(o.data, o.width, o.height, THREE.RedFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
@@ -571,13 +606,14 @@ class OverviewTextureCache {
     this._evict();
   }
 
-  /** Dispose overviews of frames no longer in the loop (or superseded revs). */
+  /** Dispose overviews of frames no longer in the loop (or superseded revs), and abort their loads. */
   retain(frames: readonly FrameRef[]): void {
     const keys = new Set<string>();
     for (const f of frames) {
       const k = this.key(f);
       if (k != null) keys.add(k);
     }
+    this.abortLoads((k) => !keys.has(k));
     for (const [k, e] of this._textures) {
       if (!keys.has(k)) {
         disposeTexture(e.t);
@@ -596,6 +632,7 @@ class OverviewTextureCache {
   }
 
   clear(): void {
+    this.abortLoads();
     for (const [, e] of this._textures) disposeTexture(e.t);
     this._textures.clear();
   }
@@ -639,7 +676,16 @@ export class RadarScene {
   private _overviewCache: OverviewTextureCache;
   /** Full-CONUS background mesh drawing the overview outside the tile set. */
   private _overviewMesh: THREE.Mesh | null = null;
+  /** Frames whose overviews were requested (or are held in `_overviewRest`); '' = none. */
   private _overviewPrefetchKey = '';
+  /** The loop's other overviews, held back until the on-screen tiles have settled. */
+  private _overviewRest: {
+    frames: TimestampEntry[];
+    /** `ensureTextures` calls in progress since. */
+    waiting: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  private _disposed = false;
   private _motionCache: MotionTextureCache;
   private _motionBounds = new THREE.Vector4(-130, 20, -60, 55);
   private _maxDispDeg = 0.5;
@@ -843,12 +889,13 @@ export class RadarScene {
     this._productLutTex?.dispose();
     this._productLutTex = next ? this._buildProductLutTexture(next) : null;
     this._compositeCache.setProduct(this.productId);
+    this._cancelOverviewPrefetch();
     this._overviewCache.setProduct(this.productId);
-    this._overviewPrefetchKey = '';
     // Fresh meshes: the old ones still reference the previous product's tiles.
     this._clearMeshes();
     this._rebuildMeshes();
     this._prefetchOverviews();
+    this._loadOnScreenOverview();
     this._requestRepaint();
     this._onDataLoaded?.();
   }
@@ -871,20 +918,57 @@ export class RadarScene {
     this._prefetchOverviews();
   }
 
-  /** Composite mode: newest frame's overview first, then the rest of the loop. */
+  /** Whether a frame has an overview of the active product. */
+  private _overviewExists(e: TimestampEntry | undefined): e is TimestampEntry {
+    return !!e?.timestamp && e.has_composite !== false && this._compositeCache.available(e);
+  }
+
+  /**
+   * Composite mode: the newest frame's overview now; the rest of the loop once
+   * the on-screen tiles have settled (`ensureTextures`), or after
+   * `OVERVIEW_REST_MAX_WAIT_MS`, so they don't compete with the visible tiles.
+   */
   private _prefetchOverviews(): void {
-    if (this._mode !== 'composite') return;
-    const frames = this._timestamps.filter(
-      (e) => e.timestamp && e.has_composite !== false && this._compositeCache.available(e),
-    );
-    if (!frames.length) return;
+    if (this._disposed || this._mode !== 'composite') return;
+    const frames = this._timestamps.filter((e) => this._overviewExists(e));
+    if (!frames.length) {
+      this._cancelOverviewPrefetch();
+      return;
+    }
     const key = frames.map((f) => this._overviewCache.key(f)).join(',');
     if (key === this._overviewPrefetchKey) return;
     this._overviewPrefetchKey = key;
-    const newest = frames[frames.length - 1];
-    void this._overviewCache.load(newest).then(() => {
-      for (let i = frames.length - 2; i >= 0; i--) void this._overviewCache.load(frames[i]);
-    });
+    void this._overviewCache.load(frames[frames.length - 1], 'now');
+    if (this._overviewRest) clearTimeout(this._overviewRest.timer);
+    this._overviewRest = {
+      frames: frames.slice(0, -1).reverse(),
+      waiting: 0,
+      timer: setTimeout(() => this._startOverviewRest(), OVERVIEW_REST_MAX_WAIT_MS),
+    };
+  }
+
+  /** Queue the held-back overviews, newest first. */
+  private _startOverviewRest(): void {
+    const rest = this._overviewRest;
+    if (!rest) return;
+    clearTimeout(rest.timer);
+    this._overviewRest = null;
+    for (const f of rest.frames) void this._overviewCache.load(f);
+  }
+
+  /** Drop held-back, queued and in-flight overview loads; the next `_prefetchOverviews` starts over. */
+  private _cancelOverviewPrefetch(): void {
+    if (this._overviewRest) clearTimeout(this._overviewRest.timer);
+    this._overviewRest = null;
+    this._overviewPrefetchKey = '';
+    this._overviewCache.abortLoads();
+  }
+
+  /** The frame on screen doesn't wait for its turn in the overview queue. */
+  private _loadOnScreenOverview(): void {
+    if (this._disposed || this._mode !== 'composite') return;
+    const f = this._timestamps[this._frameA];
+    if (this._overviewExists(f)) void this._overviewCache.load(f, 'front');
   }
 
   /** Whether the current frame's overview is loaded (composite mode). */
@@ -954,7 +1038,10 @@ export class RadarScene {
     this._frameA = frameA;
     this._frameB = frameB;
     this._timeMix = mix;
-    if (framesChanged) this._pinOnScreen();
+    if (framesChanged) {
+      this._pinOnScreen();
+      this._loadOnScreenOverview();
+    }
     this._requestRepaint();
   }
 
@@ -1007,7 +1094,10 @@ export class RadarScene {
     }
     this._updateTileCacheSize();
     this._pinOnScreen();
+    // 3D / volume doesn't draw overviews: leave the network to the atlas tiles.
+    if (mode !== 'composite') this._cancelOverviewPrefetch();
     this._prefetchOverviews();
+    this._loadOnScreenOverview();
     this._rebuildMeshes();
     this._requestRepaint();
   }
@@ -1140,7 +1230,17 @@ export class RadarScene {
         if (distinctB) promises.push(this._tileCache.load(fB, z, x, y));
       }
     }
-    await Promise.all(promises);
+    // Loaded, failed or aborted: the last call in progress releases the other overviews.
+    const rest = this._overviewRest;
+    if (rest) rest.waiting += 1;
+    try {
+      await Promise.all(promises);
+    } finally {
+      if (rest) {
+        rest.waiting -= 1;
+        if (rest.waiting === 0 && rest === this._overviewRest) this._startOverviewRest();
+      }
+    }
   }
 
   prefetchFrames(startIdx: number, count: number): void {
@@ -1233,6 +1333,8 @@ export class RadarScene {
   }
 
   dispose(): void {
+    this._disposed = true;
+    this._cancelOverviewPrefetch();
     this._compositeCache.clear();
     this._atlasCache.clear();
     this._overviewCache.clear();

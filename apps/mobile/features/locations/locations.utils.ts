@@ -1,3 +1,10 @@
+import type { SavedLocation } from './locations.store';
+
+/** What a location is called on screen: the city for the current location once known, else its name. */
+export function displayName(location: Pick<SavedLocation, 'name' | 'city' | 'isCurrent'>): string {
+  return (location.isCurrent && location.city) || location.name;
+}
+
 /** "just now" (< 1 min), "N min ago", "N h ago". Future/invalid times read as "just now". */
 export function formatUpdatedAgo(observationEpoch: number | null | undefined, nowMs: number): string | null {
   if (observationEpoch === null || observationEpoch === undefined || !Number.isFinite(observationEpoch)) {

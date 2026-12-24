@@ -1,8 +1,19 @@
 import { describe, it, expect } from '@jest/globals';
-import { distanceKm, formatCoords, formatUpdatedAgo, placeText } from './locations.utils';
+import { displayName, distanceKm, formatCoords, formatUpdatedAgo, placeText } from './locations.utils';
 
 const NOW = 1_700_000_000_000;
 const ago = (sec: number) => NOW / 1000 - sec;
+
+describe('displayName', () => {
+  it('is the city for the current location once known, else the name', () => {
+    expect(displayName({ name: 'Current location', city: 'Truckee', isCurrent: true })).toBe('Truckee');
+    expect(displayName({ name: 'Current location', city: null, isCurrent: true })).toBe('Current location');
+  });
+  it('is always the own name of home and added locations', () => {
+    expect(displayName({ name: 'Cabin', city: null, isCurrent: false })).toBe('Cabin');
+    expect(displayName({ name: 'Cabin', city: 'Truckee', isCurrent: false })).toBe('Cabin');
+  });
+});
 
 describe('formatUpdatedAgo', () => {
   it('returns null when unknown', () => {

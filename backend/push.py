@@ -11,19 +11,33 @@ and responses that never echo stored data.
 
 Poller (started from the app lifespan, every ``PUSH_POLL_INTERVAL_S``):
 distinct locations (rounded to 3 decimals, shared across devices) are looked
-up through ``alerts.point_alerts`` (sharing its 60 s cache). For every device
-x location x qualifying alert (``push_rules.qualifies``) not yet sent, one
-notification goes out. Dedupe records (token, location id, alert id) live in
-``DATA_DIR/push/sent.json`` and are pruned a day after the alert ends.
+up through ``alerts.point_alerts`` (sharing its 60 s cache). Each qualifying
+alert (``push_rules.qualifies``) is then decided once per device, over all of the
+device's locations it covers:
 
-- Updates: an alert whose ``references`` include an id already recorded for
-  that device/location is an update. It only notifies if it escalated
-  (``push_rules.escalated``); otherwise it is recorded silently.
-- First poll for a newly registered device/location: active *warnings* are
-  sent once; watches/advisories already in effect are recorded silently.
+- At most one notification per alert per device. It names every location the
+  alert covers ("Tornado Warning · Home & Brooklyn"); its ``data.locationId`` is
+  the first of them in the device's stored order.
+- Once a device has been told about an alert, neither that alert nor an update of
+  it (an alert whose ``references`` include it) notifies again at any location,
+  including one that enters the area later, unless it escalated
+  (``push_rules.escalated``) beyond what the device was told.
+- First poll for a newly registered (or moved) location: active *warnings* are
+  sent; watches/advisories already in effect are recorded silently. A silent
+  record does not count as told: the same watch still notifies when it covers
+  another, already primed location.
+- Dedupe records (token, location id, alert id) live in ``DATA_DIR/push/sent.json``
+  and are pruned a day after the alert ends, or when their location is removed.
+  Every covered location gets a record. ``notified`` means the device has been told
+  about the alert *or one it updates*, so silent updates carry it along the chain.
 - Tickets: ``DeviceNotRegistered`` removes the device. Receipts are fetched
   ``RECEIPT_DELAY_S`` later (in-memory; lost on restart, which is harmless).
-- A failed send (network/HTTP error) is not recorded, so the next poll retries.
+- Expiry: the app re-registers on launch (and on return to the foreground, at most
+  daily), which renews ``updatedAt``. A device silent for ``DEVICE_EXPIRY`` is removed,
+  never less than ``EXPIRY_NOTICE`` after an "open Wx" notice was sent to it. Opening
+  the app later registers it again.
+- A failed send (network/HTTP error) is not recorded for any location it names,
+  so the next poll retries the same message.
   Per-message errors other than DeviceNotRegistered are logged and recorded as
   sent (no retry loops on e.g. MessageTooBig).
 
@@ -47,6 +61,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import reduce
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -75,6 +90,8 @@ RECEIPT_MAX_AGE_S = 24 * 3600
 SENT_GRACE = timedelta(days=1)
 SENT_DEFAULT_TTL = timedelta(days=2)  # alerts without ends/expires
 HEADLINE_MAX = 160
+DEVICE_EXPIRY = timedelta(days=90)  # without a registration (app never opened)
+EXPIRY_NOTICE = timedelta(days=7)  # the notice goes out this long before
 
 TOKEN_RE = re.compile(r"^Expo(nent)?PushToken\[[A-Za-z0-9_\-]{8,128}\]$")
 LOCATION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
@@ -206,6 +223,8 @@ SentKey = tuple[str, str, str]  # (token, location id, alert id)
 class SentRecord:
     state: AlertState
     until: float  # epoch seconds; prune after
+    # The device has been told about this alert or one it updates. False only for
+    # watches/advisories recorded silently while priming (and their updates).
     notified: bool
 
 
@@ -247,10 +266,14 @@ class PushStore:
         for r in (raw.get("sent") if isinstance(raw, dict) else None) or []:
             try:
                 key = (str(r["token"]), str(r["locationId"]), str(r["alertId"]))
+                state = AlertState.from_json(r.get("state") or {})
                 self.sent[key] = SentRecord(
-                    state=AlertState.from_json(r.get("state") or {}),
+                    state=state,
                     until=float(r["until"]),
-                    notified=bool(r.get("notified", True)),
+                    # Older files have notified=False on silent updates of a sent
+                    # alert. Warnings are never first recorded silently, so a
+                    # warning-level record always belongs to a chain that was sent.
+                    notified=bool(r.get("notified", True)) or is_warning(state.event),
                 )
             except (KeyError, TypeError, ValueError):
                 continue
@@ -436,17 +459,29 @@ def _trim(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def format_places(names: list[str]) -> str:
+    """'Home', 'Home & Brooklyn', 'Home, Brooklyn +1'; repeated names count once."""
+    names = list(dict.fromkeys(names))
+    if len(names) <= 2:
+        return " & ".join(names)
+    return f"{names[0]}, {names[1]} +{len(names) - 2}"
+
+
 def build_message(
-    token: str, location: dict[str, Any], alert: nws.PointAlert, now: Optional[datetime] = None
+    token: str,
+    locations: list[dict[str, Any]],
+    alert: nws.PointAlert,
+    now: Optional[datetime] = None,
 ) -> dict[str, Any]:
+    """One message for *alert* at all of *locations* (the device's stored order)."""
     warning = is_warning(alert.event)
     headline = _trim(alert.headline or alert.event, HEADLINE_MAX)
     until = format_until(alert, now)
     msg: dict[str, Any] = {
         "to": token,
-        "title": f"{alert.event} · {location['name']}",
+        "title": f"{alert.event} · {format_places([loc['name'] for loc in locations])}",
         "body": f"{headline} ({until})" if until else headline,
-        "data": {"alertId": alert.id, "locationId": location["id"]},
+        "data": {"alertId": alert.id, "locationId": locations[0]["id"]},
         "sound": "default",
         "priority": "high" if warning else "default",
     }
@@ -467,36 +502,45 @@ def _record_until(alert: nws.PointAlert, now: datetime) -> float:
 # ── Decisions ───────────────────────────────────────────────────────────────
 
 
+# One device's records by (location id, alert id).
+DeviceRecords = dict[tuple[str, str], SentRecord]
+
+
+@dataclass(frozen=True)
+class Decision:
+    notify: bool
+    state: AlertState
+    told: bool  # recorded as SentRecord.notified
+
+
 def decide(
-    store: PushStore,
-    token: str,
-    location: dict[str, Any],
-    alert: nws.PointAlert,
-    pending: Optional[dict[SentKey, SentRecord]] = None,
-) -> tuple[bool, Optional[AlertState]]:
-    """(notify, state to record). (False, None) = already handled.
+    known: DeviceRecords, locations: list[dict[str, Any]], alert: nws.PointAlert
+) -> Optional[Decision]:
+    """Decide *alert* for one device, given all its *locations* the alert covers.
 
-    *pending* holds records decided earlier in the same poll (not yet committed).
+    The decision is recorded for every one of them. None = already handled.
     """
-    loc_id = location["id"]
-    pending = pending or {}
-
-    def known(alert_id: str) -> Optional[SentRecord]:
-        key = (token, loc_id, alert_id)
-        return pending.get(key) or store.sent.get(key)
-
-    if known(alert.id) is not None:
-        return False, None
+    if all((loc["id"], alert.id) in known for loc in locations):
+        return None
     current = AlertState.of(alert.event, alert.parameters.model_dump())
-    prior = [rec.state for rec in (known(r) for r in alert.references) if rec is not None]
-    if prior:
-        base = prior[0]
-        for s in prior[1:]:
-            base = base.merge(s)
-        return escalated(base, current), base.merge(current)
-    if not location.get("primed"):
-        return is_warning(alert.event), current
-    return True, current
+    chain = {alert.id, *alert.references}
+    prior = [(loc_id, rec) for (loc_id, alert_id), rec in known.items() if alert_id in chain]
+
+    told = [rec.state for _, rec in prior if rec.notified]
+    if told:
+        base = reduce(AlertState.merge, told)
+        return Decision(escalated(base, current), base.merge(current), told=True)
+
+    def is_news(loc: dict[str, Any]) -> bool:
+        seen = [rec.state for loc_id, rec in prior if loc_id == loc["id"]]
+        if seen:  # recorded silently here before
+            return escalated(reduce(AlertState.merge, seen), current)
+        return bool(loc.get("primed")) or is_warning(alert.event)
+
+    if any(is_news(loc) for loc in locations):
+        return Decision(True, current, told=True)
+    silent = [rec.state for _, rec in prior]
+    return Decision(False, reduce(AlertState.merge, silent, current), told=False)
 
 
 # ── Expo transport ──────────────────────────────────────────────────────────
@@ -611,7 +655,81 @@ async def check_receipts(now: Optional[float] = None) -> set[str]:
     return removed
 
 
+# ── Expiry ──────────────────────────────────────────────────────────────────
+
+
+def _expiry_message(token: str) -> dict[str, Any]:
+    return {
+        "to": token,
+        "title": "Weather alerts are about to stop",
+        "body": "You haven't opened Wx in a while. Open it to keep getting weather alerts.",
+        "data": {"expiry": True},
+        "sound": "default",
+        "priority": "default",
+    }
+
+
+async def expire_devices(now: Optional[datetime] = None) -> set[str]:
+    """Remove devices silent for ``DEVICE_EXPIRY``, after a notice. Returns removed tokens.
+
+    ``expiryNoticeAt`` is stored on the device once Expo accepted the notice; a
+    registration replaces the device entry and so clears it.
+    """
+    now = now or _utcnow()
+    store = get_store()
+    expired: set[str] = set()
+    to_notify: dict[str, str] = {}  # token -> the updatedAt judged
+    async with store.lock:
+        for token, d in store.devices.items():
+            seen = _parse_time(d.get("updatedAt"))
+            if seen is None:
+                continue
+            noticed = _parse_time(d.get("expiryNoticeAt"))
+            if noticed is None:
+                if now - seen >= DEVICE_EXPIRY - EXPIRY_NOTICE:
+                    to_notify[token] = d["updatedAt"]
+            elif now - seen >= DEVICE_EXPIRY and now - noticed >= EXPIRY_NOTICE:
+                expired.add(token)
+        for token in expired:
+            store.remove_device(token)
+        if expired:
+            store.save_devices()
+            store.save_sent()
+            logger.info("Removed %d device(s) not seen for %d days", len(expired), DEVICE_EXPIRY.days)
+    if not to_notify:
+        return expired
+
+    messages = [_expiry_message(t) for t in to_notify]
+    tickets = await send_messages(messages)
+    async with store.lock:
+        for msg, ticket in zip(messages, tickets):
+            d = store.devices.get(msg["to"])
+            accepted = ticket is not None and _ticket_error(ticket) is None
+            # Not if the send failed (retried next poll) or the app registered meanwhile.
+            if accepted and d is not None and d["updatedAt"] == to_notify[msg["to"]]:
+                d["expiryNoticeAt"] = _iso(now)
+        store.save_devices()
+    await handle_tickets(messages, tickets)
+    return expired
+
+
 # ── Poller ──────────────────────────────────────────────────────────────────
+
+
+def _alerts_by_coverage(
+    locations: list[dict[str, Any]], fetched: dict[str, list[nws.PointAlert]]
+) -> list[tuple[nws.PointAlert, list[dict[str, Any]]]]:
+    """Each alert with the locations it covers (in the given order).
+
+    Oldest alert first: points are cached separately, so one location can still
+    show an alert that another location already shows the update of.
+    """
+    by_id: dict[str, tuple[nws.PointAlert, list[dict[str, Any]]]] = {}
+    for loc in locations:
+        for alert in fetched.get(_point_key(loc["lat"], loc["lon"]), []):
+            by_id.setdefault(alert.id, (alert, []))[1].append(loc)
+    epoch = datetime.fromtimestamp(0, timezone.utc)
+    return sorted(by_id.values(), key=lambda item: _parse_time(item[0].sent) or epoch)
 
 
 async def poll_once(now: Optional[datetime] = None) -> int:
@@ -625,23 +743,18 @@ async def poll_once(now: Optional[datetime] = None) -> int:
     if not snapshot:
         return 0
 
-    groups: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
-    for token, locs in snapshot.items():
-        for loc in locs:
-            groups[_point_key(loc["lat"], loc["lon"])].append((token, loc))
-
     messages: list[dict[str, Any]] = []
-    # Per message: dedupe records to commit once Expo accepted it.
-    msg_records: list[list[tuple[SentKey, SentRecord]]] = []
-    silent: list[tuple[SentKey, SentRecord]] = []
-    # (token, location id) -> indexes of its messages; primed once all are sent.
-    to_prime: dict[tuple[str, str], list[int]] = {}
-    decided: dict[SentKey, SentRecord] = {}
+    # Records to commit, each with the indexes of the messages it relies on: its
+    # own, or for a silent update the unsent ones it follows from.
+    records: list[tuple[SentKey, SentRecord, set[int]]] = []
+    # (token, location id) -> messages it relies on; primed once all are sent.
+    to_prime: dict[tuple[str, str], set[int]] = {}
 
     # Look up each distinct point outside the lock (network); a failed point is
     # skipped this round (and its unprimed locations stay unprimed).
     fetched: dict[str, list[nws.PointAlert]] = {}
-    for key in groups:
+    points = [_point_key(loc["lat"], loc["lon"]) for locs in snapshot.values() for loc in locs]
+    for key in dict.fromkeys(points):
         lat, lon = (float(v) for v in key.split(","))
         try:
             res = await nws.point_alerts(lat=lat, lon=lon)
@@ -651,41 +764,42 @@ async def poll_once(now: Optional[datetime] = None) -> int:
         fetched[key] = [a for a in res.alerts if qualifies(a.event, a.severity)]
 
     async with store.lock:
-        for key, candidates in fetched.items():
-            for token, loc in groups[key]:
-                if token not in store.devices:
-                    continue  # unregistered meanwhile
-                idxs: list[int] = []
-                for alert in candidates:
-                    notify, state = decide(store, token, loc, alert, decided)
-                    if state is None:
-                        continue
-                    sk = (token, loc["id"], alert.id)
-                    rec = SentRecord(state=state, until=_record_until(alert, now), notified=notify)
-                    decided[sk] = rec
-                    if notify:
-                        idxs.append(len(messages))
-                        messages.append(build_message(token, loc, alert, now))
-                        msg_records.append([(sk, rec)])
-                    else:
-                        silent.append((sk, rec))
-                if not loc.get("primed"):
-                    to_prime[(token, loc["id"])] = idxs
+        for token, locs in snapshot.items():
+            if token not in store.devices:
+                continue  # unregistered meanwhile
+            known = {(k[1], k[2]): rec for k, rec in store.sent.items() if k[0] == token}
+            relies_on: dict[str, set[int]] = {}  # alert id -> messages, this poll
+            for loc in locs:
+                if not loc.get("primed") and _point_key(loc["lat"], loc["lon"]) in fetched:
+                    to_prime[(token, loc["id"])] = set()
+            for alert, covered in _alerts_by_coverage(locs, fetched):
+                decision = decide(known, covered, alert)
+                if decision is None:
+                    continue
+                if decision.notify:
+                    needs = {len(messages)}
+                    messages.append(build_message(token, covered, alert, now))
+                else:
+                    needs = set().union(*(relies_on.get(r, set()) for r in alert.references))
+                relies_on[alert.id] = needs
+                rec = SentRecord(decision.state, _record_until(alert, now), decision.told)
+                for loc in covered:
+                    known[(loc["id"], alert.id)] = rec
+                    records.append(((token, loc["id"], alert.id), rec, needs))
+                    if (token, loc["id"]) in to_prime:
+                        to_prime[(token, loc["id"])] |= needs
 
     tickets = await send_messages(messages) if messages else []
+    # Messages whose batch failed: nothing that relies on them is committed, so
+    # the next poll decides (and sends) the same again.
+    failed = {i for i, ticket in enumerate(tickets) if ticket is None}
 
     async with store.lock:
-        for sk, rec in silent:
-            if sk[0] in store.devices:
-                store.sent.setdefault(sk, rec)
-        for i, records in enumerate(msg_records):
-            if tickets[i] is None:
-                continue  # batch failed: retry next poll
-            for sk, rec in records:
-                if sk[0] in store.devices:
-                    store.sent[sk] = rec
-        for (token, loc_id), idxs in to_prime.items():
-            if any(tickets[i] is None for i in idxs):
+        for sk, rec, needs in records:
+            if sk[0] in store.devices and not needs & failed:
+                store.sent[sk] = rec
+        for (token, loc_id), needs in to_prime.items():
+            if needs & failed:
                 continue
             for loc in store.devices.get(token, {}).get("locations", []):
                 if loc["id"] == loc_id:
@@ -718,6 +832,12 @@ async def run_poller(stop: asyncio.Event, interval: Optional[float] = None) -> N
             raise
         except Exception:  # noqa: BLE001
             logger.exception("Push receipts check failed")
+        try:
+            await expire_devices()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Push device expiry failed")
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval)
         except asyncio.TimeoutError:

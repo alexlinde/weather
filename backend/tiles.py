@@ -17,10 +17,15 @@ Colorisation, compositing and smoothing happen on the GPU.
 
 from __future__ import annotations
 
+import contextlib
+import gzip
 import math
 import os
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator, Sized
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
@@ -38,7 +43,7 @@ def _env_int(name: str, default: int | None) -> int | None:
 
 # Tile caches are bounded by bytes (``*_MB``); the old entry-count variables
 # (``*_SIZE``) still work as an optional extra cap. Atlas tiles are 512 KB,
-# composite / product tiles 64 KB, overviews 0.4–1.5 MB.
+# composite / product tiles 64 KB, overviews (stored gzipped) ~80–260 KB.
 _TILE_CACHE_MB = _env_int("TILE_CACHE_MB", 256)
 _COMPOSITE_TILE_CACHE_MB = _env_int("COMPOSITE_TILE_CACHE_MB", 192)
 _OVERVIEW_CACHE_MB = _env_int("OVERVIEW_CACHE_MB", 96)
@@ -78,11 +83,11 @@ class TileCache:
     def __init__(self, max_size: int | None = None, max_bytes: int | None = None) -> None:
         self._max = max_size
         self._max_bytes = max_bytes
-        self._data: OrderedDict[tuple, bytes] = OrderedDict()
+        self._data: OrderedDict[tuple, Any] = OrderedDict()
         self._bytes = 0
         self._lock = threading.Lock()
 
-    def _cost(self, value: bytes) -> int:
+    def _cost(self, value: Sized) -> int:
         if value is _EMPTY_ATLAS_RAW or value is _EMPTY_COMPOSITE_RAW:
             return self.ENTRY_OVERHEAD
         return len(value) + self.ENTRY_OVERHEAD
@@ -91,14 +96,14 @@ class TileCache:
         _, v = self._data.popitem(last=False)
         self._bytes -= self._cost(v)
 
-    def get(self, key: tuple) -> bytes | None:
+    def get(self, key: tuple) -> Any | None:
         with self._lock:
             if key in self._data:
                 self._data.move_to_end(key)
                 return self._data[key]
             return None
 
-    def put(self, key: tuple, value: bytes) -> None:
+    def put(self, key: tuple, value: Sized) -> None:
         with self._lock:
             if key in self._data:
                 self._data.move_to_end(key)
@@ -374,12 +379,12 @@ def overview_from_composite(
     csr = composite.tocsr()
     if csr.nnz == 0:
         return out
-    rows = np.repeat(np.arange(nj, dtype=np.int64), np.diff(csr.indptr))
-    cols = csr.indices.astype(np.int64)
+    # Flat indices: ufunc.at has a fast path for one 1-D index array.
+    row_start = np.arange(nj, dtype=np.int32) // factor * out.shape[1]
+    idx = np.repeat(row_start, np.diff(csr.indptr)) + csr.indices // factor
     data = csr.data
     keep = data != 0
-    enc = codec.encode(data[keep])
-    np.maximum.at(out, (rows[keep] // factor, cols[keep] // factor), enc)
+    np.maximum.at(out.reshape(-1), idx[keep], codec.encode(data[keep]))
     return out
 
 
@@ -403,6 +408,56 @@ def overview_bounds(metadata: dict, factor: int, shape: tuple[int, int]) -> dict
     }
 
 
+GZIP_LEVEL = 6  # level 9 costs 5-8x the CPU for ~1 % smaller radar rasters
+
+
+@dataclass(frozen=True)
+class Overview:
+    """A rendered overview: gzipped raster + the ``X-*`` headers describing it,
+    so a cached one is served without its frame."""
+
+    gz: bytes
+    headers: dict[str, str]
+
+    def __len__(self) -> int:  # cost in the TileCache
+        return len(self.gz)
+
+
+def render_overview(grid: sp.csr_matrix, metadata: dict, codec: Codec, factor: int) -> Overview:
+    raster = overview_from_composite(grid, factor, codec)
+    b = overview_bounds(metadata, factor, raster.shape)
+    return Overview(
+        gz=gzip.compress(raster.tobytes(), GZIP_LEVEL, mtime=0),
+        headers={
+            "X-Width": str(raster.shape[1]),
+            "X-Height": str(raster.shape[0]),
+            "X-North": f"{b['north']:.6f}",
+            "X-South": f"{b['south']:.6f}",
+            "X-West": f"{b['west']:.6f}",
+            "X-East": f"{b['east']:.6f}",
+        },
+    )
+
+
+# Keyed (timestamp, product, rev, factor); values are Overview.
 overview_cache = TileCache(
     max_size=_env_int("OVERVIEW_CACHE_SIZE", None), max_bytes=_mb(_OVERVIEW_CACHE_MB),
 )
+
+_overview_locks: dict[tuple, threading.Lock] = {}
+_overview_locks_guard = threading.Lock()
+
+
+@contextlib.contextmanager
+def overview_lock(timestamp: str, product: str, factor: int) -> Iterator[None]:
+    """Held while loading the frame and rendering one overview, so concurrent
+    identical misses do the work once. Re-check the cache once inside."""
+    key = (timestamp, product, factor)
+    with _overview_locks_guard:
+        lock = _overview_locks.setdefault(key, threading.Lock())
+    try:
+        with lock:
+            yield
+    finally:
+        with _overview_locks_guard:
+            _overview_locks.pop(key, None)  # waiters keep their reference

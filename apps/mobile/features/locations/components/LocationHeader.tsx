@@ -7,9 +7,13 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { DURATION, EASING, useMotionOK } from '../../../shared/ui/motion';
 
 import { Icon } from '../../../shared/ui/Icon';
+import { CURRENT_LOCATION_NAME } from '../locations.store';
 
 interface LocationHeaderProps {
+  /** Shown name (`displayName`: the city for the current location). */
   name: string;
+  /** The device location is selected: marked with the icon of its row in the Locations list. */
+  isCurrent?: boolean;
   /** Active alerts at the location; the pill shows only when > 0. */
   alertCount?: number;
   /** Color of the most important alert (data color, from alerts.utils). */
@@ -47,6 +51,7 @@ function PillChevron({ expanded }: { expanded: boolean }) {
  */
 export function LocationHeader({
   name,
+  isCurrent = false,
   alertCount = 0,
   alertColor,
   alertRowsMax = 2,
@@ -64,6 +69,8 @@ export function LocationHeader({
       {expandable && <PillChevron expanded={alertsExpanded} />}
     </>
   );
+  // "Truckee, current location"; just the name while the city is unknown.
+  const spokenName = isCurrent && name !== CURRENT_LOCATION_NAME ? `${name}, current location` : name;
   const plural = alertCount === 1 ? '' : 's';
   return (
     <View className="h-11 flex-row items-center pl-4 pr-1" testID={testID}>
@@ -71,9 +78,14 @@ export function LocationHeader({
         onPress={() => router.push('/locations')}
         className="min-h-[44px] flex-1 flex-row items-center gap-1"
         accessibilityRole="button"
-        accessibilityLabel={`${name}. Switch location`}
+        accessibilityLabel={`${spokenName}. Switch location`}
         testID="location-header-switcher"
       >
+        {isCurrent && (
+          <View testID="location-header-current-icon">
+            <Icon name="crosshairs-gps" size={16} role="accent" />
+          </View>
+        )}
         <DenseText className="shrink text-title font-semibold text-text-1" numberOfLines={1} testID="location-header-name">
           {name}
         </DenseText>

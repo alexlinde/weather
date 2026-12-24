@@ -95,7 +95,7 @@ distance; km in metric). Exceptions only where a unit is customary regardless of
 reverse-geocode API and UI (`LocationHeader` on the dashboard, `LocationsScreen`, shown by the
 `app/locations.tsx` modal: saved list, check on the selected one, "+ Add location" search). Two built-ins, never deletable:
 home (first) and "Current location" (second; device location via `expo-location`, always automatic, coordinates rewritten only
-on a ≥ 1 km move, permission asked only when it is selected). First run opens `/welcome` (`features/onboarding/`: set home from
+on a ≥ 1 km move, permission asked only when it is selected; the dashboard header shows its city, `LocationResult.city`). First run opens `/welcome` (`features/onboarding/`: set home from
 GPS or an address search, nearest reporting station pinned; Skip keeps the default); Settings → Home location reopens it. Settings
 (appearance, units, push alerts, help) are a separate sheet: `features/settings/` `SettingsScreen`, `app/settings.tsx`, opened by the header gear. The weather store is keyed per location (`byLocation`);
 components read the selected one through `useSelectedLocationWeather`.
@@ -162,8 +162,8 @@ observations. Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
 ## NWS hourly + forecast log
 
 `GET /api/weather/hourly?lat=&lon=&units=e|m|h[&stationId=]` (`backend/weather/nws.py`): api.weather.gov
-`/points` (cached 3 days, misses 1 day) → `/gridpoints/{office}/{x},{y}` (10 min cache, shared in-flight
-fetch, stale fallback, never replaced by an older `updateTime`), expanded to one entry per hour from 24 h
+`/points` (cached 3 days, misses 1 day) → `/gridpoints/{office}/{x},{y}` (10 min cache, then served up to
+45 min old while one background task refreshes it; shared in-flight fetch, stale fallback, never replaced by an older `updateTime`), expanded to one entry per hour from 24 h
 ago to the grid's end (~7 days). State fields take the value of the period containing the hour; QPF and
 snowfall are spread evenly over their period (the issued periods are returned too: `precipPeriods`,
 `snowPeriods`). `covered: false` outside NWS coverage. `observed`: the station's past 24 h from the
@@ -183,7 +183,9 @@ the last 7 days. `GET /api/weather/forecastlog/stats` shows what is logged. Test
 compares NWS alerts to registered devices' locations and sends via Expo push (receipts checked;
 `DeviceNotRegistered` removes the device). Per-IP rate limits and caps (50 devices, 25
 locations each); state in `DATA_DIR/push/{devices,sent}.json`. `backend/push_rules.py` holds the
-filter list and escalation rules (an update re-notifies only on escalation). Client:
+filter list and escalation rules. A device gets at most one notification per alert, naming every location it covers;
+an update re-notifies only on escalation (judged per device). Devices not opened for 90 days expire, with a notice 7 days before
+(`expire_devices`; the app renews its registration on launch and, at most daily, on foreground). Client:
 `features/push/` (switch on the Settings screen, platform-split device module, hidden on web;
 tap routing in `app/_layout.tsx`). Push needs a device dev build, not Expo Go, and `eas init`
 first. Setup: `eas init`, `eas device:create`, `eas build --profile development-device --platform ios`
@@ -232,6 +234,6 @@ then `python -m pytest tests` from the repo root. Decoder tests need a fixture: 
 
 ## Environment
 
-- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY` (required for the map basemap), `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `GCP_SA_KEY` (deploy only). Memory budgets (MB; docs/CLOUD.md → Memory & Swap): `TILT_CACHE_MB` (1536), `TILE_CACHE_MB` (256), `COMPOSITE_TILE_CACHE_MB` (192), `OVERVIEW_CACHE_MB` (96); optional count caps `TILT_CACHE_SIZE` (30), `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE`. Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `MIN_APP_VERSION` (dotted version, served as `/api/config` `minAppVersion`; older native builds get a blocking "Update required" screen; unset = off), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement). Forecast log: `FORECAST_LOG`, `FORECAST_LOG_INTERVAL_S`, `FORECAST_LOG_RETENTION_DAYS`. Sentry (`backend/observability.py`, off unless set): `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (default `production`, `development` with `DEV_MODE=1`), optional `SENTRY_RELEASE` (default `GIT_SHA`, baked into the image by `cloudbuild.yaml`); see docs/CLOUD.md → Monitoring.
+- Backend (`.env`, see `.env.example`): `WU_API_KEY` (required), `WU_DEFAULT_STATION`, `MAPTILER_API_KEY` (required for the map basemap), `STADIA_API_KEY` (exposed by `/api/config`, unused by the app), `DATA_DIR`, `DEV_MODE`, `GCP_SA_KEY` (deploy only). Memory budgets (MB; docs/CLOUD.md → Memory & Swap): `TILT_CACHE_MB` (3072), `TILE_CACHE_MB` (256), `COMPOSITE_TILE_CACHE_MB` (192), `OVERVIEW_CACHE_MB` (96); optional count caps `TILT_CACHE_SIZE` (30), `TILE_CACHE_SIZE`, `COMPOSITE_TILE_CACHE_SIZE`, `OVERVIEW_CACHE_SIZE`. Push: `EXPO_PUSH_URL`, `EXPO_RECEIPTS_URL` (Expo endpoints, defaulted), `MIN_APP_VERSION` (dotted version, served as `/api/config` `minAppVersion`; older native builds get a blocking "Update required" screen; unset = off), `PUSH_POLLER` (default on; `0` disables the poller), `PUSH_POLL_INTERVAL_S` (default 60), `PUSH_TIME_SENSITIVE` (needs the iOS time-sensitive entitlement). Forecast log: `FORECAST_LOG`, `FORECAST_LOG_INTERVAL_S`, `FORECAST_LOG_RETENTION_DAYS`. Sentry (`backend/observability.py`, off unless set): `SENTRY_DSN`, `SENTRY_ENVIRONMENT` (default `production`, `development` with `DEV_MODE=1`), optional `SENTRY_RELEASE` (default `GIT_SHA`, baked into the image by `cloudbuild.yaml`); see docs/CLOUD.md → Monitoring.
 - Mobile (`apps/mobile/.env`): `EXPO_PUBLIC_API_URL` (backend base URL; web defaults to same origin, native to `http://localhost:8000`), `EXPO_PUBLIC_DEFAULT_STATION`, `EXPO_PUBLIC_SENTRY_DSN` (Sentry on when set; eas.json sets it for device builds). Build-time only: `SENTRY_AUTH_TOKEN` (EAS secret / `apps/mobile/.env.local`; source maps + dSYMs, see docs/IOS.md).
 - Production: `.env` lives at `/opt/weather/.env` on GCE VM `weather-radar` (project `weather-radar-prod`, zone `us-east4-c`), behind Caddy (domain in `Caddyfile`). Never commit or paste secrets.

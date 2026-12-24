@@ -55,7 +55,14 @@ jest.mock('./components/TodayBlock', () => mockStub('TodayBlock'));
 jest.mock('./components/ForecastList', () => mockStub('ForecastList'));
 jest.mock('./components/HistoryChart', () => mockStub('HistoryChart'));
 jest.mock('./components/SunMoonSection', () => mockStub('SunMoonSection'));
-jest.mock('../locations/components/LocationHeader', () => mockStub('LocationHeader'));
+jest.mock('../locations/components/LocationHeader', () => {
+  const { Text: MockText } = require('react-native');
+  return {
+    LocationHeader: ({ name, isCurrent, testID }: { name: string; isCurrent?: boolean; testID?: string }) => (
+      <MockText testID={testID}>{isCurrent ? `@${name}` : name}</MockText>
+    ),
+  };
+});
 jest.mock('../alerts/components/AlertRows', () => mockStub('AlertRows'));
 jest.mock('../nowcast/components/NowcastCard', () => mockStub('NowcastCard'));
 jest.mock('../hourly/components/HourlySection', () => mockStub('HourlySection'));
@@ -335,6 +342,36 @@ describe('current location without a fix', () => {
     await render(<WeatherScreen />);
     expect(screen.queryByTestId('current-location-pending')).toBeNull();
     expect(screen.getByTestId('radar-map')).toBeTruthy();
+  });
+});
+
+describe('header name', () => {
+  const at = (city: string | null) =>
+    useLocationsStore.setState({
+      selectedId: CURRENT_ID,
+      locations: makeDefaultLocations().map((l) => (l.id === CURRENT_ID ? { ...l, lat: 39.33, lon: -120.18, city } : l)),
+    });
+
+  it('is the city for the current location, on the loading screen and the dashboard', async () => {
+    at('Truckee');
+    useWeatherStore.setState({ byLocation: {} });
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('weather-loading')).toBeTruthy();
+    expect(screen.getByTestId('location-header')).toHaveTextContent('@Truckee');
+    await act(async () =>
+      useWeatherStore.setState({
+        byLocation: { current: { ...EMPTY_LOCATION_WEATHER, forecast: [day], units: 'e', lastUpdated: Date.now() } },
+      }),
+    );
+    expect(screen.getByTestId('weather-screen')).toBeTruthy();
+    expect(screen.getByTestId('location-header')).toHaveTextContent('@Truckee');
+    await act(async () => at(null));
+    expect(screen.getByTestId('location-header')).toHaveTextContent('@Current location');
+  });
+
+  it('is the own name of any other location', async () => {
+    await render(<WeatherScreen />);
+    expect(screen.getByTestId('location-header')).toHaveTextContent('Home');
   });
 });
 

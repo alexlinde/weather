@@ -633,6 +633,51 @@ def get_precipflag(frame_ts: str) -> tuple[str | None, sp.csr_matrix | None]:
         return key, grid
 
 
+# ── Warm-up ──────────────────────────────────────────────────────────────────
+
+WARM_FLAG_TRIES = 3
+
+
+def _newest_timestamp() -> str | None:
+    from .pipeline import _published_entries
+
+    entries = _published_entries()
+    return entries[-1]["timestamp"] if entries else None
+
+
+def warm() -> None:
+    """Build the newest frame's motion model and PrecipFlag so no request waits for them.
+
+    Uses the same locks and caches as a request (a request arriving meanwhile
+    waits for this computation instead of repeating it). A fresh frame's
+    PrecipFlag may not be published yet: look again every ``FLAG_RETRY_S`` while
+    the frame is still the newest. Never raises.
+    """
+    try:
+        ts = _latest_inputs().timestamp
+        for attempt in range(WARM_FLAG_TRIES):
+            if attempt:
+                time.sleep(FLAG_RETRY_S + 1)
+                if _newest_timestamp() != ts:
+                    return  # the newer frame has its own warm-up
+            if get_precipflag(ts)[1] is not None:
+                return
+    except NowcastUnavailable as exc:
+        logger.info("Nowcast warm-up skipped: %s", exc)
+    except Exception:
+        logger.exception("Nowcast warm-up failed")
+
+
+def start_warm() -> threading.Thread:
+    """Run :func:`warm` in a background thread (called after frames were built).
+
+    Lock order is ``_model_lock`` / ``_flag_lock`` → ``_decode_sem``, one slot
+    at a time; nothing holding a decode slot takes the nowcast locks."""
+    t = threading.Thread(target=warm, daemon=True, name="nowcast-warm")
+    t.start()
+    return t
+
+
 # ── API ──────────────────────────────────────────────────────────────────────
 
 

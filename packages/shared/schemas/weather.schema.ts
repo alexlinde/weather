@@ -73,6 +73,8 @@ export const CurrentObservationResponseSchema = z.object({
 export const LocationResultSchema = z.object({
   name: z.string(),
   context: z.string().nullable(),
+  /** The city itself (`name` is often a neighborhood or street). */
+  city: z.string().nullable().optional(),
   lat: z.number(),
   lon: z.number(),
   timezone: z.string().nullable(),

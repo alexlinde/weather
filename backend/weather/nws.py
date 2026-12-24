@@ -6,7 +6,8 @@
   3 days; a 404 "outside coverage" answer is cached for a day).
 - ``/gridpoints/{office}/{x},{y}`` is the raw gridded forecast. Each field is a
   list of ``{validTime: "<ISO start>/<ISO-8601 duration>", value}`` periods of
-  1..N hours. Cached 10 min, one shared in-flight fetch per grid cell, stale
+  1..N hours. Cached 10 min (the route then serves it for up to 45 min while one
+  background task refreshes it), one shared in-flight fetch per grid cell, stale
   fallback on upstream failure, and never replaced by an older ``updateTime``
   (api.weather.gov's CDN sometimes serves an older copy).
 - Expansion to hourly (``expand_hourly``): state fields (temperature, dew
@@ -51,6 +52,7 @@ USER_AGENT = "weather-radar-app/1.0"
 POINTS_TTL_S = 3 * 86400
 POINTS_MISS_TTL_S = 86400
 GRID_TTL_S = 10 * 60
+GRID_SWR_S = 45 * 60  # stale-while-revalidate: serve an expired grid up to this age
 OBS_TTL_S = 10 * 60
 
 # How far back the response reaches (hours before now).
@@ -99,12 +101,14 @@ class _Entry:
 
 _store: dict[str, _Entry] = {}
 _locks: dict[str, asyncio.Lock] = {}
+_refreshing: dict[str, asyncio.Task[None]] = {}  # background refreshes, one per key
 _MAX_KEYS = 1024
 
 
 def clear_cache() -> None:
     _store.clear()
     _locks.clear()
+    _refreshing.clear()
 
 
 def _prune() -> None:
@@ -118,22 +122,53 @@ def _prune() -> None:
             _locks.pop(key, None)
 
 
+def _refresh_in_background(
+    key: str,
+    ttl_s: float,
+    fetcher: Callable[[], Awaitable[Any]],
+    keep: Optional[Callable[[Any, Any], bool]],
+) -> None:
+    if key in _refreshing:
+        return
+
+    async def run() -> None:
+        try:
+            await cached(key, ttl_s, fetcher, keep)  # logs an UpstreamError itself
+        except Exception:  # noqa: BLE001 - nobody awaits this task
+            logger.exception("Background refresh failed for %s", key)
+
+    def done(task: asyncio.Task[None]) -> None:
+        if _refreshing.get(key) is task:
+            del _refreshing[key]
+
+    task = asyncio.create_task(run())
+    _refreshing[key] = task
+    task.add_done_callback(done)
+
+
 async def cached(
     key: str,
     ttl_s: float,
     fetcher: Callable[[], Awaitable[Any]],
     keep: Optional[Callable[[Any, Any], bool]] = None,
     force: bool = False,
+    swr_s: Optional[float] = None,
 ) -> tuple[Any, float, bool]:
     """Return (value, fetched_at, stale). Concurrent callers share one fetch.
 
     On ``UpstreamError`` the last good value is served with stale=True (or the
     error propagates when there is none). ``keep(old, new)`` may veto a fresh
     value (the old one is kept and its expiry renewed). ``force`` skips the TTL.
+    ``swr_s``: an expired value fetched less than this long ago is returned at
+    once (stale=False) and refreshed by one background task.
     """
     entry = _store.get(key)
-    if not force and entry is not None and entry.expires_at > time.monotonic():
-        return entry.value, entry.fetched_at, False
+    if not force and entry is not None:
+        if entry.expires_at > time.monotonic():
+            return entry.value, entry.fetched_at, False
+        if swr_s is not None and time.time() - entry.fetched_at < swr_s:
+            _refresh_in_background(key, ttl_s, fetcher, keep)
+            return entry.value, entry.fetched_at, False
 
     lock = _locks.setdefault(key, asyncio.Lock())
     async with lock:
@@ -562,8 +597,14 @@ async def _run_hooks(hooks: list[Any], *args: Any) -> None:
             logger.exception("Forecast/observation hook failed")
 
 
-async def get_grid(gp: GridPoint, force: bool = False) -> tuple[dict[str, Any], float, bool]:
-    """(grid, fetched_at, stale) for a grid cell; never goes back to an older updateTime."""
+async def get_grid(
+    gp: GridPoint, force: bool = False, swr: bool = False
+) -> tuple[dict[str, Any], float, bool]:
+    """(grid, fetched_at, stale) for a grid cell; never goes back to an older updateTime.
+
+    *swr* (requests, not the forecast-log poller): don't wait for the refresh of
+    an expired grid younger than ``GRID_SWR_S``.
+    """
 
     async def fetch() -> dict[str, Any]:
         grid = await _fetch_grid(gp)
@@ -576,6 +617,7 @@ async def get_grid(gp: GridPoint, force: bool = False) -> tuple[dict[str, Any], 
         fetch,
         keep=lambda old, new: _update_time(new) < _update_time(old),
         force=force,
+        swr_s=GRID_SWR_S if swr else None,
     )
 
 

@@ -47,7 +47,8 @@ export function initSentry(): void {
     // the EAS upload); OTA updates are tagged with expo.updates.update_id.
     environment: __DEV__ ? 'development' : (updateChannel() ?? 'production'),
     sendDefaultPii: false,
-    tracesSampleRate: __DEV__ ? 1.0 : 0.1,
+    // Every navigation: a handful of testers. Lower it before a wide release.
+    tracesSampleRate: 1.0,
     // No sentry-trace / baggage headers on requests (no distributed tracing
     // yet; on web they would also force CORS preflights). To link app and
     // backend traces, list the API base URL here.

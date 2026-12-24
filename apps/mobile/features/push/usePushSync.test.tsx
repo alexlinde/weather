@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { act, render } from '@testing-library/react-native';
 
 import { makeHomeLocation, useLocationsStore } from '../locations/locations.store';
-import { usePushStore } from './push.store';
+import { PUSH_RENEW_MS, usePushStore } from './push.store';
 import { PUSH_SYNC_DEBOUNCE_MS, usePushSync } from './usePushSync';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -11,6 +11,13 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-notifications', () => require('./pushTestMocks').mockNotifications);
 jest.mock('expo-device', () => require('./pushTestMocks').mockDevice);
 jest.mock('expo-constants', () => require('./pushTestMocks').mockConstants);
+
+let mockForeground: () => void = () => undefined;
+jest.mock('../../shared/lib/useAppForeground', () => ({
+  useAppForeground: (cb: () => void) => {
+    mockForeground = cb;
+  },
+}));
 
 const sync = jest.fn(async () => undefined);
 
@@ -79,6 +86,21 @@ describe('usePushSync', () => {
     });
     await advance(PUSH_SYNC_DEBOUNCE_MS);
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('back in the foreground: renews only a registration that is a day old', async () => {
+    await render(<Probe />);
+    await advance(PUSH_SYNC_DEBOUNCE_MS);
+    sync.mockClear();
+    usePushStore.setState({ syncedAt: Date.now() - PUSH_RENEW_MS + 1000 });
+    mockForeground();
+    expect(sync).not.toHaveBeenCalled();
+    usePushStore.setState({ syncedAt: Date.now() - PUSH_RENEW_MS });
+    mockForeground();
+    expect(sync).toHaveBeenCalledTimes(1);
+    usePushStore.setState({ enabled: false });
+    mockForeground();
+    expect(sync).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when off or before hydration', async () => {

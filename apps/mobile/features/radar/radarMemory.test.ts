@@ -102,6 +102,26 @@ describe('RequestLimiter', () => {
     resolvers[2]();
     expect(await p4).toBe(1);
   });
+
+  it('front and prioritize go ahead of the queue', async () => {
+    const lim = new RequestLimiter(1);
+    const order: string[] = [];
+    const task = (name: string) => async () => {
+      order.push(name);
+      return name;
+    };
+    const c = new AbortController();
+    const all = [
+      lim.run(task('a')),
+      lim.run(task('b')),
+      lim.run(task('c'), c.signal),
+      lim.run(task('front'), undefined, true),
+    ];
+    lim.prioritize(c.signal);
+    lim.prioritize(new AbortController().signal); // unknown: no-op
+    await Promise.all(all);
+    expect(order).toEqual(['a', 'c', 'front', 'b']);
+  });
 });
 
 describe('TileTextureCache memory', () => {

@@ -17,6 +17,8 @@ export interface SavedLocation {
   id: string;
   name: string;
   context: string | null;
+  /** City of the current location's fix (reverse geocoded); null for every other location. See `displayName`. */
+  city: string | null;
   lat: number | null;
   lon: number | null;
   stationId: string | null;
@@ -41,6 +43,7 @@ export function makeHomeLocation(): SavedLocation {
     id: HOME_ID,
     name: 'Home',
     context: null,
+    city: null,
     lat: null,
     lon: null,
     stationId: DEFAULT_STATION_ID,
@@ -54,6 +57,7 @@ export function makeCurrentLocation(): SavedLocation {
     id: CURRENT_ID,
     name: CURRENT_LOCATION_NAME,
     context: null,
+    city: null,
     lat: null,
     lon: null,
     stationId: null,
@@ -118,11 +122,11 @@ export interface LocationsState extends PersistedLocations {
   /**
    * A device fix for the current location. Written only when it has no
    * coordinates yet or moved at least `CURRENT_MOVE_KM`; a move clears the place
-   * text (see `setCurrentContext`). Returns true when written.
+   * text and city (see `setCurrentContext`). Returns true when written.
    */
   setCurrentCoordinates: (lat: number, lon: number) => boolean;
-  /** The current location's place text (reverse geocoded), for the fix at lat/lon only. */
-  setCurrentContext: (lat: number, lon: number, context: string | null) => void;
+  /** The current location's place text and city (reverse geocoded), for the fix at lat/lon only. */
+  setCurrentContext: (lat: number, lon: number, context: string | null, city: string | null) => void;
 }
 
 /** Canonical form of a typed station id ("kcatruck306 " → "KCATRUCK306"); null when empty. */
@@ -139,6 +143,11 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+/** Trimmed text, or null when empty. */
+function textOrNull(v: string | null | undefined): string | null {
+  return v?.trim() || null;
+}
+
 function sanitizeLocation(raw: unknown): SavedLocation | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
@@ -150,6 +159,8 @@ function sanitizeLocation(raw: unknown): SavedLocation | null {
     id: r.id,
     name: r.name,
     context: typeof r.context === 'string' ? r.context : null,
+    // Absent in state from before the field; looked up again on the next fix.
+    city: r.id === CURRENT_ID && lat !== null && lon !== null && typeof r.city === 'string' ? textOrNull(r.city) : null,
     // Coordinates are meaningful only as a pair.
     lat: lat !== null && lon !== null ? lat : null,
     lon: lat !== null && lon !== null ? lon : null,
@@ -242,6 +253,7 @@ export const useLocationsStore = create<LocationsState>()(
           id: generateId(),
           name,
           context: result.context ?? null,
+          city: null,
           lat: result.lat,
           lon: result.lon,
           stationId: null,
@@ -313,7 +325,7 @@ export const useLocationsStore = create<LocationsState>()(
           station = normalizeStationId(stationId);
           if (station === null) return false;
         }
-        const ctx = context?.trim() ? context.trim() : null;
+        const ctx = textOrNull(context);
         set((s) => ({
           locations: s.locations.map((l) =>
             l.id === HOME_ID ? { ...l, lat, lon, context: ctx, stationId: station } : l,
@@ -341,19 +353,19 @@ export const useLocationsStore = create<LocationsState>()(
           return false;
         }
         set({
-          locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, lat, lon, context: null } : l)),
+          locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, lat, lon, context: null, city: null } : l)),
         });
         return true;
       },
 
-      setCurrentContext: (lat, lon, context) => {
+      setCurrentContext: (lat, lon, context, city) => {
         const { locations } = get();
         const current = locations.find((l) => l.id === CURRENT_ID);
         // A later fix moved it on: this place text belongs to the old one.
         if (!current || current.lat !== lat || current.lon !== lon) return;
-        const ctx = context?.trim() ? context.trim() : null;
-        if (current.context === ctx) return;
-        set({ locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, context: ctx } : l)) });
+        const next = { context: textOrNull(context), city: textOrNull(city) };
+        if (current.context === next.context && current.city === next.city) return;
+        set({ locations: locations.map((l) => (l.id === CURRENT_ID ? { ...l, ...next } : l)) });
       },
     }),
     {

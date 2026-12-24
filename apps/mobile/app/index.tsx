@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused, useRouter } from 'expo-router';
 import { ERROR_RETRY_MS, LOADING_RETRY_AFTER_MS, useWeatherStore, WEATHER_POLL_MS } from '../features/weather/weather.store';
 import { useLocationsStore } from '../features/locations/locations.store';
+import { displayName } from '../features/locations/locations.utils';
 import { useSelectedLocationWeather } from '../features/weather/useSelectedLocationWeather';
 import { HeroModule } from '../features/weather/components/HeroModule';
 import { TodayBlock } from '../features/weather/components/TodayBlock';
@@ -170,7 +171,7 @@ export default function WeatherScreen() {
     return (
       <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-screen">
         <View className="w-full max-w-[720px] self-center">
-          <LocationHeader name={location.name} alertCount={0} testID="location-header" />
+          <LocationHeader name={displayName(location)} isCurrent={location.isCurrent} alertCount={0} testID="location-header" />
         </View>
         <CurrentLocationPending testID="current-location-pending" />
       </SafeAreaView>
@@ -181,7 +182,7 @@ export default function WeatherScreen() {
     return (
       <SafeAreaView className="flex-1 bg-bg" edges={['top', 'left', 'right']} testID="weather-loading">
         <View className="w-full max-w-[720px] self-center">
-          <LocationHeader name={location.name} alertCount={0} testID="location-header" />
+          <LocationHeader name={displayName(location)} isCurrent={location.isCurrent} alertCount={0} testID="location-header" />
           {/* Placeholders at the hero / today heights (static), so the data lands in place. */}
           <DashboardSkeleton testID="loading-indicator" />
           {slowLoading ? (
@@ -246,7 +247,8 @@ export default function WeatherScreen() {
           layout={layout}
           header={
             <LocationHeader
-              name={location.name}
+              name={displayName(location)}
+              isCurrent={location.isCurrent}
               alertCount={alerts.length}
               alertColor={alerts[0] ? alertColor(alerts[0].event, alerts[0].severity) : undefined}
               alertsExpanded={alertsExpanded}

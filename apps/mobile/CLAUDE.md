@@ -10,7 +10,7 @@ must include the iOS safe area: at 390×844, inset 47 + home indicator 34, the r
 and a wet nowcast). The top section sits on four shared axes, x = 16 / 80 / 144 / 240; spacing 4 inside a group, 8
 between groups, 8 + hairline + 8 between observed and forecast, 12 before the map. Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
-1. `LocationHeader` — the location name is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
+1. `LocationHeader` — the location name (`displayName`: the city for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
    toggles the full alert list (`pointAlerts.store` `rowsExpanded`, reset on location change) when more than 2 alerts;
    otherwise it is a plain badge.
 2. `AlertRows` (`features/alerts/`) — ≤ 2 rows of 36 pt (all when expanded): event, right-aligned until-time; tap opens
@@ -159,6 +159,12 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - Memory (3D on iOS): visible radar / basemap tiles are bounded and nearest-first (`tileSelection.ts`; pitch 70 used to
   select ~700 atlas tiles), on-screen frames are pinned in the LRU, evicted textures are never re-uploaded, tile fetches
   are limited and aborted when the view moves on (`requestLimiter.ts`). Details: docs/MRMS.md (Tile cache sizing).
+- Overviews (`RadarScene`): the newest frame's loads at once; the loop's others wait until the on-screen tiles have settled
+  (`ensureTextures`; at most `OVERVIEW_REST_MAX_WAIT_MS`), then run 3 at a time, newest first, the frame on screen ahead of the queue.
+  A product switch, leaving 2D, dispose or a frame leaving the loop aborts its queued and in-flight loads.
+- Load failures (`decode.ts`) are logged as one string (Sentry keeps nothing else) without the URL (tile coordinates); aborts are silent
+  by `signal.aborted` (native abort errors aren't named AbortError). `glPixelStorei.ts` drops the `gl.pixelStorei` parameters expo-gl
+  only logs about; its test fails if an expo-gl upgrade changes the supported set.
 - Basemap zoom: while a new zoom level's tiles load, the nearest loaded ancestor (≤ 4 levels up) or the loaded children
   draw underneath (`BasemapLayer` fallback), so zooming never shows the clear color (light clear color = surface-2
   under the basemap tint).
@@ -191,12 +197,16 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 Two built-ins, guaranteed by `repairLocations` on hydrate: home (`HOME_ID`, first) and the current location (`CURRENT_ID`,
 "Current location", second, `isCurrent`). Neither can be deleted; the current location can't be renamed or pinned either
 (`setStation` refuses; always automatic) and is ignored by `addLocation`'s dedupe. Its `lat` / `lon` are null until a device fix;
-`context` holds its reverse-geocoded place (`placeText`: "Truckee, California").
+`context` holds its reverse-geocoded place (`placeText`: "Church Street, Historic Truckee") and `city` the geocoder's city ("Truckee";
+null for every other location). The dashboard header shows `displayName(location)` (`locations.utils.ts`: the city once known, else the
+name); the Locations row, push registration, radar markers, radar screen and pin card keep "Current location".
 - Tracking (`useCurrentLocation`, mounted once in `app/_layout.tsx`, after the locations store hydrates): a fix on start and on
   foreground without ever prompting; selecting the current location calls `refreshCurrentLocation({ prompt: true })`, which requests
   permission when undetermined. A fix = last known (≤ 10 min) then `getCurrentPositionAsync` Balanced (15 s timeout). Coordinates are
-  written only when missing or moved ≥ 1 km (`setCurrentCoordinates`, haversine `distanceKm`); a write clears `context`, starts a
-  best-effort `reverseGeocode`, and force-refetches the weather if it is selected. Permission / locating / error live in the session
+  written only when missing or moved ≥ 1 km (`setCurrentCoordinates`, haversine `distanceKm`); a write clears `context` and `city`
+  and force-refetches the weather if it is selected. Every fix, written or not, looks the place up (`lookUpPlace`, best effort, for the
+  stored coordinates) while `city` is missing: one lookup at a time, a failure retries on the next fix, a point without a city is not
+  asked again that session. Permission / locating / error live in the session
   store `useCurrentLocationStore` (subtitles "Locating…", "Allow location access", "Location access off").
 - A moved location (current after a fix, home set elsewhere): the weather store drops its data (or, while selected, keeps it stale
   until the refetch lands) and ignores its in-flight request. Hourly, nowcast and point alerts key on the rounded point and the

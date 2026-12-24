@@ -83,7 +83,7 @@ If an update uses a native API the installed build lacks it will crash: when in 
 ## Crash reporting (Sentry)
 
 Project `somefamilies/wx-mobile` (https://sentry.io). The app reports crashes, JS errors, render errors (the root
-`ErrorBoundary`), 10 % of navigations as traces, logs, and a masked replay of the ~minute before an error. The DSN is public
+`ErrorBoundary`), all navigations as traces (`tracesSampleRate` 1.0 while there are only a few testers), logs, and a masked replay of the ~minute before an error. The DSN is public
 and set in `eas.json` `env` (`EXPO_PUBLIC_SENTRY_DSN`) for the `development-device`, `preview` and `production` builds; the
 simulator profile, local dev, tests and the web export have none, so Sentry is off there. The `@sentry/react-native/expo`
 plugin in `app.json` is native config: the first build with it needs a new binary (bump `version`), not an OTA update.

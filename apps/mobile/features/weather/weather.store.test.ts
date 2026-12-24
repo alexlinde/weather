@@ -105,7 +105,7 @@ const reno: SavedLocation = {
   lat: 39.53,
   lon: -119.81,
   stationId: null,
-  isHome: false, isCurrent: false,
+  isHome: false, city: null, isCurrent: false,
 };
 
 interface Deferred<T> {

@@ -93,23 +93,53 @@ async function freshFix(): Promise<Fix> {
   return fix;
 }
 
+/** A place lookup is in flight (one at a time). */
+let lookingUp = false;
+/** The stored point the geocoder answered without a city: not asked again this session. */
+let noCityAt: string | null = null;
+
+/**
+ * Look up the current location's place text and city for its stored coordinates,
+ * when the city is missing (new fix, failed lookup, state from before the field).
+ * Best effort: a failure is retried on the next fix.
+ */
+function lookUpPlace(): void {
+  const stored = () => useLocationsStore.getState().locations.find((l) => l.id === CURRENT_ID);
+  const { lat = null, lon = null, city = null } = stored() ?? {};
+  if (lookingUp || lat === null || lon === null || city !== null) return;
+  const key = `${lat},${lon}`;
+  if (key === noCityAt) return;
+  lookingUp = true;
+  reverseGeocode(lat, lon)
+    .then((r) => {
+      if (!r?.city?.trim()) noCityAt = key;
+      if (r) useLocationsStore.getState().setCurrentContext(lat, lon, placeText(r), r.city ?? null);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      lookingUp = false;
+      // Moved on meanwhile: that fix's own lookup was skipped, do it now.
+      const now = stored();
+      if (now && (now.lat !== lat || now.lon !== lon)) lookUpPlace();
+    });
+}
+
 /**
  * Apply a device fix to the current location. Written only when it has no
- * coordinates yet or moved ≥ `CURRENT_MOVE_KM` (no refetch / push churn); then the
- * place text is looked up (best effort) and, if it is selected, its weather is
- * force-refetched. Returns whether the coordinates changed.
+ * coordinates yet or moved ≥ `CURRENT_MOVE_KM` (no refetch / push churn); if it is
+ * selected, its weather is then force-refetched. Either way the place is looked up
+ * when its city is missing. Returns whether the coordinates changed.
  */
 export function applyCurrentFix(fix: Fix): boolean {
   const locations = useLocationsStore.getState();
-  if (!locations.setCurrentCoordinates(fix.lat, fix.lon)) return false;
+  const moved = locations.setCurrentCoordinates(fix.lat, fix.lon);
+  lookUpPlace();
+  if (!moved) return false;
   const { selectedId, locations: list } = useLocationsStore.getState();
   const updated = list.find((l) => l.id === CURRENT_ID);
   if (updated && selectedId === CURRENT_ID) {
     void useWeatherStore.getState().fetchLocation(updated, { force: true });
   }
-  reverseGeocode(fix.lat, fix.lon)
-    .then((r) => useLocationsStore.getState().setCurrentContext(fix.lat, fix.lon, r ? placeText(r) : null))
-    .catch(() => undefined);
   return true;
 }
 
@@ -127,6 +157,8 @@ let inFlight: Promise<void> | null = null;
 /** Test helper. */
 export function __resetCurrentLocationForTests(): void {
   inFlight = null;
+  lookingUp = false;
+  noCityAt = null;
   useCurrentLocationStore.setState({ permission: 'unknown', checked: false, locating: false, error: null });
 }
 

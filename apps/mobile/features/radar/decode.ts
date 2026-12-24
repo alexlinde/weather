@@ -20,6 +20,19 @@ export interface MotionTexels {
   height: number;
 }
 
+/**
+ * Log a real load failure; aborts are silent (on native the abort error isn't
+ * named AbortError, so the signal decides). One string, since that is all Sentry
+ * keeps, without the URL: tile coordinates tell where the user is.
+ */
+function logLoadFailure(label: string, err: unknown, signal?: AbortSignal): void {
+  const e = err as { name?: unknown; message?: unknown } | null | undefined;
+  if (signal?.aborted || e?.name === 'AbortError') return;
+  const detail = String(e?.message ?? err).replace(/\b[a-z][a-z\d+.-]*:\/\/\S+|\/api\/\S+/gi, '<url>');
+  // eslint-disable-next-line no-console
+  console.warn(`${label} load failed: ${String(e?.name ?? 'Error')}: ${detail}`);
+}
+
 async function loadBytes(
   url: string,
   minBytes: number,
@@ -33,10 +46,7 @@ async function loadBytes(
     if (buf.byteLength < minBytes) return null;
     return new Uint8Array(buf);
   } catch (err) {
-    if ((err as Error)?.name !== 'AbortError') {
-      // eslint-disable-next-line no-console
-      console.warn(`${label} load failed`, url, err);
-    }
+    logLoadFailure(label, err, signal);
     return null;
   }
 }
@@ -84,10 +94,7 @@ export async function loadMotionTexels(
     if (!width || !height || buf.byteLength < width * height * 3) return null;
     return { data: new Uint8Array(buf), width, height };
   } catch (err) {
-    if ((err as Error)?.name !== 'AbortError') {
-      // eslint-disable-next-line no-console
-      console.warn('motion load failed', frame.timestamp, err);
-    }
+    logLoadFailure('motion', err, signal);
     return null;
   }
 }
@@ -119,10 +126,7 @@ export async function loadOverviewTexels(
     if (![bounds.west, bounds.south, bounds.east, bounds.north].every(Number.isFinite)) return null;
     return { data: new Uint8Array(buf), width, height, bounds };
   } catch (err) {
-    if ((err as Error)?.name !== 'AbortError') {
-      // eslint-disable-next-line no-console
-      console.warn('overview load failed', frame.timestamp, err);
-    }
+    logLoadFailure('overview', err, signal);
     return null;
   }
 }

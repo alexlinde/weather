@@ -221,6 +221,12 @@ class ConusTiltCache:
             self._set(timestamp, entry)
             self._enforce(keep=None)
 
+    def touch(self, timestamp: str) -> None:
+        """Mark an in-memory frame as most recently used (never loads it)."""
+        with self._lock:
+            if timestamp in self._data:
+                self._data.move_to_end(timestamp)
+
     def drop(self, timestamp: str) -> None:
         with self._lock:
             self._pop(timestamp)
@@ -247,7 +253,7 @@ def _env_int(name: str, default: int | None) -> int | None:
     return int(v) if v else default
 
 
-_TILT_CACHE_MB = _env_int("TILT_CACHE_MB", 1536)
+_TILT_CACHE_MB = _env_int("TILT_CACHE_MB", 3072)
 
 # Module-level singleton
 tilt_cache = ConusTiltCache(

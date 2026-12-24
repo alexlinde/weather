@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { makeHomeLocation, useLocationsStore } from '../locations/locations.store';
 import { registerPush, sendTestPush, unregisterPush } from './push.api';
-import { _resetPushQueue, usePushStore } from './push.store';
+import { PUSH_RENEW_MS, _resetPushQueue, usePushStore } from './push.store';
 import { mockEnv, mockNotifications, resetMockEnv } from './pushTestMocks';
 
 jest.mock('expo-notifications', () => require('./pushTestMocks').mockNotifications);
@@ -39,6 +39,7 @@ beforeEach(() => {
     testState: 'idle',
     testError: null,
     syncedSignature: null,
+    syncedAt: 0,
     hasHydrated: true,
   });
   useLocationsStore.setState({
@@ -46,7 +47,7 @@ beforeEach(() => {
     selectedId: 'home',
     locations: [
       { ...makeHomeLocation(), lat: 39.3, lon: -120.2 },
-      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, isCurrent: false },
+      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, city: null, isCurrent: false },
     ],
   });
 });
@@ -129,6 +130,15 @@ describe('push store: sync', () => {
     expect(register).toHaveBeenCalledTimes(2);
     expect(register.mock.calls[1][0].locations[1].name).toBe('Park Slope');
     expect(mockNotifications.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('renews an unchanged registration once it is a day old', async () => {
+    await usePushStore.getState().enable();
+    usePushStore.setState({ syncedAt: Date.now() - PUSH_RENEW_MS });
+    await usePushStore.getState().sync();
+    expect(register).toHaveBeenCalledTimes(2);
+    await usePushStore.getState().sync();
+    expect(register).toHaveBeenCalledTimes(2);
   });
 
   it('on launch with permission revoked: turns off and unregisters', async () => {
