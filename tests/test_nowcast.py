@@ -372,6 +372,53 @@ def test_warm_waits_for_the_decode_slots_without_deadlock(client, live):
     assert live["motion"] == 3 and live["flag"] == 1
 
 
+def _frame(client) -> str:
+    r = client.get("/api/radar/nowcast", params={"lat": LAT, "lon": LON})
+    assert r.status_code == 200
+    return r.json()["frame_timestamp"]
+
+
+def test_requests_get_the_previous_frame_while_the_next_is_prepared(client, live):
+    from backend import pipeline
+
+    N.warm()
+    live["stamps"].append("2026-12-09T20:32:00Z")
+    live["flag_keys"].append("key2")
+    with pipeline._all_decode_slots():                    # the new frame's model can't be built yet
+        warm = N.start_warm()
+        warm.join(0.2)
+        assert warm.is_alive()
+        assert _frame(client) == "2026-12-09T20:30:00Z"   # answered at once, nothing computed
+        assert live["motion"] == 3
+    warm.join(30)
+    assert _frame(client) == "2026-12-09T20:32:00Z"
+    assert live["flag"] == 2
+
+
+def test_a_frame_that_is_too_old_is_not_served(client, live):
+    N.warm()
+    live["stamps"].append("2026-12-09T20:40:00Z")
+    assert _frame(client) == "2026-12-09T20:40:00Z"
+
+
+def test_a_failed_warm_up_sends_requests_back_to_computing(client, live, monkeypatch):
+    N.warm()
+    live["stamps"].append("2026-12-09T20:32:00Z")
+    with monkeypatch.context() as m:
+        m.setattr(N, "_latest_inputs", lambda: 1 / 0)
+        N.warm()
+    assert _frame(client) == "2026-12-09T20:32:00Z"
+
+
+def test_an_older_warm_up_never_replaces_a_newer_frame(live):
+    N.warm()
+    newest = N._ready
+    old = N.Ready(_inputs(_grid({}), N.MotionModel.uniform(0, 0)), None, None)
+    N._set_ready(old)
+    N._drop_ready(old.frame)
+    assert N._ready is newest
+
+
 def test_warm_looks_again_for_a_late_precipflag(live, monkeypatch):
     clock = [1000.0]
     slept = []

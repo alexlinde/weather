@@ -638,6 +638,52 @@ def get_precipflag(frame_ts: str) -> tuple[str | None, sp.csr_matrix | None]:
 WARM_FLAG_TRIES = 3
 
 
+@dataclass(frozen=True)
+class Ready:
+    """A frame whose model and PrecipFlag lookup are done: servable without waiting."""
+
+    inputs: FrameInputs
+    flag_key: str | None
+    flags: sp.csr_matrix | None
+
+    @property
+    def frame(self) -> tuple[str, int]:
+        return self.inputs.timestamp, self.inputs.rev
+
+
+# How much newer the published frame may be while requests still get the ready
+# one: covers the seconds its warm-up takes (frames are ~2 min apart).
+HANDOVER_MAX_S = 300.0
+_ready: Ready | None = None
+_ready_lock = threading.Lock()
+
+
+def _set_ready(ready: Ready) -> None:
+    """Publish *ready* unless a newer frame (or a rebuild of this one) already is."""
+    global _ready
+    with _ready_lock:
+        if _ready is None or ready.frame >= _ready.frame:
+            _ready = ready
+
+
+def _drop_ready(frame: tuple[str, int] | None = None) -> None:
+    """Send requests back to computing for themselves (only if *frame* is the ready one, when given)."""
+    global _ready
+    with _ready_lock:
+        if frame is None or (_ready is not None and _ready.frame == frame):
+            _ready = None
+
+
+def _ready_for_request() -> Ready | None:
+    """The newest frame if it is ready, else the one before it while the newest is being prepared."""
+    ready = _ready
+    newest = _newest_timestamp() if ready is not None else None
+    if ready is None or newest is None:
+        return None
+    behind_s = (_parse_iso(newest) - _parse_iso(ready.inputs.timestamp)).total_seconds()
+    return ready if 0 <= behind_s <= HANDOVER_MAX_S else None
+
+
 def _newest_timestamp() -> str | None:
     from .pipeline import _published_entries
 
@@ -648,23 +694,31 @@ def _newest_timestamp() -> str | None:
 def warm() -> None:
     """Build the newest frame's motion model and PrecipFlag so no request waits for them.
 
-    Uses the same locks and caches as a request (a request arriving meanwhile
-    waits for this computation instead of repeating it). A fresh frame's
+    Requests keep getting the previous frame until this one is ready. Without a
+    previous one (after a start) they wait for this computation on the same locks
+    instead of repeating it. If it fails, or PrecipFlag never comes, requests
+    compute (and retry) for themselves. A fresh frame's
     PrecipFlag may not be published yet: look again every ``FLAG_RETRY_S`` while
     the frame is still the newest. Never raises.
     """
     try:
-        ts = _latest_inputs().timestamp
+        inputs = _latest_inputs()
+        ts = inputs.timestamp
         for attempt in range(WARM_FLAG_TRIES):
             if attempt:
                 time.sleep(FLAG_RETRY_S + 1)
                 if _newest_timestamp() != ts:
                     return  # the newer frame has its own warm-up
-            if get_precipflag(ts)[1] is not None:
+            ready = Ready(inputs, *get_precipflag(ts))
+            _set_ready(ready)
+            if ready.flags is not None:
                 return
+        _drop_ready(ready.frame)
     except NowcastUnavailable as exc:
+        _drop_ready()
         logger.info("Nowcast warm-up skipped: %s", exc)
     except Exception:
+        _drop_ready()
         logger.exception("Nowcast warm-up failed")
 
 
@@ -719,14 +773,15 @@ def _resolve_tz(tz: str | None) -> ZoneInfo | None:
 
 
 def build_nowcast(lat: float, lon: float, tz: str | None = None) -> dict:
+    ready = _ready_for_request()
     try:
-        inputs = _latest_inputs()
+        inputs = ready.inputs if ready is not None else _latest_inputs()
     except NowcastUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not inputs.geom.contains(lat, lon):
         raise HTTPException(status_code=400, detail="Location is outside the MRMS radar grid")
 
-    flag_key, flags = get_precipflag(inputs.timestamp)
+    flag_key, flags = (ready.flag_key, ready.flags) if ready is not None else get_precipflag(inputs.timestamp)
     rlat, rlon = round(lat, 2), round(lon, 2)
     key = (inputs.timestamp, inputs.rev, inputs.motion_key, flag_key, rlat, rlon)
     with _response_lock:
@@ -769,6 +824,7 @@ def radar_nowcast(
 
 
 def clear_caches() -> None:
+    _drop_ready()
     with _response_lock:
         _response_cache.clear()
     with _model_lock:
