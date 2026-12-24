@@ -255,7 +255,7 @@ describe('HeroModule text size', () => {
     const share = jest.fn();
     const { rerender } = await render(hero);
     expect(screen.queryByTestId('share-button')).toBeNull();
-    const context = { title: 'Current observations', capturing: false, share, setSource: () => undefined };
+    const context = { title: 'Current observations', capturing: false, share, setSource: () => undefined, failed: false, area: { current: null } };
     await rerender(<ShareModuleContext.Provider value={context}>{hero}</ShareModuleContext.Provider>);
     await fireEvent.press(screen.getByLabelText('Share Current observations'));
     expect(share).toHaveBeenCalledTimes(1);

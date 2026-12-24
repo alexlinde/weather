@@ -1,18 +1,34 @@
 /**
- * Context between a shareable dashboard module (`ShareableModule`) and what is
+ * Context between a shareable module (`ShareableModule`) and what is
  * inside it: `SectionHeader` shows the share button when it exists, and content
  * that a plain view capture cannot handle (the GL map) registers a source.
  */
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import type { View } from 'react-native';
 
 import type { CaptionWhen } from './shareCaption.utils';
 
+/** A mounted `View`. */
+export type ViewHandle = ComponentRef<typeof View>;
+
+/** Fixed-height content above the picture (the radar screen's layer name and color legend). */
+export interface CaptureHeader {
+  height: number;
+  /** `onReady`: call it once the content is final (it may measure itself first); the image waits for it. */
+  render: (onReady: () => void) => ReactNode;
+}
+
 /** What a module's content adds to its image, for the time of one capture. */
 export interface CaptureHold {
+  /** Replaces the module's place (the map shows somewhere else). */
+  place?: string;
   /** The instant the image shows (default: the module's own `when`, else now). */
   when?: CaptionWhen;
   /** Attribution line of the image (map data). */
   credit?: string;
+  header?: CaptureHeader;
+  /** Drawn over the picture, in the image only. */
+  overlay?: ReactNode;
   /** Undo the preparation. Always called, also after a failure. */
   release: () => void;
 }
@@ -26,6 +42,10 @@ export interface ShareModule {
   capturing: boolean;
   share: () => void;
   setSource: (source: CaptureSource | null) => void;
+  /** The last share failed (shown for a moment, see `ShareNotice`). */
+  failed: boolean;
+  /** Attach to a view inside the module to picture only that view (default: the whole module). */
+  area: RefObject<ViewHandle | null>;
 }
 
 export const ShareModuleContext = createContext<ShareModule | null>(null);
@@ -48,4 +68,9 @@ export function useCaptureSource(source: CaptureSource): void {
     setSource(() => latest.current());
     return () => setSource(null);
   }, [setSource]);
+}
+
+/** Ref for the one view inside the enclosing module that its image shows; undefined outside one. */
+export function useCaptureArea(): RefObject<ViewHandle | null> | undefined {
+  return useShareModule()?.area;
 }

@@ -8,12 +8,13 @@
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 
+import { ShareButton } from '../../../shared/share/ShareButton';
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
 import { formatFrameAge } from '../radar.utils';
 import { productChipLabel, REFLECTIVITY, type ProductId, type RadarProduct } from '../radarProducts.utils';
-import { frameTimeLabel } from '../radarTimeline.utils';
+import { frameTimeLabel, modeLabel } from '../radarTimeline.utils';
 import { useNow } from '../useNow';
 import type { FrameUpdate, ViewMode } from '../types';
 
@@ -29,10 +30,6 @@ const SHORT_LABELS: Record<ProductId, string> = {
 
 /** Bar width from which the chips use their full labels. */
 export const FULL_LABEL_WIDTH = 520;
-
-export function modeLabel(mode: ViewMode): string {
-  return mode === 'composite' ? '2D' : mode === '3d' ? '3D' : 'Volume';
-}
 
 export function productShortLabel(p: Pick<RadarProduct, 'id' | 'label'>): string {
   return SHORT_LABELS[p.id] ?? productChipLabel(p);
@@ -79,6 +76,7 @@ export function RadarTopBar(props: RadarTopBarProps) {
             </DenseText>
           </View>
         ) : null}
+        <ShareButton chrome label="Share radar" disabled={!frame.timestamp} style={styles.share} />
         <TouchableOpacity
           style={styles.close}
           onPress={props.onClose}
@@ -136,6 +134,7 @@ function makeStyles(c: Palette) {
     sub: { color: c['text-2'], ...typeStyle('caption') },
     timeCol: { alignItems: 'flex-end' },
     time: { color: c['text-1'], ...typeStyle('label'), ...MONO },
+    share: { marginRight: -8 },
     close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
     chips: { flexDirection: 'row', gap: 4, marginTop: 4 },
     chip: {

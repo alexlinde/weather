@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform, Share, Text } from 'react-native';
+import { Platform, Share, Text, View } from 'react-native';
 
 import type { CaptureRequest } from './useModuleCapture.native';
 
@@ -13,7 +13,8 @@ jest.mock('./reportShareError', () => ({ reportShareError: (...a: unknown[]) => 
 
 import { SectionHeader } from '../ui/SectionHeader';
 import { ShareableModule } from './ShareableModule';
-import { useCaptureSource, type CaptureSource } from './shareContext';
+import { useCaptureArea, useCaptureSource, type CaptureSource } from './shareContext';
+import { ShareNotice } from './ShareNotice';
 import { useShareStore } from './share.store';
 
 const { ShareableModule: WebShareableModule } =
@@ -98,6 +99,40 @@ describe('ShareableModule', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('pictures only the marked area, with the content’s place, header and overlay', async () => {
+    const header = { height: 40, render: () => null };
+    function Screen() {
+      useCaptureSource(async () => ({ release: () => undefined, place: 'Map center', header, overlay: 'pin' }));
+      return <View ref={useCaptureArea()} testID="area" />;
+    }
+    await render(
+      <ShareableModule title="Radar" place="Home" offsetMin={null} fill>
+        <SectionHeader title="Radar" />
+        <Screen />
+      </ShareableModule>,
+    );
+    await press('Share Radar');
+    const request = mockCapture.mock.calls[0]![0];
+    expect(request).toMatchObject({ header, overlay: 'pin', caption: { place: 'Map center' } });
+    expect(request.root.current).not.toBeNull();
+    expect((request.root.current as unknown as { props: { testID: string } }).props.testID).toBe('area');
+  });
+
+  it('a module that fills the screen places the failure note itself', async () => {
+    mockCapture.mockRejectedValue(new Error('no'));
+    const screenWith = (notice: boolean) => (
+      <ShareableModule title="Radar" place="Home" offsetMin={null} fill>
+        <SectionHeader title="Radar" />
+        {notice ? <ShareNotice /> : null}
+      </ShareableModule>
+    );
+    await render(screenWith(false));
+    await press('Share Radar');
+    expect(screen.queryByTestId('share-notice')).toBeNull();
+    await screen.rerender(screenWith(true));
+    expect(screen.getByTestId('share-notice')).toBeTruthy();
+  });
+
   it('a failed capture: releases, reports, says so for a moment', async () => {
     jest.useFakeTimers();
     const release = jest.fn();
@@ -110,6 +145,21 @@ describe('ShareableModule', () => {
     expect(useShareStore.getState().active).toBeNull();
     await act(async () => jest.advanceTimersByTime(4000));
     expect(screen.queryByTestId('share-notice')).toBeNull();
+  });
+
+  it('shows the controls once the live view is read, but holds the content until the image is made', async () => {
+    const release = jest.fn();
+    let finish: (url: string) => void = () => undefined;
+    mockCapture.mockImplementation((r) => (r.onCaptured(), new Promise((resolve) => (finish = resolve))));
+    present.mockImplementation(async () => (expect(release).toHaveBeenCalledTimes(1), dismissed));
+    await render(module('Radar', async () => ({ release })));
+    await press('Share Radar');
+    expect(mockCapture).toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    await act(async () => finish('file:///x.png'));
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(mockReport).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it('a source that finishes after the timeout is released', async () => {

@@ -12,6 +12,7 @@ import { RadarCamera } from './RadarCamera';
 import { RadarEngine } from './RadarEngine';
 import { RadarScene } from './RadarScene';
 import { FrameLag } from './frameLag';
+import { FramePacer } from './framePacer';
 import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
@@ -77,6 +78,8 @@ export interface GLHostContext {
   height: number;
   pixelRatio: number;
   endFrame: () => void;
+  /** Native only: wait until the GL thread has run every submitted frame (blocks this thread). */
+  sync?: () => void;
   /**
    * Native only. For a screenshot of the surrounding view, which cannot read a GL surface: draw a frame (`render`) and lay a
    * still of it exactly over the surface. Resolves once it shows, with the function that removes it.
@@ -109,6 +112,8 @@ export class RadarController {
   private _config: RadarConfig | null;
   private _scheme: ColorScheme;
   private _suspended = false;
+  private _freezes = 0;
+  private readonly _pacer = new FramePacer();
   private _pendingFit: { bounds: LngLatBounds; padding: Padding; maxZoom: number } | null = null;
 
   constructor(opts: {
@@ -186,12 +191,17 @@ export class RadarController {
         this._rafId = null;
         return;
       }
+      if (this._freezes > 0) {
+        this._rafId = requestAnimationFrame(tick);
+        return;
+      }
       this._runGestureFlush();
       if (this._camAnim) this._stepCamAnim();
       if (this._needsRender) {
         this._needsRender = false;
         this.scene.render();
         this._ctx.endFrame();
+        if (this._ctx.sync) this._pacer.frame(this._ctx.sync);
       }
       this._afterFrame();
       this._rafId = requestAnimationFrame(tick);
@@ -320,14 +330,27 @@ export class RadarController {
 
   /**
    * Hold the view on its current frame, as a still image over the GL surface, so the map can be captured with the
-   * views around it (sharing). A playing loop waits and goes on after the returned release.
+   * views around it (sharing). The frame is drawn before this returns its promise. Until the returned release a
+   * playing loop, gestures and camera moves wait, and nothing else is drawn.
    */
   async freeze(): Promise<() => void> {
     const ctx = this._ctx;
     if (!ctx?.freeze || this._disposed) return () => undefined;
-    const resume = this.engine.hold();
+    this._flushView(); // overlays at the camera the still is drawn with
+    this._freezes += 1;
+    const unhold = this.engine.hold();
+    let held = true;
+    const resume = () => {
+      if (!held) return;
+      held = false;
+      this._freezes -= 1;
+      unhold();
+    };
     try {
-      const unfreeze = await ctx.freeze(() => this.scene.render());
+      const unfreeze = await ctx.freeze(() => {
+        this._needsRender = false; // on the surface too: nothing to redraw after the release unless something changes
+        this.scene.render();
+      });
       return () => {
         unfreeze();
         resume();

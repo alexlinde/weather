@@ -21,9 +21,9 @@ jest.mock('expo-file-system/legacy', () => ({
 }));
 jest.mock('./nextFrames', () => ({ nextFrames: async () => undefined }));
 
-import { ShareModuleContext } from './shareContext';
+import { ShareModuleContext, type ViewHandle } from './shareContext';
 import { ShareButton } from './ShareButton';
-import { useModuleCapture, type ModuleCapture, type ViewHandle } from './useModuleCapture.native';
+import { useModuleCapture, type ModuleCapture } from './useModuleCapture.native';
 
 let api: ModuleCapture;
 function Host() {
@@ -68,6 +68,26 @@ describe('native module capture', () => {
     expect(screen.queryByTestId('share-card', hidden)).toBeNull();
   });
 
+  it('waits for the header as well as the picture', async () => {
+    await render(<Host />);
+    let ready: () => void = () => undefined;
+    const header = { height: 55, render: (onReady: () => void) => ((ready = onReady), <View testID="header" />) };
+    let result: Promise<string>;
+    await act(async () => {
+      result = api.capture({ root, caption: { place: 'Home', when: 'Thu' }, header, overlay: <View testID="pin" />, fileName: 'a.png', onCaptured });
+    });
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByTestId('header', hidden)).toBeTruthy();
+    expect(screen.getByTestId('pin', hidden)).toBeTruthy();
+    await fireEvent(screen.getByTestId('share-card-image', hidden), 'load');
+    expect(mockCaptureRef).toHaveBeenCalledTimes(1);
+    await act(async () => ready());
+    await act(async () => {
+      await result;
+    });
+    expect(mockCaptureRef).toHaveBeenCalledTimes(2);
+  });
+
   it('removes the card and the temp file when the picture does not load', async () => {
     await render(<Host />);
     let result: Promise<unknown>;
@@ -83,7 +103,7 @@ describe('native module capture', () => {
   });
 
   it('hides controls without opacity, which TouchableOpacity would fade into the picture', async () => {
-    const context = { title: 'Radar', capturing: true, share: () => undefined, setSource: () => undefined };
+    const context = { title: 'Radar', capturing: true, share: () => undefined, setSource: () => undefined, failed: false, area: { current: null } };
     await render(
       <ShareModuleContext.Provider value={context}>
         <ShareButton />

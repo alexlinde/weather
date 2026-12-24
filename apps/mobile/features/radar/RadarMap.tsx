@@ -30,12 +30,12 @@ import { useNow } from './useNow';
 import { formatFrameAge } from './radar.utils';
 import { frameTimeLabel, makeRadarStep } from './radarTimeline.utils';
 import { productChipLabel } from './radarProducts.utils';
+import { holdRadarFrame } from './radarCapture';
 import { useRadarQuiet } from './useRadarQuiet';
 import { COMPACT_RADAR_ZOOM, quietLabel } from './radarQuiet.utils';
 import { useWeatherStore } from '../weather/weather.store';
 import { Icon } from '../../shared/ui/Icon';
 import { useCaptureHide } from '../../shared/share/captureHide';
-import { MAP_CREDIT } from '../../shared/share/shareCaption.utils';
 import { useCaptureSource } from '../../shared/share/shareContext';
 import type { Palette } from '../../shared/theme/theme';
 import type { DashboardLayout } from '../weather/useDashboardLayout';
@@ -127,16 +127,7 @@ export function RadarMap({
   const styles = useThemedStyles(makeStyles);
   // Sharing: a still of the current frame over the GL surface, the frame's own time, no map buttons.
   const captureHide = useCaptureHide();
-  useCaptureSource(async () => {
-    const release = await radar.controller.freeze();
-    const { engine } = radar.controller;
-    const frameTime = engine.timestamps[engine.getCurrentFrameIndex()]?.timestamp;
-    return {
-      release,
-      when: frameTime ? { ms: Date.parse(frameTime), label: 'Radar', deviceTime: true } : undefined,
-      credit: MAP_CREDIT,
-    };
-  });
+  useCaptureSource(() => holdRadarFrame(radar.controller));
   const [controlsHeight, setControlsHeight] = useState(0);
   const step = makeRadarStep(radar.frame, radar.playing, radar.actions.seek);
   const now = useNow();

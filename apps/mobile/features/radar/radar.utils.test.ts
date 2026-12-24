@@ -4,6 +4,7 @@ import {
   atlasTileUrl,
   compositeTileUrl,
   formatCoord,
+  formatCoordNsew,
   formatFrameAge,
   frameKey,
   LEVEL_HEIGHTS_M,
@@ -251,5 +252,11 @@ describe('readout precision', () => {
     expect(formatCoord(35.12345, -96.98765, 7)).toBe('35.12, -96.99');
     expect(formatCoord(35.12345, -96.98765, 9)).toBe('35.12, -96.99');
     expect(formatCoord(35.12345, -96.98765, 9.5)).toBe('35.123, -96.988');
+  });
+
+  it('spells out the hemispheres for a shared image, longitude wrapped', () => {
+    expect(formatCoordNsew(39.1, -94.58, 7)).toBe('39.10°N, 94.58°W');
+    expect(formatCoordNsew(-33.8688, 151.2093, 9.5)).toBe('33.869°S, 151.209°E');
+    expect(formatCoordNsew(52, 181, 7)).toBe('52.00°N, 179.00°W');
   });
 });

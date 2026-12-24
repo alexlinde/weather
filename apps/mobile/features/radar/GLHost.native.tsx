@@ -4,7 +4,7 @@
  */
 import * as Sentry from '@sentry/react-native';
 import { useRef, useState } from 'react';
-import { Image, PixelRatio, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { AppState, Image, PixelRatio, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { GLView, type ExpoWebGLRenderingContext } from 'expo-gl';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - expo-three ships loose types
@@ -59,6 +59,10 @@ export function GLHost({ onCreated, onResize, style }: GLHostProps) {
           height,
           pixelRatio,
           endFrame: () => gl.endFrameEXP(),
+          // expo-gl runs nothing while the app is inactive: waiting then would block until it is back.
+          sync: () => {
+            if (AppState.currentState === 'active') gl.flushEXP();
+          },
           freeze: async (render) => {
             const shot = await snapshotFrame(gl, renderer, render);
             const unfreeze = () => {

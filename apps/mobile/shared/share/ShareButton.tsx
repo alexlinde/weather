@@ -14,8 +14,17 @@ const SLOP = (44 - SHARE_ICON_SIZE) / 2;
 export function ShareButton({
   style,
   slopTop = SLOP,
+  chrome = false,
+  label,
+  disabled = false,
 }: {
   style?: StyleProp<ViewStyle>;
+  /** Radar screen style: a 44 pt box with a larger icon, like the buttons beside it. */
+  chrome?: boolean;
+  /** Spoken label (default "Share <module title>"). */
+  label?: string;
+  /** Nothing to share yet. */
+  disabled?: boolean;
   /** Reach of the touch target above the icon; the rest of the 44 pt goes below it. */
   slopTop?: number;
 }) {
@@ -23,24 +32,26 @@ export function ShareButton({
   const busy = useShareStore((s) => s.active !== null);
   const hide = useCaptureHide();
   if (!shareModule) return null;
-  const slop = { top: slopTop, bottom: 2 * SLOP - slopTop, left: SLOP, right: SLOP };
+  const off = busy || disabled;
+  const slop = chrome ? undefined : { top: slopTop, bottom: 2 * SLOP - slopTop, left: SLOP, right: SLOP };
   return (
     <TouchableOpacity
-      style={[styles.button, style, busy && styles.busy, hide]}
+      style={[chrome ? styles.chrome : styles.button, style, off && styles.busy, hide]}
       onPress={shareModule.share}
-      disabled={busy}
+      disabled={off}
       hitSlop={slop}
       accessibilityRole="button"
-      accessibilityLabel={`Share ${shareModule.title}`}
-      accessibilityState={{ disabled: busy, busy }}
+      accessibilityLabel={label ?? `Share ${shareModule.title}`}
+      accessibilityState={{ disabled: off, busy }}
       testID="share-button"
     >
-      <Icon name="export-variant" size={SHARE_ICON_SIZE} role="text-2" />
+      <Icon name="export-variant" size={chrome ? 22 : SHARE_ICON_SIZE} role={chrome ? 'text-1' : 'text-2'} />
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   button: { width: SHARE_ICON_SIZE, height: SHARE_ICON_SIZE },
+  chrome: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   busy: { opacity: 0.4 },
 });

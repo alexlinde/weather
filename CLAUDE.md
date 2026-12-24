@@ -26,7 +26,7 @@ weather/
     features/hourly/       # HourlySection / HourlyChart (NWS hourly + observed overlay)
     features/push/         # push alerts switch, registration sync, tap routing
     shared/lib/            # api-client, constants, persist-storage
-    shared/share/          # share a dashboard module as an image (iOS only)
+    shared/share/          # share a dashboard module or the radar screen as an image (iOS only)
   packages/shared/         # shared TS contract (Zod schemas + generated OpenAPI types)
   tests/                   # backend pytest suite
   scripts/                 # gen_openapi.py, test_fetch.py

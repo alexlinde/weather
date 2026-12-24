@@ -310,6 +310,17 @@ export const COORD_PRECISE_ZOOM = 9;
 
 /** "lat, lng" with 2 decimals, or 3 once zoomed in past ~z9. */
 export function formatCoord(lat: number, lng: number, zoom: number): string {
-  const d = zoom > COORD_PRECISE_ZOOM ? 3 : 2;
+  const d = coordDigits(zoom);
   return `${lat.toFixed(d)}, ${lng.toFixed(d)}`;
+}
+
+function coordDigits(zoom: number): number {
+  return zoom > COORD_PRECISE_ZOOM ? 3 : 2;
+}
+
+/** "39.10°N, 94.58°W": coordinates for a reader without the app, precision as in `formatCoord`. */
+export function formatCoordNsew(lat: number, lng: number, zoom: number): string {
+  const d = coordDigits(zoom);
+  const lon = ((((lng + 180) % 360) + 360) % 360) - 180;
+  return `${Math.abs(lat).toFixed(d)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(d)}°${lon < 0 ? 'W' : 'E'}`;
 }

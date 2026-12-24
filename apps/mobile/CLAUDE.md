@@ -98,7 +98,7 @@ phone, which keeps the phone order). iPad gets the phone layout by design: drop 
 `dashboardLayoutFor` to give it the grid.
 
 Sharing (`shared/share/`, iOS only; needs `react-native-view-shot` in the build, 1.4.0+): `app/index.tsx` wraps the six modules
-in `ShareableModule` (title, place, UTC offset, optional `when`). On web that file is a plain pass-through, so the context is
+in `ShareableModule` (title, place, UTC offset, optional `when`), and `RadarScreen` wraps itself in one with `fill`. On web that file is a plain pass-through, so the context is
 null, nothing renders a button and view-shot stays out of the bundle; Android gets no context either (RN's `Share` takes files on iOS only).
 - Button: `SectionHeader` shows `ShareButton` after its `right` slot when the context exists; the untitled hero puts it at the
   right end of its first observation row, out of the flow (`SHARE_GUTTER` keeps the phrase clear). 18 pt icon, 44 pt target through
@@ -111,9 +111,20 @@ null, nothing renders a button and view-shot stays out of the bundle; Android ge
 - GL map: view-shot cannot read it. `RadarMap` registers `useCaptureSource`: `RadarController.freeze()` holds a playing loop
   (`RadarEngine.hold`) and `GLHost.native.tsx` lays a still over the surface (`glSnapshot.native.ts`: the multisampled frame is
   resolved into a temporary framebuffer for `takeSnapshotAsync`). `release` is always called, also after a timeout (15 s).
-- Failure: a 4 s "Couldn’t create the image" pill and a Sentry event with the module name and error text only.
-- Checking it: Expo Go on a simulator has both native modules. Simulator GL is drawn on the CPU, so a loop played for seconds queues
-  frames faster than they draw and the snapshot times out behind them; share paused, or right after pressing play.
+- Radar screen: the button is in `RadarTopBar`, left of close (the button column is full: with the compass it already ends near
+  the pin card on a 667 pt phone and at the bottom edge in a 390 pt high window). Only the view behind `useCaptureArea()` is pictured
+  (`RadarSurface` `mapRef`: map, markers, pin), so no chrome has to be hidden or moved. What the chrome said is drawn into the
+  `ShareCard` (`radarCapture.tsx`, through the `CaptureHold` fields): `header` = layer name (mode only in 3D / Volume) + `RadarLegendStrip`,
+  `overlay` = `RadarPinCard` without buttons, `place` = the location, or "Map center 39.10°N, 94.58°W" when it does not project into the
+  picture. All of it is read in the same task as the draw (`holdRadarFrame`), so it matches the frame of a playing loop.
+- `RadarController.freeze()` also holds gestures, camera animation and drawing until the release, which comes when the image file is
+  ready (controls show again earlier, once the live view is read).
+- Failure: a 4 s "Couldn’t create the image" pill (`ShareNotice`; a `fill` module places it itself) and a Sentry event with the module name and error text only.
+- `FramePacer` (`framePacer.ts`): `endFrameEXP()` only queues a frame, so the render loop waits for the GL thread (`gl.flushEXP()`,
+  skipped while the app is inactive) after every frame when it is slow, every 32nd when it keeps up. Without it a slow device queued
+  minutes of frames and the snapshot timed out behind them.
+- Checking it: Expo Go on a simulator has both native modules. Simulator GL is drawn on the CPU: a full-screen frame takes about 2 s in 2D, 6 s in
+  3D and over a minute in Volume (past the capture timeout), and JS waits for each, so taps are slow there while the map moves.
 - Metro picks by extension before platform: a web `x.ts` beats `x.native.tsx`. Give both files of a pair the same extension.
 
 Routes: `app/radar.tsx` (`RadarScreen`, full screen; params `lat`, `lon`, `z`, `product`, `alert`; see `radarRoute.utils.ts`;
@@ -140,7 +151,7 @@ plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cm
 drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans).
 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
-- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
+- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, share (iOS), close (44 pt each); then all six
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
 - `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), "i" help (`radar-help-button`, directly below 2D/3D → `/help?section=map`), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).

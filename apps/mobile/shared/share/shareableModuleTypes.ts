@@ -11,6 +11,10 @@ export interface ShareableModuleProps {
   offsetMin: number | null;
   /** The instant the module shows (an observation); default: when it is shared. */
   when?: CaptionWhen;
+  /**
+   * The module fills its parent (the radar screen). It then places its own `ShareNotice`.
+   */
+  fill?: boolean;
   children: ReactNode;
   testID?: string;
 }

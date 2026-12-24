@@ -7,7 +7,7 @@
  */
 import { formatTimestamp } from './RadarEngine';
 import { hapticTick } from '../../shared/lib/haptics';
-import type { FrameUpdate, TimestampEntry } from './types';
+import type { FrameUpdate, TimestampEntry, ViewMode } from './types';
 
 export interface TimelineTick {
   /** 0 = oldest frame, 1 = newest. */
@@ -65,6 +65,10 @@ export function indexAtFraction(f: number, total: number): number {
 export function frameTimeLabel(frame: Pick<FrameUpdate, 'timestamp' | 'isGap' | 'gapMinutes'>): string {
   const t = formatTimestamp(frame.timestamp);
   return frame.isGap && frame.gapMinutes ? `${t} (+${frame.gapMinutes}m)` : t;
+}
+
+export function modeLabel(mode: ViewMode): string {
+  return mode === 'composite' ? '2D' : mode === '3d' ? '3D' : 'Volume';
 }
 
 /**

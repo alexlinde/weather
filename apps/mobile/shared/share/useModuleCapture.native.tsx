@@ -3,22 +3,21 @@
  * capture-hidden controls are scaled away meanwhile), then an off-screen card
  * with that picture and the caption, so the caption never touches the screen.
  */
-import { useCallback, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import type { View } from 'react-native';
+import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
 import { nextFrames } from './nextFrames';
 import { ShareCard, type ShareCardProps } from './ShareCard';
 import type { Caption } from './shareCaption.utils';
-
-/** A mounted `View`. */
-export type ViewHandle = ComponentRef<typeof View>;
+import type { CaptureHeader, ViewHandle } from './shareContext';
 
 export interface CaptureRequest {
   root: RefObject<ViewHandle | null>;
   caption: Caption;
   fileName: string;
+  header?: CaptureHeader;
+  overlay?: ReactNode;
   /** The live view has been read: controls may show again. */
   onCaptured: () => void;
 }
@@ -60,7 +59,7 @@ export function useModuleCapture(): ModuleCapture {
   const [card, setCard] = useState<ShareCardProps | null>(null);
   const cardRef = useRef<ViewHandle>(null);
 
-  const capture = useCallback(async ({ root, caption, fileName, onCaptured }: CaptureRequest): Promise<string> => {
+  const capture = useCallback(async ({ root, caption, fileName, header, overlay, onCaptured }: CaptureRequest): Promise<string> => {
     await nextFrames(2); // the hidden controls are committed
     if (!root.current) throw new Error('module is not mounted');
     const size = await sizeOf(root.current);
@@ -72,7 +71,9 @@ export function useModuleCapture(): ModuleCapture {
           ...size,
           uri: fileUri(shot),
           caption,
-          onLoad: resolve,
+          header,
+          overlay,
+          onReady: resolve,
           onError: () => reject(new Error('captured image did not load')),
         });
       });

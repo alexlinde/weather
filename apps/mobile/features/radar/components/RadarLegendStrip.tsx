@@ -3,7 +3,7 @@
  * few labeled ticks and the units (radar screen, above the timeline). This is
  * the radar screen's only legend.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 
@@ -16,15 +16,26 @@ const LABEL_W = 36;
 
 export function RadarLegendStrip({
   product,
+  allowFontScaling,
+  onReady,
   testID = 'radar-legend-strip',
 }: {
   /** Active product in display units (`productForUnits`); null = reflectivity. */
   product: RadarProduct | null | undefined;
+  /** Shared image: the text size is fixed. */
+  allowFontScaling?: boolean;
+  /** The bar has been measured and the tick labels are drawn. */
+  onReady?: () => void;
   testID?: string;
 }) {
   const styles = useThemedStyles(makeStyles);
   const strip = useMemo(() => legendStrip(product), [product]);
   const [width, setWidth] = useState(0);
+  const ready = useRef(onReady);
+  ready.current = onReady;
+  useEffect(() => {
+    if (width > 0) ready.current?.();
+  }, [width]);
   return (
     <View style={styles.row} testID={testID} pointerEvents="none">
       <View style={styles.barCol} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -40,14 +51,19 @@ export function RadarLegendStrip({
               const left = Math.max(0, Math.min(width - LABEL_W, x - LABEL_W / 2));
               const align = x - LABEL_W / 2 < 0 ? 'left' : 'center';
               return (
-                <DenseText key={t.label} style={[styles.label, { left, textAlign: align }]} numberOfLines={1}>
+                <DenseText
+                  key={t.label}
+                  style={[styles.label, { left, textAlign: align }]}
+                  numberOfLines={1}
+                  allowFontScaling={allowFontScaling}
+                >
                   {t.label}
                 </DenseText>
               );
             })}
         </View>
       </View>
-      <DenseText style={styles.units} testID={`${testID}-units`}>
+      <DenseText style={styles.units} allowFontScaling={allowFontScaling} testID={`${testID}-units`}>
         {strip.units}
       </DenseText>
     </View>

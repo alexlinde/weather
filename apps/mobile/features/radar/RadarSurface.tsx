@@ -3,7 +3,7 @@
  * detector, with a loading/error overlay and an optional legend. Controls are
  * rendered by the parent so they can sit outside the map area.
  */
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type Ref } from 'react';
 import { Platform, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { DenseText } from '../../shared/ui/DenseText';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -19,6 +19,7 @@ import { createHoverResampler, type HoverResampler } from './hoverResample';
 import { createRadarReadoutStore, linkSharedPin, RadarReadoutProvider } from './radarReadout.store';
 import { useRadarGestures, type RadarGestureMode } from './useRadarGestures';
 import type { useRadarController } from './useRadarController';
+import type { ViewHandle } from '../../shared/share/shareContext';
 import type { Palette } from '../../shared/theme/theme';
 import { MONO, scrimPanel, typeStyle, useThemedStyles } from './components/radarChrome';
 
@@ -39,6 +40,8 @@ interface RadarSurfaceProps {
    * ctrl/cmd + wheel zoom.
    */
   gestureMode?: RadarGestureMode;
+  /** Set on a view holding the map, its markers and the pin only (what the radar screen shares). */
+  mapRef?: Ref<ViewHandle>;
   /** A map gesture started (true) or ended (false); lock the parent scroll meanwhile. */
   onInteraction?: (active: boolean) => void;
   testID?: string;
@@ -54,6 +57,7 @@ export function RadarSurface({
   pinActions,
   pinCardMaxWidth,
   gestureMode = 'map',
+  mapRef,
   onInteraction,
   testID,
 }: RadarSurfaceProps) {
@@ -104,6 +108,7 @@ export function RadarSurface({
   return (
     <RadarReadoutProvider store={readout}>
     <View style={[styles.container, style]} testID={testID}>
+      <View ref={mapRef} collapsable={false} style={[StyleSheet.absoluteFill, styles.map]}>
       <GestureDetector gesture={gesture} touchAction={gestureMode === 'page' ? 'pan-y' : 'none'}>
         <View style={StyleSheet.absoluteFill}>
           <GLHost
@@ -122,6 +127,7 @@ export function RadarSurface({
 
       <RadarLocationMarkers controller={controller} frameIndex={radar.frame.index} />
       <RadarPinMarker controller={controller} frameIndex={radar.frame.index} />
+      </View>
       <RadarReadout
         controller={controller}
         frameIndex={radar.frame.index}
@@ -167,6 +173,7 @@ function makeStyles(c: Palette) {
   return StyleSheet.create({
     // Shows until the basemap tiles arrive; matches the GL clear color.
     container: { backgroundColor: c['surface-2'], overflow: 'hidden' },
+    map: { backgroundColor: c['surface-2'] },
     overlay: {
       // StyleSheet.absoluteFillObject was removed in React Native 0.85.
       position: 'absolute',

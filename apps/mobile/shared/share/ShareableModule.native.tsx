@@ -1,18 +1,19 @@
 /**
- * A dashboard module that can be shared as an image. Owns the captured view and
+ * A dashboard module (or the radar screen) that can be shared as an image. Owns the captured view and
  * the share flow; `SectionHeader` (or the hero) shows the button through the
  * context. Children keep their place in the tree in every state: the radar map
  * inside must never remount (GL context).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Share, Text, View } from 'react-native';
+import { Platform, Share, StyleSheet, View } from 'react-native';
 
 import { reportShareError } from './reportShareError';
 import { useShareStore } from './share.store';
 import { buildCaption, shareFileName } from './shareCaption.utils';
-import { ShareModuleContext, type CaptureHold, type CaptureSource } from './shareContext';
+import { ShareModuleContext, type CaptureHold, type CaptureSource, type ViewHandle } from './shareContext';
+import { ShareNotice } from './ShareNotice';
 import type { ShareableModuleProps } from './shareableModuleTypes';
-import { useModuleCapture, type ViewHandle } from './useModuleCapture.native';
+import { useModuleCapture } from './useModuleCapture.native';
 
 /** React Native's `Share` takes files on iOS only; elsewhere there is no button. */
 const canShareFiles = () => Platform.OS === 'ios';
@@ -40,8 +41,9 @@ async function prepare(source: CaptureSource | null): Promise<CaptureHold | null
   }
 }
 
-export function ShareableModule({ title, place, offsetMin, when, children, testID }: ShareableModuleProps) {
+export function ShareableModule({ title, place, offsetMin, when, fill = false, children, testID }: ShareableModuleProps) {
   const root = useRef<ViewHandle>(null);
+  const area = useRef<ViewHandle>(null);
   const source = useRef<CaptureSource | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -71,12 +73,15 @@ export function ShareableModule({ title, place, offsetMin, when, children, testI
       hold = await prepare(source.current);
       const url = await withTimeout(
         capture({
-          root,
-          caption: buildCaption(m.place, hold?.when ?? m.when ?? { ms: startedAt }, m.offsetMin, hold?.credit),
+          root: area.current ? area : root,
+          caption: buildCaption(hold?.place ?? m.place, hold?.when ?? m.when ?? { ms: startedAt }, m.offsetMin, hold?.credit),
           fileName: shareFileName(m.title),
-          onCaptured: release,
+          header: hold?.header,
+          overlay: hold?.overlay,
+          onCaptured: () => setCapturing(false),
         }),
       );
+      release(); // held until here: a loop playing on would compete with the image on a slow device
       await Share.share({ url }); // dismissing the sheet resolves too
     } catch (err) {
       reportShareError(m.title, err);
@@ -91,30 +96,26 @@ export function ShareableModule({ title, place, offsetMin, when, children, testI
     source.current = s;
   }, []);
   const context = useMemo(
-    () => (canShareFiles() ? { title, capturing, share: () => void share(), setSource } : null),
-    [title, capturing, share, setSource],
+    () => (canShareFiles() ? { title, capturing, share: () => void share(), setSource, failed, area } : null),
+    [title, capturing, share, setSource, failed],
   );
 
   return (
     <ShareModuleContext.Provider value={context}>
-      <View testID={testID}>
+      <View testID={testID} style={fill ? styles.fill : undefined}>
         {/* The page color: rounded corners would otherwise blend with nothing in the picture. */}
-        <View ref={root} collapsable={false} className="bg-bg">
+        <View ref={root} collapsable={false} className="bg-bg" style={fill ? styles.fill : undefined}>
           {children}
         </View>
-        {failed ? (
-          <View
-            className="absolute right-[42px] top-0 rounded-full border border-border bg-surface-2 px-3 py-1"
-            accessibilityLiveRegion="polite"
-            testID="share-notice"
-          >
-            <Text className="text-label text-text-1" maxFontSizeMultiplier={1.2}>
-              Couldn’t create the image
-            </Text>
-          </View>
-        ) : null}
+        {fill ? null : <ShareNotice style={styles.notice} />}
         {host}
       </View>
     </ShareModuleContext.Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  // Left of the share button.
+  notice: { right: 42, top: 0 },
+});

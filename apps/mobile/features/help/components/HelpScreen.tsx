@@ -614,6 +614,11 @@ export function HelpScreen() {
               of that section, ready to send in a message or save to your photos. The one for the current readings is
               level with the big temperature.
             </P>
+            <P>
+              On the full-screen map it is at the top, next to the close button. That picture shows the map without the
+              buttons, with the layer name and its colors above it. If you moved the map away from your place, it gives
+              the coordinates of the middle of the map instead.
+            </P>
             <P muted>
               The picture also says which place and what time it shows. On the radar it includes the pin card, with its
               coordinates, if you dropped a pin.

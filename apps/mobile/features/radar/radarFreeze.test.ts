@@ -10,6 +10,7 @@ jest.mock('expo-gl', () => ({
 import type { ExpoWebGLRenderingContext } from 'expo-gl';
 import type { WebGLRenderer } from 'three';
 import { snapshotFrame } from './glSnapshot.native';
+import { RadarController } from './RadarController';
 import { RadarEngine } from './RadarEngine';
 
 describe('RadarEngine.hold', () => {
@@ -73,5 +74,53 @@ describe('snapshotFrame', () => {
     mockSnapshot.mockRejectedValue(new Error('no'));
     await expect(snapshotFrame(gl, renderer, () => undefined)).rejects.toThrow('no');
     expect(calls.slice(-2)).toEqual(['deleteFramebuffer', 'deleteRenderbuffer']);
+  });
+});
+
+describe('RadarController.freeze', () => {
+  it('draws the still at once, then holds camera, gestures and drawing until the release', async () => {
+    let ticks: ((t: number) => void)[] = [];
+    const tick = () => ticks.splice(0).forEach((cb) => cb(0));
+    jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => ticks.push(cb));
+    jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const controller = new RadarController({ apiBase: '', isMobile: true, config: null });
+    const draw = jest.spyOn(controller.scene, 'render').mockImplementation(() => undefined);
+    jest.spyOn(controller.scene, 'init').mockImplementation(() => undefined);
+    jest.spyOn(controller.engine, 'start').mockResolvedValue(undefined);
+    const removeStill = jest.fn();
+    const sync = jest.fn();
+    controller.initGL({
+      renderer: { dispose: () => undefined } as unknown as WebGLRenderer,
+      width: 390,
+      height: 844,
+      pixelRatio: 3,
+      endFrame: () => undefined,
+      sync,
+      freeze: async (render) => (render(), removeStill),
+    });
+    tick();
+    expect(sync).toHaveBeenCalledTimes(1); // the loop does not run ahead of the GL thread
+    draw.mockClear();
+
+    const frozen = controller.freeze();
+    expect(draw).toHaveBeenCalledTimes(1);
+    const release = await frozen;
+    const at = controller.lngLatToScreen(-98.5, 39.5);
+    const flush = jest.fn(() => controller.panBy(0, 0, 50, 0));
+    controller.requestGestureFlush(flush);
+    tick();
+    expect(flush).not.toHaveBeenCalled();
+    expect(controller.lngLatToScreen(-98.5, 39.5)).toEqual(at);
+
+    release();
+    release(); // twice counts once
+    expect(removeStill).toHaveBeenCalled();
+    tick();
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(controller.lngLatToScreen(-98.5, 39.5)).not.toEqual(at);
+    controller.dispose();
+    ticks = [];
+    jest.restoreAllMocks();
   });
 });

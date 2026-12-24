@@ -32,7 +32,12 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { API_BASE_URL } from '../../shared/lib/constants';
 import type { Palette } from '../../shared/theme/theme';
-import { useWarningsStore } from '../alerts/warnings.store';
+import { selectVisibleWarnings, useWarningsStore } from '../alerts/warnings.store';
+import { displayName } from '../locations/locations.utils';
+import { selectSelectedLocation, useLocationsStore } from '../locations/locations.store';
+import { ShareableModule } from '../../shared/share/ShareableModule';
+import { ShareNotice } from '../../shared/share/ShareNotice';
+import { useCaptureArea, useCaptureSource } from '../../shared/share/shareContext';
 import { useSelectedLocationWeather } from '../weather/useSelectedLocationWeather';
 import { RadarButtonColumn, BUTTON_SIZE } from './components/RadarButtonColumn';
 import { RadarLayersPanel } from './components/RadarLayersPanel';
@@ -47,6 +52,8 @@ import { makeRadarStep } from './radarTimeline.utils';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
 import { productForUnits } from './radarLegendStrip.utils';
+import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pinOverlay } from './radarCapture';
+import { pinInfo } from './radarPinInfo';
 import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
 import { isDefaultOrientation } from './radarOrientation.utils';
@@ -86,7 +93,16 @@ function useCameraOrientation(controller: RadarController) {
   return o;
 }
 
-export function RadarScreen({ apiBase }: { apiBase?: string }) {
+export function RadarScreen(props: { apiBase?: string }) {
+  const location = useLocationsStore(selectSelectedLocation);
+  return (
+    <ShareableModule title="Radar" place={displayName(location)} offsetMin={null} fill>
+      <RadarScreenView {...props} />
+    </ShareableModule>
+  );
+}
+
+function RadarScreenView({ apiBase }: { apiBase?: string }) {
   const base = apiBase ?? API_BASE_URL;
   const router = useRouter();
   const params = useLocalSearchParams() as RouteParams;
@@ -265,6 +281,26 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
   const displayProduct = productForUnits(radar.activeProduct ?? null, units);
   const productLabel = radar.activeProduct ? productChipLabel(radar.activeProduct) : 'Reflectivity';
   const isReflectivity = radar.product === REFLECTIVITY;
+  const pinCardMaxWidth = Math.min(winW - 2 * EDGE, 380);
+
+  // Sharing: the map alone is pictured (`mapRef`); what the controls over it say is drawn into the image.
+  const mapRef = useCaptureArea();
+  useCaptureSource(() =>
+    holdRadarFrame(controller, () => ({
+      place: pictureMapPlace(controller, displayName(location), locationCenter),
+      header: layerHeader(layerTitle(productLabel, radar.viewMode), displayProduct),
+      overlay: pin
+        ? pinOverlay(
+            pinInfo(controller, radar.products?.map((p) => productForUnits(p, units)), pin, {
+              units,
+              location,
+              warnings: selectVisibleWarnings(useWarningsStore.getState()),
+            }),
+            pinCardMaxWidth,
+          )
+        : undefined,
+    })),
+  );
   const horizontal = wide ? { left: EDGE + 4, width: barWidth } : { left: EDGE, right: EDGE };
 
   return (
@@ -275,7 +311,8 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
         topInset={topBarBottom}
         bottomInset={bottomGap + bottomH}
         pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }) }}
-        pinCardMaxWidth={Math.min(winW - 2 * EDGE, 380)}
+        pinCardMaxWidth={pinCardMaxWidth}
+        mapRef={mapRef}
       />
 
       <View
@@ -326,6 +363,11 @@ export function RadarScreen({ apiBase }: { apiBase?: string }) {
         />
       </View>
 
+      {/* Below the product note, clear of the pin card. */}
+      <View style={[styles.notice, { top: topBarBottom + 40 }]} pointerEvents="none">
+        <ShareNotice style={styles.pill} />
+      </View>
+
       {layersOpen && (
         <>
           <Pressable
@@ -374,6 +416,8 @@ function makeStyles(c: Palette) {
     topBar: { paddingLeft: 12, paddingRight: 6, paddingTop: 2, paddingBottom: 8 },
     bottomBar: { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 2, gap: 2 },
     column: { position: 'absolute' },
+    notice: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+    pill: { position: 'relative' },
     // Raised sheet (opaque): it may cover the timeline on a phone.
     layers: { backgroundColor: c['surface-2'], padding: 12, paddingTop: 2 },
   });
