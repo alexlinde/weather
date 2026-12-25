@@ -16,6 +16,7 @@ import { FramePacer } from './framePacer';
 import { cameraForBounds, type LngLat, type LngLatBounds, type Padding } from './mercator';
 import type { RadarProduct } from './radarProducts.utils';
 import { radarGLTheme } from './radarTheme';
+import type { WallSection } from './SectionWall';
 import { defaultPitch } from './radarOrientation.utils';
 import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, ViewMode } from './types';
@@ -555,6 +556,11 @@ export class RadarController {
   /** NWS warning polygons to draw over the radar (empty = none). */
   setWarnings(warnings: readonly WarningPolygon[]): void {
     this.scene.setWarnings(warnings);
+  }
+
+  /** The vertical slice to stand on the map in 3D / volume (null = none). */
+  setSection(section: WallSection | null): void {
+    this.scene.setSection(section);
   }
 
   /** Select the 2D product (null = reflectivity). */

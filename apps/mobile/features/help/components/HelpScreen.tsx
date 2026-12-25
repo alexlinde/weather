@@ -501,7 +501,7 @@ export function HelpScreen() {
           <Bullet label="Stacked">Several flat slices of radar at different heights, one above another.</Bullet>
           <Bullet label="Volume">A filled-in 3D cloud of the radar echoes.</Bullet>
           <P>
-            Pick Stacked or Volume under 3D style in Layers. The Vertical scale slider stretches the height, because
+            Pick Stacked or Volume under View in Layers. The Vertical scale slider stretches the height, because
             storms are much taller than they are wide and look squashed at true scale.
           </P>
           <P>
@@ -526,6 +526,11 @@ export function HelpScreen() {
             Tap or drag inside the slice to see the strength and the height above sea level and above the ground. A dot
             on the map shows the place.
           </Bullet>
+          <Bullet label="In 3D">
+            The slice also stands up on the map along the line. The storm in front of it is cut away, so turn the map to
+            see either side. The Vertical scale is set to 5x while a slice is open. If you move the slider, it stays where
+            you put it.
+          </Bullet>
           <Bullet label="Tall colors">A strong storm.</Bullet>
           <Bullet label="Overhang">
             Strong echo high up with weak echo underneath is a sign of a strong updraft (fast rising air).
@@ -537,10 +542,11 @@ export function HelpScreen() {
             The ground. It is averaged over about half a mile, so narrow peaks look lower than they are.
           </Bullet>
           <Bullet label="Hatched">
-            Radar cannot see there (below the beam or behind mountains). That is not the same as dry.
+            No coverage: radar cannot see there (below the beam or behind mountains). That is not the same as dry.
           </Bullet>
           <P>
-            The timeline plays the slice too. It always shows Reflectivity, whatever layer the map shows. In the
+            The timeline plays the slice too. It always shows Reflectivity, whatever layer the map shows, and all of it:
+            the Echo filter and Opacity do not change it. In the
             mountains, shallow snow or rain near the ground can be missed, so use it as a guide, not a warning.
           </P>
           <P muted>
@@ -578,7 +584,7 @@ export function HelpScreen() {
           </P>
           <Text className="mt-1 text-label font-semibold text-text-1">Buttons on the right</Text>
           <Bullet label="Crosshair">Center on your location.</Bullet>
-          <Bullet label="Layers">Warnings, Echo filter, Opacity, 3D style, Vertical scale.</Bullet>
+          <Bullet label="Layers">Warnings, View, Vertical scale, Echo filter, Opacity.</Bullet>
           <Bullet label="2D / 3D">Flat map or tilted view.</Bullet>
           <Bullet label="Slice">A side view of the storms along a line.</Bullet>
           <Bullet label="i">This help page.</Bullet>

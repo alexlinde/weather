@@ -21,7 +21,7 @@ jest.mock('./decode', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { TileTextureCache, buildPageTable, isDisposedTexture } = require('./RadarScene') as typeof import('./RadarScene');
+const { atlasLayout, atlasRow, TileTextureCache, buildPageTable, isDisposedTexture } = require('./RadarScene') as typeof import('./RadarScene');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -179,6 +179,30 @@ describe('RequestLimiter', () => {
     lim.prioritize(new AbortController().signal); // unknown: no-op
     await Promise.all(all);
     expect(order).toEqual(['a', 'c', 'front', 'b']);
+  });
+});
+
+describe('atlasLayout', () => {
+  const bands = (n: number) => {
+    const d = new Uint8Array(n * 65536);
+    for (let r = 0; r < n * 256; r++) d.fill(r % 251, r * 256, (r + 1) * 256);
+    return d;
+  };
+
+  it('keeps one column while it fits', () => {
+    const d = bands(16);
+    expect(atlasLayout(d, 4096)).toEqual({ data: d, width: 256, height: 4096 });
+    expect(atlasLayout(bands(20), 16384).height).toBe(5120);
+  });
+
+  it.each([19, 20])('puts %i bands side by side for a 4096 GPU, every row readable at its place', (n) => {
+    const d = bands(n);
+    const l = atlasLayout(d, 4096);
+    expect([l.width, l.height]).toEqual([512, 2560]);
+    for (const r of [0, 255, 2559, 2560, n * 256 - 1]) {
+      expect(atlasRow(l, r)).toEqual(d.subarray(r * 256, (r + 1) * 256));
+      expect(atlasRow({ data: d, width: 256, height: n * 256 }, r)).toEqual(d.subarray(r * 256, (r + 1) * 256));
+    }
   });
 });
 

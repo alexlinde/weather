@@ -105,9 +105,9 @@ export function RadarTopBar(props: RadarTopBarProps) {
                 accessibilityState={{ selected: active }}
                 testID={`radar-product-${p.id}`}
               >
-                <DenseText style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
+                <DenseText style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {full ? productChipLabel(p) : productShortLabel(p)}
-                  {tag2d && (
+                  {tag2d && props.width >= TAG_MIN_WIDTH && (
                     <DenseText style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
                       {' 2D'}
                     </DenseText>
@@ -122,6 +122,8 @@ export function RadarTopBar(props: RadarTopBarProps) {
   );
 }
 
+/** Bar width below which the short labels leave no room for the 2D tag. */
+const TAG_MIN_WIDTH = 330;
 const CHIP_HIT = { top: 6, bottom: 6, left: 0, right: 0 } as const;
 
 function makeStyles(c: Palette) {

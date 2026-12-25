@@ -18,6 +18,8 @@ interface RadarPinCardProps {
   onMeasure?: () => void;
   /** Vertical slice through the pin. */
   onSlice?: () => void;
+  /** One row (value, distance, icon actions) and the warnings' names: the slice panel leaves little map. */
+  compact?: boolean;
   testID?: string;
 }
 
@@ -30,6 +32,7 @@ export function RadarPinCard({
   onCenter,
   onMeasure,
   onSlice,
+  compact = false,
   testID = 'radar-readout',
 }: RadarPinCardProps) {
   const styles = useThemedStyles(makeStyles);
@@ -42,10 +45,38 @@ export function RadarPinCard({
       accessibilityLabel={label}
       testID={`${testID}-${id}`}
     >
-      <Icon name={icon} size={16} role="text-1" />
-      <DenseText style={styles.actionText}>{text}</DenseText>
+      <Icon name={icon} size={compact ? 18 : 16} role="text-1" />
+      {!compact && <DenseText style={styles.actionText}>{text}</DenseText>}
     </TouchableOpacity>
   );
+
+  if (compact) {
+    return (
+      <View style={[styles.card, { bottom, maxWidth }]} testID={testID}>
+        <View style={styles.compactRow}>
+          <View style={styles.compactText}>
+            <DenseText style={styles.value} numberOfLines={1} testID={`${testID}-value`}>
+              {info.value}
+            </DenseText>
+            <DenseText style={styles.sub} numberOfLines={1} testID={`${testID}-distance`}>
+              {info.distance ?? info.coords}
+            </DenseText>
+          </View>
+          {onCenter && action('center', 'crosshairs', 'Center', 'Center map on pin', onCenter)}
+          {onSlice && action('slice', 'vector-line', 'Slice', 'Vertical slice through pin', onSlice)}
+          {onClear && action('clear', 'close', 'Clear', 'Clear pin', onClear)}
+        </View>
+        {info.warnings.map((w, i) => (
+          <View key={w.id} style={styles.warningRow} testID={`${testID}-warning-${i}`}>
+            <View style={[styles.swatch, { backgroundColor: w.color }]} />
+            <DenseText style={styles.warningEvent} numberOfLines={1}>
+              {w.title}
+            </DenseText>
+          </View>
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.card, { bottom, maxWidth }]} testID={testID}>
@@ -127,7 +158,9 @@ function makeStyles(c: Palette) {
       borderTopWidth: 1,
       borderTopColor: c.border,
     },
-    action: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, paddingHorizontal: 6 },
+    action: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 40, minWidth: 40, justifyContent: 'center', paddingHorizontal: 6 },
+    compactRow: { flexDirection: 'row', alignItems: 'center' },
+    compactText: { flexShrink: 1, marginRight: 4 },
     actionText: { color: c['text-1'], ...typeStyle('label'), fontWeight: '600' },
   });
 }

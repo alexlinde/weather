@@ -14,7 +14,7 @@ export interface RadarControlsActions {
   setMode: (mode: ViewMode) => void;
   setPreset: (key: PresetKey) => void;
   setOpacity: (val: number) => void;
-  setVerticalExaggeration: (val: number) => void;
+  setVerticalExaggeration: (val: number, auto?: boolean) => void;
   setDbzRange: (min: number, max: number) => void;
   setProduct?: (id: ProductId) => void;
   toggleWarnings?: () => void;
@@ -85,7 +85,6 @@ export interface FrameUpdate {
 export interface PresetValues {
   dbzMin: number;
   dbzMax: number;
-  intensity: number;
 }
 
 /** A tile address in the slippy-map / atlas scheme. */

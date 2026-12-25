@@ -33,6 +33,8 @@ export interface RadarButtonColumnProps {
   /** Camera bearing (deg); the reset button shows when `showReset`. */
   bearing: number;
   showReset: boolean;
+  /** No room below: the compass goes left of the first button. */
+  resetBeside?: boolean;
   onResetOrientation: () => void;
 }
 
@@ -98,7 +100,7 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
       <ShareButton chrome label="Share radar" disabled={!props.canShare} style={styles.button} />
       {props.showReset && (
         <TouchableOpacity
-          style={styles.button}
+          style={[styles.button, props.resetBeside && styles.beside]}
           onPress={props.onResetOrientation}
           accessibilityRole="button"
           accessibilityLabel="Reset north and tilt"
@@ -124,6 +126,7 @@ function makeStyles(c: Palette) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    beside: { position: 'absolute', top: 0, right: BUTTON_SIZE + GAP },
     buttonActive: { backgroundColor: c.accent, borderColor: c.accent },
     buttonText: { color: c['text-1'], ...typeStyle('label'), fontWeight: '700' },
     buttonTextActive: { color: c['on-accent'] },

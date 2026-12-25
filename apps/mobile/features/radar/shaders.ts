@@ -29,10 +29,36 @@ export const COLORIZE_GLSL = `
   }
 `;
 
+/**
+ * Echo between the camera and the vertical slice standing in 3D is left out
+ * (`SectionWall`). Positions are relative to end A, in line lengths (float
+ * precision; the fraction along the line is then a plain dot product).
+ */
+const WALL_CUT_GLSL = `
+  uniform vec3 u_cutCam;      // camera
+  uniform vec4 u_cutLine;     // xy: direction A to B, z: height of the wall, w: 1 = there is one
+
+  // How far along the ray from the camera to p the wall is hit (1 = at p, > 1 = beyond it); -1: not at all.
+  float wallHit(vec3 p) {
+    if (u_cutLine.w < 0.5) return -1.0;
+    vec2 n = vec2(-u_cutLine.y, u_cutLine.x);
+    float c = dot(u_cutCam.xy, n);
+    float d = c - dot(p.xy, n);
+    if (abs(d) < 1e-6) return -1.0;
+    float s = c / d;
+    vec3 hit = u_cutCam + s * (p - u_cutCam);
+    float t = dot(hit.xy, u_cutLine.xy);
+    return s > 0.0 && t >= 0.0 && t <= 1.0 && hit.z >= 0.0 && hit.z <= u_cutLine.z ? s : -1.0;
+  }
+`;
+
 export const RADAR_VERT = `
+  uniform vec3 u_cutOrigin;   // xy: end A, z: 1 / line length
   varying vec2 v_uv;
+  varying vec3 v_rel;
   void main() {
     v_uv = uv;
+    v_rel = vec3(position.xy - u_cutOrigin.xy, position.z) * u_cutOrigin.z;
     gl_Position = projectionMatrix * vec4(position, 1.0);
   }
 `;
@@ -97,14 +123,17 @@ export const RADAR_FRAG = `
   }
 
   // band < 0: single-band composite tile (256×256); else a band of an atlas tile,
-  // which holds only the bands up to its highest echo.
+  // which holds only the bands up to its highest echo, in two columns when one is too tall for the GPU (atlasLayout).
   float sampleBand(sampler2D tex, float bands, vec2 uv, int band) {
     if (band < 0) return texture2D(tex, vec2(uv.x, 1.0 - uv.y)).r;
     float bandF = float(band);
     if (bandF >= bands) return 0.0;
     float halfTexel = 0.5 / 256.0;
-    float v = (bandF + clamp(1.0 - uv.y, halfTexel, 1.0 - halfTexel)) / bands;
-    return texture2D(tex, vec2(uv.x, v)).r;
+    float cols = float(textureSize(tex, 0).x / 256);
+    float rows = bands / cols;
+    float col = floor(bandF / rows);
+    float v = (bandF - col * rows + clamp(1.0 - uv.y, halfTexel, 1.0 - halfTexel)) / rows;
+    return texture2D(tex, vec2((col + clamp(uv.x, halfTexel, 1.0 - halfTexel)) / cols, v)).r;
   }
 
   void getMotion(vec2 uv, out vec2 uvDisp, out float conf) {
@@ -162,7 +191,11 @@ export const RADAR_FRAG = `
     return crossfade;
   }
 
+  varying vec3 v_rel;
+  ${WALL_CUT_GLSL}
+
   void main() {
+    if (u_tiltIndex >= 0 && wallHit(v_rel) > 1.0) discard;
     if (u_excludeRect.x <= u_excludeRect.z) {
       float n = pow(2.0, u_tileZ);
       vec2 m = vec2((u_tileX + v_uv.x) / n, (u_tileY + 1.0 - v_uv.y) / n);
@@ -214,6 +247,7 @@ export const VOLUME_VERT = `
     v_origin = u_cameraPos;
     v_direction = position - u_cameraPos;
     gl_Position = projectionMatrix * vec4(position, 1.0);
+    gl_Position.z = 0.0; // no depth test: never lose the box's far side to the far plane
   }
 `;
 
@@ -240,7 +274,9 @@ export const VOLUME_FRAG = `
 
   varying vec3 v_origin;
   varying vec3 v_direction;
+  uniform vec3 u_cutOrigin;   // z: 1 / line length
 
+  ${WALL_CUT_GLSL}
   ${COLORIZE_GLSL}
 
   float hash12(vec2 p) {
@@ -304,6 +340,9 @@ export const VOLUME_FRAG = `
     float tNear = max(max(tSmall.x, tSmall.y), tSmall.z);
     float tFar  = min(min(tBig.x, tBig.y), tBig.z);
     tNear = max(tNear, 0.0);
+    // Start at the slice: the echo in front of it is cut away.
+    float cut = wallHit(u_cutCam + v_direction * u_cutOrigin.z);
+    if (cut > 0.0) tNear = max(tNear, cut * length(v_direction));
     if (tNear >= tFar) discard;
 
     float rayLen  = tFar - tNear;

@@ -56,12 +56,18 @@ describe('RadarSectionPanel', () => {
     expect(screen.getByTestId('radar-section-detail')).toHaveTextContent('0.0 mi from A');
     expect(screen.getByTestId('radar-section-cursor')).toBeTruthy();
     await fireEvent(screen.getByTestId('radar-section-plot'), 'responderMove', touch(0, 85));
-    expect(screen.getByTestId('radar-section-title')).toHaveTextContent(/^Radar can't see here/);
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent(/^No coverage/);
     await fireEvent(screen.getByTestId('radar-section-plot'), 'responderMove', touch(500, 500));
     expect(store.getState().probe!.t).toBe(1);
     expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Ground · 6.6 kft');
     await fireEvent.press(screen.getByTestId('radar-section-close'));
     expect(store.getState().line).toBeNull();
+  });
+
+  it('says what it shows when the map shows another product', async () => {
+    await render(<RadarSectionPanel view={view()} frame={frame} plotHeight={100} units="e" ownLegend />);
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Vertical slice · Reflectivity');
+    expect(screen.getByTestId('radar-section-legend-units')).toHaveTextContent('dBZ');
   });
 
   it('shows the time of the frame, also while a point is read or the frame has no slice', async () => {

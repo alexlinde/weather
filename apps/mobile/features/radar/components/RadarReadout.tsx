@@ -33,6 +33,8 @@ interface RadarReadoutProps {
     onMeasure?: (p: { lng: number; lat: number }) => void;
     onSlice?: (p: { lng: number; lat: number }) => void;
   };
+  /** One-row pin card (the slice panel is open). */
+  compactCard?: boolean;
   /** Card width cap (default 280; the radar screen passes a wider one). */
   cardMaxWidth?: number;
   testID?: string;
@@ -49,6 +51,7 @@ export function RadarReadout({
   bottomInset = 0,
   topInset = 0,
   pinActions,
+  compactCard,
   cardMaxWidth = 280,
   testID = 'radar-readout',
 }: RadarReadoutProps) {
@@ -77,6 +80,7 @@ export function RadarReadout({
           info={pinInfo(controller, products, pin, { units, location, warnings })}
           bottom={8 + bottomInset}
           maxWidth={cardMaxWidth}
+          compact={compactCard}
           onClear={clearPin}
           onCenter={pinActions && (() => pinActions.onCenter(pin))}
           onMeasure={pinActions?.onMeasure && (() => pinActions.onMeasure?.(pin))}

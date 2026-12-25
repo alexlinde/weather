@@ -8,6 +8,7 @@ import {
   font,
   foregroundStyle,
   lineLimit,
+  minimumScaleFactor,
   listRowBackground,
   pickerStyle,
   scrollContentBackground,
@@ -97,7 +98,7 @@ function LinkRow({ label, value, onPress, testID }: { label: string; value?: str
         <Text modifiers={[foregroundStyle(colors['text-1'])]}>{label}</Text>
         <Spacer />
         {value !== undefined ? (
-          <Text modifiers={[foregroundStyle(colors['text-2']), lineLimit(1)]} testID={`${testID}-value`}>
+          <Text modifiers={[foregroundStyle(colors['text-2']), lineLimit(1), minimumScaleFactor(0.7)]} testID={`${testID}-value`}>
             {value}
           </Text>
         ) : null}

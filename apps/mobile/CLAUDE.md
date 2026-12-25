@@ -168,7 +168,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
-  opacity, 3D style (Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
+  opacity, view (2D / Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
 - Bottom bar: `RadarLegendStrip` (color bar + ticks + units; the screen's only legend, hidden while a pin card shows)
   over `RadarTimeline` (step back / play / step forward, then a responder-based scrubber filling the rest of the row:
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
@@ -185,6 +185,13 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`; scale top 20–60 kft from the loop's
   highest echo. Line overlay `RadarSectionLine` inside `mapRef`. The panel's header repeats the frame time (`radar-section-time`).
   `RadarSectionPlot` (plot + axes) is shared with the picture's `footer`.
+  In 3D / volume the slice also stands on the map: `SectionWall.ts` (one quad, 256×128 cells from `wallCells`, drawn last), fed by
+  `RadarScreen` → `controller.setSection`. No depth buffer: the radar shaders drop the echo between the camera and the wall
+  (`WALL_CUT_GLSL`, uniforms shared by all 3D materials). While a frame's slice loads the wall stands empty.
+  Vertical scale: `useWallScale` keeps it automatic (`autoScale` in `radarView.store.ts`: 1x, 5x while a slice is open) until the
+  slider is moved; `resetView` makes it automatic again. The echo filter and opacity don't apply to the slice. With the slice open the
+  pin card is one row (`compact`) and, on small phones, the compass sits left of the column. With another product on the map the
+  panel gets its own dBZ legend. Layers panel: View (2D / Stacked / Volume), presets never touch the opacity.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Slice, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,

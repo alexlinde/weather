@@ -279,7 +279,7 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 
 - **Composite mode** fetches `/composite-raw` tiles, one 64 KB R8 texture per tile and frame. The shader samples it once, with no per-band max, and keeps the semi-Lagrangian motion-advected interpolation between frames.
 - **Other products** (`product-raw`) use the same 64 KB R8 tiles and the same composite cache, keyed by product: the cache key includes the product and its rev, and switching product drops the previous product's tiles and overviews (same texture budget). A frame without the product loads nothing (no 404s).
-- **3D / volume** fetch `/levels-raw` (up to 1.25 MB R8 per tile) only while one of those modes is active. The atlas cache is cleared when switching back to composite.
+- **3D / volume** fetch `/levels-raw` (up to 1.25 MB R8 per tile) only while one of those modes is active. A tile taller than `maxTextureSize` (over 16 bands at 4096, e.g. the iOS simulator) is uploaded in two columns (`atlasLayout`, `sampleBand`). The atlas cache is cleared when switching back to composite.
 - Cache keys and URLs include the frame `rev` (`?v=`) (the product's rev for other products), and motion keys/URLs include `motion_rev`.
 
 ### Product rendering

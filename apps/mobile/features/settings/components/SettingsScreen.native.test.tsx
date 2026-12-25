@@ -87,6 +87,7 @@ jest.mock('@expo/ui/swift-ui/modifiers', () => {
     'font',
     'foregroundStyle',
     'lineLimit',
+    'minimumScaleFactor',
     'listRowBackground',
     'pickerStyle',
     'scrollContentBackground',

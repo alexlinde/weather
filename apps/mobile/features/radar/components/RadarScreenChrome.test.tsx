@@ -133,11 +133,12 @@ describe('RadarLayersPanel', () => {
   function renderPanel(over: Partial<RadarLayersPanelProps> = {}) {
     const props: RadarLayersPanelProps = {
       viewMode: 'composite',
-      style3d: '3d',
       isReflectivity: true,
       preset: 'custom',
       opacity: 0.8,
       verticalExaggeration: 2,
+      scaleIsAuto: false,
+      sectionOpen: false,
       dbzMin: 5,
       dbzMax: 75,
       warningsEnabled: true,
@@ -149,7 +150,7 @@ describe('RadarLayersPanel', () => {
         setDbzRange: jest.fn(),
         toggleWarnings: jest.fn(),
       },
-      onSelectStyle3d: jest.fn(),
+      onSelectView: jest.fn(),
       onClose: jest.fn(),
       ...over,
     };
@@ -176,15 +177,31 @@ describe('RadarLayersPanel', () => {
     expect(screen.getByTestId('radar-presets-na')).toBeTruthy();
   });
 
-  it('shows vertical scale only in 3D and picks a 3D style', async () => {
+  it('picks the view, always showing the current one; vertical scale only in 3D', async () => {
     const p = await renderPanel();
     expect(screen.queryByTestId('radar-exaggeration')).toBeNull();
-    await fireEvent.press(screen.getByTestId('radar-style3d-volume'));
-    expect(p.onSelectStyle3d).toHaveBeenCalledWith('volume');
+    expect(screen.getByTestId('radar-view-composite').props.accessibilityState).toEqual({ selected: true });
+    await fireEvent.press(screen.getByTestId('radar-view-volume'));
+    expect(p.onSelectView).toHaveBeenCalledWith('volume');
     await screen.unmount();
-    await renderPanel({ viewMode: 'volume', style3d: 'volume' });
-    expect(screen.getByTestId('radar-exaggeration')).toBeTruthy();
-    expect(screen.getByTestId('radar-style3d-volume').props.accessibilityState).toEqual({ selected: true });
+    await renderPanel({ viewMode: 'volume' });
+    expect(screen.getByTestId('radar-exaggeration-value')).toHaveTextContent('2.0x');
+    expect(screen.getByTestId('radar-view-volume').props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it("says when the scale is the slice's own, and that the slice ignores the filter", async () => {
+    await renderPanel({ viewMode: '3d', verticalExaggeration: 5, scaleIsAuto: true, sectionOpen: true });
+    expect(screen.getByTestId('radar-exaggeration-value')).toHaveTextContent(/5\.0x\s*auto/);
+    expect(screen.getByTestId('radar-presets-slice-note')).toBeTruthy();
+  });
+
+  it('keeps the custom range at least one step wide, and shows the opacity', async () => {
+    const p = await renderPanel({ dbzMin: 20, dbzMax: 30 });
+    await fireEvent(screen.getByTestId('radar-dbz-min'), 'valueChange', 60);
+    expect(p.actions.setDbzRange).toHaveBeenLastCalledWith(25, 30);
+    await fireEvent(screen.getByTestId('radar-dbz-max'), 'valueChange', 0);
+    expect(p.actions.setDbzRange).toHaveBeenLastCalledWith(20, 25);
+    expect(screen.getByTestId('radar-opacity-value')).toHaveTextContent('80%');
   });
 
   it('closes', async () => {

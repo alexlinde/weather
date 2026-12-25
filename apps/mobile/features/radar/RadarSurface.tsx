@@ -34,6 +34,7 @@ interface RadarSurfaceProps {
   /** Radar screen pin card actions (see `RadarReadout`). */
   pinActions?: ComponentProps<typeof RadarReadout>['pinActions'];
   pinCardMaxWidth?: number;
+  compactPinCard?: boolean;
   /**
    * `map` (radar screen): one finger pans, the wheel zooms. `page` (dashboard
    * map in a scroll view): one-finger vertical swipes and the plain wheel
@@ -57,6 +58,7 @@ export function RadarSurface({
   topInset = 0,
   pinActions,
   pinCardMaxWidth,
+  compactPinCard,
   gestureMode = 'map',
   mapRef,
   onInteraction,
@@ -138,6 +140,7 @@ export function RadarSurface({
         topInset={topInset}
         pinActions={pinActions}
         cardMaxWidth={pinCardMaxWidth}
+        compactCard={compactPinCard}
       />
 
       <RadarProductNote

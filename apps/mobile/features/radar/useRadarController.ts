@@ -316,8 +316,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         const p = RADAR_PRESETS[key];
         if (p) {
           setDbzRangeState({ min: p.dbzMin, max: p.dbzMax });
-          setOpacityState(p.intensity);
-          useRadarViewStore.getState().setStyle({ preset: key, dbzMin: p.dbzMin, dbzMax: p.dbzMax, opacity: p.intensity });
+          useRadarViewStore.getState().setStyle({ preset: key, dbzMin: p.dbzMin, dbzMax: p.dbzMax });
         } else {
           useRadarViewStore.getState().setStyle({ preset: key });
         }
@@ -329,10 +328,11 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         useRadarViewStore.getState().setStyle({ opacity: val });
         controller.requestRender();
       },
-      setVerticalExaggeration: (val: number) => {
+      /** `auto`: not picked by the user (`useWallScale`). */
+      setVerticalExaggeration: (val: number, auto = false) => {
         controller.engine.setVerticalExaggeration(val);
         setVEState(val);
-        useRadarViewStore.getState().setStyle({ verticalExaggeration: val });
+        useRadarViewStore.getState().setStyle({ verticalExaggeration: val, autoScale: auto });
         controller.requestRender();
       },
       /**
@@ -355,7 +355,7 @@ export function useRadarController(opts: UseRadarControllerOpts) {
         setOpacityState(d.opacity);
         setVEState(d.verticalExaggeration);
         const view = useRadarViewStore.getState();
-        view.setStyle({ preset: d.preset, dbzMin: d.dbzMin, dbzMax: d.dbzMax, opacity: d.opacity, verticalExaggeration: d.verticalExaggeration });
+        view.setStyle({ preset: d.preset, dbzMin: d.dbzMin, dbzMax: d.dbzMax, opacity: d.opacity, verticalExaggeration: d.verticalExaggeration, autoScale: true });
         view.clearPin();
         view.setPlaying(false);
         view.setFrame(null, true);

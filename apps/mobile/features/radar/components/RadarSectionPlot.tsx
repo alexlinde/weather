@@ -35,14 +35,13 @@ import {
   type SectionScale,
   type SectionTexels,
 } from '../radarSection.utils';
+import { SECTION_GROUND } from '../radarTheme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
 
 /** Height of the distance axis below the plot. */
 export const SECTION_AXIS_H = 18;
 const AXIS_W = 24;
 const KM_PER_MI = 1.609344;
-/** Ground, as on a relief map (data color, not chrome). */
-const GROUND = { dark: '#7a5c3e', light: '#a5825a' } as const;
 
 const MESSAGE: Record<Exclude<SectionStatus, 'ready'>, string> = {
   loading: 'Loading slice…',
@@ -200,7 +199,7 @@ const SliceSvg = memo(function SliceSvg({ texels, terrain, scale, width, height 
       {paths.echo.map((e) => (
         <Path key={e.color} d={e.d} fill={e.color} />
       ))}
-      {ground !== '' && <Path d={ground} fill={GROUND[scheme]} />}
+      {ground !== '' && <Path d={ground} fill={SECTION_GROUND[scheme]} />}
     </Svg>
   );
 });

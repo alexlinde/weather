@@ -17,6 +17,7 @@ import { frameTimeLabel } from '../radarTimeline.utils';
 import type { FrameUpdate } from '../types';
 import { useNow } from '../useNow';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
+import { RadarLegendStrip } from './RadarLegendStrip';
 import { RadarSectionPlot, SECTION_AXIS_H, sectionReading } from './RadarSectionPlot';
 
 const HEADER_H = 40;
@@ -33,9 +34,11 @@ interface RadarSectionPanelProps {
   frame: Pick<FrameUpdate, 'timestamp' | 'isGap' | 'gapMinutes'>;
   plotHeight: number;
   units: Units;
+  /** The map shows another product: the slice says what it shows, with its own color scale. */
+  ownLegend?: boolean;
 }
 
-export function RadarSectionPanel({ view, frame, plotHeight, units }: RadarSectionPanelProps) {
+export function RadarSectionPanel({ view, frame, plotHeight, units, ownLegend = false }: RadarSectionPanelProps) {
   const line = useRadarSectionStore((s) => s.line);
   const probe = useRadarSectionStore((s) => s.probe);
   const { setProbe, close } = useRadarSectionStore.getState();
@@ -48,8 +51,8 @@ export function RadarSectionPanel({ view, frame, plotHeight, units }: RadarSecti
     <View testID="radar-section-panel">
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <DenseText style={styles.title} numberOfLines={1} testID="radar-section-title">
-            {value ?? 'Vertical slice'}
+          <DenseText style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} testID="radar-section-title">
+            {value ?? (ownLegend ? 'Vertical slice · Reflectivity' : 'Vertical slice')}
           </DenseText>
           {/* The time is on this line: a reading needs the whole width of the one above. */}
           <View style={styles.detailRow}>
@@ -74,6 +77,7 @@ export function RadarSectionPanel({ view, frame, plotHeight, units }: RadarSecti
           <Icon name="close" size={18} role="text-2" />
         </TouchableOpacity>
       </View>
+      {ownLegend && <RadarLegendStrip product={null} testID="radar-section-legend" />}
       <RadarSectionPlot line={line} view={view} probe={probe} height={plotHeight} units={units} onRead={setProbe} />
     </View>
   );

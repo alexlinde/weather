@@ -39,11 +39,11 @@ How it works: apps/mobile/CLAUDE.md (Vertical slice). Changed from the plan:
   position and miss its rounded, translucent background. A real 230 km storm slice is 15 paths / 9.5 k characters, built in
   2–6 ms on a Mac. If playback stutters on an older phone, this is the first thing to look at.
 - **The line appears ready to drag** instead of asking for two taps: one step less, and taps keep dropping the pin.
-- The shared image has the line, not the panel.
+- The shared image has the panel too, in the same place as on the screen.
 
 ## Phase 3: later
 
-Slice curtain in the 3D view, freezing / -20 °C lines.
+The slice standing in the 3D view is built (`SectionWall.ts`). Left: freezing / -20 °C lines, raised terrain in 3D.
 
 ## What else the volume changes
 

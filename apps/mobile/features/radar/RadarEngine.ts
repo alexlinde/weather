@@ -19,9 +19,9 @@ import type {
 } from './types';
 
 export const RADAR_PRESETS: Record<PresetKey, PresetValues | null> = {
-  all: { dbzMin: 5, dbzMax: 75, intensity: 0.8 },
-  precip: { dbzMin: 15, dbzMax: 75, intensity: 0.85 },
-  severe: { dbzMin: 40, dbzMax: 75, intensity: 0.95 },
+  all: { dbzMin: 5, dbzMax: 75 },
+  precip: { dbzMin: 15, dbzMax: 75 },
+  severe: { dbzMin: 40, dbzMax: 75 },
   custom: null,
 };
 
@@ -406,8 +406,6 @@ export class RadarEngine {
     const preset = RADAR_PRESETS[key];
     if (preset) {
       this.setDbzRange(preset.dbzMin, preset.dbzMax);
-      this.setOpacity(preset.intensity);
-      this.opacity = preset.intensity;
     }
     this._emit('preset', { preset: key, values: preset });
   }

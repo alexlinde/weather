@@ -274,7 +274,7 @@ export function sampleSection(
 export function sampleText(s: SectionSample, heightM: number, groundM: number | null): string {
   const kft = (m: number) => (m / M_PER_KFT).toFixed(1);
   if (s.kind === 'ground') return `Ground · ${kft(groundM ?? heightM)} kft`;
-  const value = s.kind === 'echo' ? `${Math.round(s.dbz)} dBZ` : s.kind === 'blind' ? "Radar can't see here" : 'No echo';
+  const value = s.kind === 'echo' ? `${Math.round(s.dbz)} dBZ` : s.kind === 'blind' ? 'No coverage' : 'No echo';
   const above = groundM == null ? '' : ` (${kft(heightM - groundM)} above ground)`;
   return `${value} · ${kft(heightM)} kft${above}`;
 }
@@ -312,6 +312,36 @@ export function sectionGrid(tex: SectionTexels, cols: number, rows: number, scal
   for (let r = 0; r < rows; r++) {
     const h = yToHeight(r + 0.5, scale, rows);
     for (let c = 0; c < cols; c++) out[r * cols + c] = sampleColumn(tex, from[c], h);
+  }
+  return out;
+}
+
+/** Size of the slice's texture in 3D (rows of 4n bytes: expo-gl has no unpack alignment). */
+export const WALL_COLS = 256;
+export const WALL_ROWS = 128;
+export const WALL_GROUND = 255;
+
+/**
+ * The slice as cells of the wall in 3D, from sea level to `topKft`, row 0 on
+ * top: bytes as in `SectionTexels` (none: no echo), `WALL_GROUND` below the ground. Columns are
+ * evenly spaced on the map (the wall is a flat quad there), not in distance.
+ */
+export function wallCells(tex: SectionTexels | null, terrain: readonly number[] | null, { a, b }: SectionLine, topKft: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(WALL_COLS * WALL_ROWS);
+  const from = lngLatToMercator(a.lng, a.lat);
+  const to = lngLatToMercator(b.lng, b.lat);
+  const dLat = b.lat - a.lat;
+  const scale: SectionScale = { bottomKft: 0, topKft, ticks: [] };
+  for (let c = 0; c < WALL_COLS; c++) {
+    const s = (c + 0.5) / WALL_COLS;
+    const lat = mercatorToLngLat(0, from.y + s * (to.y - from.y)).lat;
+    const t = Math.abs(dLat) > 1e-6 ? (lat - a.lat) / dLat : s;
+    const col = tex ? columnAt(tex, t) : 0;
+    const ground = groundAt(terrain, t) ?? 0;
+    for (let r = 0; r < WALL_ROWS; r++) {
+      const h = yToHeight(r + 0.5, scale, WALL_ROWS);
+      out[r * WALL_COLS + c] = h < ground ? WALL_GROUND : tex ? Math.min(WALL_GROUND - 1, sampleColumn(tex, col, h)) : 0;
+    }
   }
   return out;
 }

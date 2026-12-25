@@ -121,7 +121,7 @@ describe('slice values', () => {
 
   it('reads out height above sea level and above the ground', () => {
     expect(sampleText({ kind: 'echo', dbz: 42.4 }, 3048, 1524)).toBe('42 dBZ · 10.0 kft (5.0 above ground)');
-    expect(sampleText({ kind: 'blind' }, 3048, null)).toBe("Radar can't see here · 10.0 kft");
+    expect(sampleText({ kind: 'blind' }, 3048, null)).toBe('No coverage · 10.0 kft');
     expect(sampleText({ kind: 'ground' }, 100, 1524)).toBe('Ground · 5.0 kft');
   });
 });

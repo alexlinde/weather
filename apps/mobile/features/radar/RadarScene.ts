@@ -38,6 +38,7 @@ import {
   loadProductTexels,
 } from './decode';
 import { lngLatToMercator, metersToMercatorAlt } from './mercator';
+import { SectionWall, type WallSection } from './SectionWall';
 import { WarningsLayer } from './WarningsLayer';
 import {
   frameKey,
@@ -108,6 +109,29 @@ interface SceneOptions {
 function bandsOf(tex: THREE.DataTexture): number {
   const data = tex.image.data as ArrayLike<number> | null;
   return Math.floor((data?.length ?? 0) / BAND_BYTES);
+}
+
+/**
+ * Bands stacked in one column, or side by side in two (lower half, upper half) when one would be taller than the GPU
+ * takes: 20 bands are 5120 rows, and some stop at 4096 (the tile would stay blank).
+ */
+export function atlasLayout(data: Uint8Array<ArrayBuffer>, maxTextureSize: number): { data: Uint8Array<ArrayBuffer>; width: number; height: number } {
+  const rows = data.length / ATLAS_WIDTH;
+  if (rows <= maxTextureSize) return { data, width: ATLAS_WIDTH, height: rows };
+  const height = Math.ceil(data.length / BAND_BYTES / 2) * (BAND_BYTES / ATLAS_WIDTH);
+  const out = new Uint8Array(height * ATLAS_WIDTH * 2);
+  for (let r = 0; r < rows; r++) {
+    const col = r >= height ? 1 : 0;
+    out.set(data.subarray(r * ATLAS_WIDTH, (r + 1) * ATLAS_WIDTH), ((r - col * height) * 2 + col) * ATLAS_WIDTH);
+  }
+  return { data: out, width: ATLAS_WIDTH * 2, height };
+}
+
+/** Row `r` of the bands (0 = first row of the lowest one) in either layout. */
+export function atlasRow({ data, width, height }: { data: Uint8Array; width: number; height: number }, r: number): Uint8Array {
+  const col = r >= height ? 1 : 0;
+  const at = (r - col * height) * width + col * ATLAS_WIDTH;
+  return data.subarray(at, at + ATLAS_WIDTH);
 }
 
 function now(): number {
@@ -182,6 +206,8 @@ export class TileTextureCache {
       limiter: RequestLimiter;
       /** Whether a tile is still wanted when its bytes arrive (else it is dropped, not cached). */
       wanted?: (z: number, x: number, y: number) => boolean;
+      /** Tallest / widest texture the GPU takes (atlas tiles that exceed it get two columns). */
+      maxTextureSize?: () => number;
     },
   ) {}
 
@@ -357,9 +383,12 @@ export class TileTextureCache {
     // R8 single-channel (WebGL2): 64 KB per composite tile, 64 KB per band of an atlas tile. A tile
     // without echo is a single texel.
     const empty = data.length === 1;
-    const width = empty ? 1 : ATLAS_WIDTH;
-    const height = empty ? 1 : composite ? COMPOSITE_HEIGHT : data.length / ATLAS_WIDTH;
-    const tex = new THREE.DataTexture(data, width, height, THREE.RedFormat, THREE.UnsignedByteType);
+    const layout = empty
+      ? { data, width: 1, height: 1 }
+      : composite
+        ? { data, width: ATLAS_WIDTH, height: COMPOSITE_HEIGHT }
+        : atlasLayout(data, this._opts.maxTextureSize?.() ?? Infinity);
+    const tex = new THREE.DataTexture(layout.data, layout.width, layout.height, THREE.RedFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -371,7 +400,7 @@ export class TileTextureCache {
     tex.flipY = false;
     tex.needsUpdate = true;
     this._textures.set(k, { t: tex, lu: now(), z });
-    this._bytes += data.byteLength;
+    this._bytes += layout.data.byteLength;
     this._evict();
     this._opts.onLoad();
     return tex;
@@ -776,6 +805,9 @@ export class RadarScene {
   /** NWS warning polygons, above the radar. */
   private _warnings: WarningsLayer | null = null;
   private _pendingWarnings: readonly WarningPolygon[] = [];
+  /** The vertical slice standing on the map (3D / volume). */
+  private _wall: SectionWall | null = null;
+  private _pendingSection: WallSection | null = null;
 
   // Volume resources
   private _volAtlasDataA: Uint8Array<ArrayBuffer> | null = null;
@@ -819,6 +851,7 @@ export class RadarScene {
       onLoad: onTileLoad,
       maxTextures: this._isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop,
       maxBytes: this._isMobile ? MAX_ATLAS_BYTES.mobile : MAX_ATLAS_BYTES.desktop,
+      maxTextureSize: () => this._renderer?.capabilities.maxTextureSize ?? 4096,
       limiter,
       wanted,
     });
@@ -1059,6 +1092,7 @@ export class RadarScene {
     this._theme = theme;
     this._renderer?.setClearColor(theme.clearColor, 1);
     this._warnings?.setHaloColor(theme.warningHalo);
+    this._wall?.setTheme(theme);
     this._basemap?.setTint(theme.basemapTint);
     this._requestRepaint();
   }
@@ -1145,6 +1179,7 @@ export class RadarScene {
   setMode(mode: ViewMode): void {
     const prevKind = tileKindForMode(this._mode);
     this._mode = mode;
+    this._wall?.setEnabled(mode !== 'composite');
     // Atlas tiles are up to 20× larger than composite tiles: free them when leaving
     // 3D/volume. Composite tiles are kept (small) so switching back is instant.
     if (prevKind === 'atlas' && tileKindForMode(mode) === 'composite') this._atlasCache.clear();
@@ -1169,7 +1204,10 @@ export class RadarScene {
   }
 
   setVerticalExaggeration(val: number): void {
+    if (val === this._vertExag) return;
     this._vertExag = val;
+    this._wall?.setVerticalExaggeration(val);
+    if (this._mode === 'composite') return; // flat: the next 3D rebuild uses it
     this._rebuildMeshes();
     this._requestRepaint();
   }
@@ -1363,6 +1401,18 @@ export class RadarScene {
     this._warnings = new WarningsLayer(this._scene);
     this._warnings.setHaloColor(this._theme.warningHalo);
     this._warnings.setWarnings(this._pendingWarnings);
+    this._wall = new SectionWall(this._scene, this._colorRampTex);
+    this._wall.setTheme(this._theme);
+    this._wall.setVerticalExaggeration(this._vertExag);
+    this._wall.setEnabled(this._mode !== 'composite');
+    this._wall.set(this._pendingSection);
+  }
+
+  /** The vertical slice to stand on the map in 3D / volume (null = none). Safe before `init`. */
+  setSection(section: WallSection | null): void {
+    this._pendingSection = section;
+    this._wall?.set(section);
+    if (this._mode !== 'composite') this._requestRepaint();
   }
 
   /** Warning polygons to draw (empty = none). Safe before `init`. */
@@ -1376,6 +1426,7 @@ export class RadarScene {
     this._renderer.setPixelRatio(1); // we pre-multiply size by dpr ourselves
     this._renderer.setSize(Math.round(width * dpr), Math.round(height * dpr), false);
     this._warnings?.setViewport(Math.round(width * dpr), Math.round(height * dpr), dpr);
+    this._wall?.setViewport(Math.round(width * dpr), Math.round(height * dpr), dpr);
   }
 
   render(): void {
@@ -1390,6 +1441,7 @@ export class RadarScene {
     this._basemap?.update(this._cam);
 
     if (this._timestamps.length) this._updateMaterials();
+    if (this._mode !== 'composite') this._wall?.update(this._extractCameraPosition(), proj);
 
     this._renderer.clear();
     this._renderer.render(this._scene, this._camera);
@@ -1407,6 +1459,8 @@ export class RadarScene {
     this._basemap?.dispose();
     this._warnings?.dispose();
     this._warnings = null;
+    this._wall?.dispose();
+    this._wall = null;
     this._colorRampTex?.dispose();
     this._productLutTex?.dispose();
     this._dummyTex?.dispose();
@@ -1596,6 +1650,7 @@ export class RadarScene {
         u_excludeRect: { value: new THREE.Vector4(1, 0, 0, 0) }, // disabled
         u_productMode: { value: 0.0 },
         u_productLut: { value: this._productLutTex ?? this._dummyTex },
+        ...this._wall?.cutUniforms,
       },
     });
   }
@@ -1678,7 +1733,9 @@ export class RadarScene {
       transparent: true,
       depthTest: false,
       depthWrite: false,
-      side: THREE.BackSide,
+      // The projection flips y, so this is the far side of the box: also there when the camera is inside it (zoomed in,
+      // the box is up to 18 km × the vertical scale tall).
+      side: THREE.FrontSide,
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -1702,6 +1759,7 @@ export class RadarScene {
         u_bandRows: { value: this._volumeBandRows },
         // Real level altitudes as fractions of the box top (non-uniform spacing).
         u_levelFrac: { value: levelHeightFractions() },
+        ...this._wall?.cutUniforms,
       },
     });
 
@@ -1885,8 +1943,7 @@ export class RadarScene {
       if (!tex || !src) continue;
       const colOffset = col * 256;
       for (let row = 0; row < bandsOf(tex) * rows; row++) {
-        const srcRow = row * yStride;
-        dstArr.set(src.subarray(srcRow * 256, srcRow * 256 + 256), row * aw + colOffset);
+        dstArr.set(atlasRow({ data: src, width: tex.image.width, height: tex.image.height }, row * yStride), row * aw + colOffset);
       }
       anyDrawn = true;
     }

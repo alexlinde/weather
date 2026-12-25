@@ -1,9 +1,9 @@
 /**
  * Layers panel of the radar screen (bottom sheet on a phone, popover beside
  * the button column on wide screens; the parent positions it): Warnings with
- * the active count, echo filter presets (reflectivity only; Custom adds the dBZ
- * range sliders), opacity, 3D style (Stacked / Volume) and vertical scale
- * (3D / volume only).
+ * the active count, view (2D / Stacked / Volume) with the vertical scale (3D /
+ * volume only), echo filter presets (reflectivity only; Custom adds the dBZ
+ * range sliders) and opacity.
  */
 import { View, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
@@ -13,7 +13,6 @@ import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
 import type { RadarControlsActions } from '../types';
-import type { Style3d } from '../radarScreenUi.store';
 import type { PresetKey, ViewMode } from '../types';
 
 const PRESETS: { key: PresetKey; label: string }[] = [
@@ -23,19 +22,26 @@ const PRESETS: { key: PresetKey; label: string }[] = [
   { key: 'custom', label: 'Custom' },
 ];
 
-const STYLES_3D: { key: Style3d; label: string }[] = [
+const VIEWS: { key: ViewMode; label: string }[] = [
+  { key: 'composite', label: '2D' },
   { key: '3d', label: 'Stacked' },
   { key: 'volume', label: 'Volume' },
 ];
 
+/** Narrowest custom echo range (one slider step). */
+const MIN_DBZ_SPAN = 5;
+
 export interface RadarLayersPanelProps {
   viewMode: ViewMode;
-  style3d: Style3d;
   /** The active product is reflectivity (echo filter applies). */
   isReflectivity: boolean;
   preset: PresetKey;
   opacity: number;
   verticalExaggeration: number;
+  /** The scale is the slice's automatic one, not the user's. */
+  scaleIsAuto: boolean;
+  /** A vertical slice is open: it ignores the echo filter. */
+  sectionOpen: boolean;
   dbzMin: number;
   dbzMax: number;
   warningsEnabled: boolean;
@@ -44,8 +50,8 @@ export interface RadarLayersPanelProps {
     RadarControlsActions,
     'setPreset' | 'setOpacity' | 'setVerticalExaggeration' | 'setDbzRange' | 'toggleWarnings'
   >;
-  /** Pick a 3D style: remembered and switched to. */
-  onSelectStyle3d: (s: Style3d) => void;
+  /** 2D, or a 3D style (remembered by the 2D/3D button). */
+  onSelectView: (mode: ViewMode) => void;
   onClose: () => void;
   maxHeight?: number;
 }
@@ -119,12 +125,48 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
         </View>
 
         <View style={styles.section}>
+          <DenseText style={styles.label}>View</DenseText>
+          {segment(VIEWS, props.viewMode, props.onSelectView, 'radar-view')}
+          {!props.isReflectivity && (
+            <DenseText style={styles.caption} testID="radar-view-note">
+              Stacked and Volume show Reflectivity
+            </DenseText>
+          )}
+          {in3d && (
+            <View style={styles.sliderRow} testID="radar-exaggeration">
+              <DenseText style={styles.sliderLabel}>Vertical scale</DenseText>
+              <Slider
+                style={styles.slider}
+                minimumValue={1}
+                maximumValue={10}
+                step={0.5}
+                value={props.verticalExaggeration}
+                onValueChange={(v) => actions.setVerticalExaggeration(v)}
+                {...sliderTint}
+                accessibilityLabel="Vertical scale"
+                accessibilityRole="adjustable"
+                testID="radar-exaggeration-slider"
+              />
+              <DenseText style={styles.sliderValue} testID="radar-exaggeration-value">
+                {`${props.verticalExaggeration.toFixed(1)}x`}
+                {props.scaleIsAuto && <DenseText style={styles.auto}>{'\nauto'}</DenseText>}
+              </DenseText>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.section}>
           <DenseText style={styles.label}>Echo filter</DenseText>
           {props.isReflectivity ? (
             segment(PRESETS, props.preset, (k) => actions.setPreset(k), 'radar-preset')
           ) : (
             <DenseText style={styles.caption} testID="radar-presets-na">
               Applies to Reflectivity
+            </DenseText>
+          )}
+          {props.isReflectivity && props.sectionOpen && (
+            <DenseText style={styles.caption} testID="radar-presets-slice-note">
+              The slice always shows all echo
             </DenseText>
           )}
           {props.isReflectivity && props.preset === 'custom' && (
@@ -141,7 +183,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
                   maximumValue={75}
                   step={5}
                   value={props.dbzMin}
-                  onValueChange={(v) => actions.setDbzRange(v, props.dbzMax)}
+                  onValueChange={(v) => actions.setDbzRange(Math.min(v, props.dbzMax - MIN_DBZ_SPAN), props.dbzMax)}
                   minimumTrackTintColor={c.border}
                   maximumTrackTintColor={c.accent}
                   thumbTintColor={c.accent}
@@ -158,7 +200,7 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
                   maximumValue={75}
                   step={5}
                   value={props.dbzMax}
-                  onValueChange={(v) => actions.setDbzRange(props.dbzMin, v)}
+                  onValueChange={(v) => actions.setDbzRange(props.dbzMin, Math.max(v, props.dbzMin + MIN_DBZ_SPAN))}
                   {...sliderTint}
                   accessibilityLabel="Maximum dBZ"
                   accessibilityRole="adjustable"
@@ -182,33 +224,8 @@ export function RadarLayersPanel(props: RadarLayersPanelProps) {
             accessibilityRole="adjustable"
             testID="radar-intensity"
           />
+          <DenseText style={styles.sliderValue} testID="radar-opacity-value">{`${Math.round(props.opacity * 100)}%`}</DenseText>
         </View>
-
-        <View style={styles.section}>
-          <DenseText style={styles.label}>3D style</DenseText>
-          {segment(STYLES_3D, in3d ? props.style3d : null, props.onSelectStyle3d, 'radar-style3d')}
-        </View>
-
-        {in3d && (
-          <View style={styles.sliderRow} testID="radar-exaggeration">
-            <DenseText style={styles.sliderLabel}>
-              {'Vert. scale '}
-              <DenseText style={MONO}>{`${props.verticalExaggeration.toFixed(1)}x`}</DenseText>
-            </DenseText>
-            <Slider
-              style={styles.slider}
-              minimumValue={1}
-              maximumValue={10}
-              step={0.5}
-              value={props.verticalExaggeration}
-              onValueChange={actions.setVerticalExaggeration}
-              {...sliderTint}
-              accessibilityLabel="Vertical scale"
-              accessibilityRole="adjustable"
-              testID="radar-exaggeration-slider"
-            />
-          </View>
-        )}
       </ScrollView>
     </View>
   );
@@ -232,7 +249,10 @@ function makeStyles(c: Palette) {
     segmentText: { color: c['text-2'], ...typeStyle('label'), fontWeight: '600' },
     segmentTextActive: { color: c['on-accent'] },
     sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    sliderLabel: { color: c['text-1'], ...typeStyle('label'), minWidth: 72 },
+    sliderLabel: { color: c['text-1'], ...typeStyle('label'), minWidth: 92 },
+    // Fixed: the slider must not change length under the finger.
+    sliderValue: { color: c['text-1'], ...typeStyle('label'), ...MONO, width: 48, textAlign: 'right' },
+    auto: { color: c['text-2'], ...typeStyle('caption') },
     sliderEnd: { color: c['text-2'], ...typeStyle('caption'), minWidth: 28 },
     slider: { flex: 1, height: 44 },
   });

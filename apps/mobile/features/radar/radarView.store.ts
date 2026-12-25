@@ -24,6 +24,8 @@ export interface RadarViewSnapshot {
   preset: PresetKey;
   opacity: number;
   verticalExaggeration: number;
+  /** The vertical scale is automatic (`useWallScale`): the slider has not been moved since the last reset. */
+  autoScale: boolean;
   dbzMin: number;
   dbzMax: number;
   /** Timestamp of the frame shown while paused; null = follow the latest frame. */
@@ -45,7 +47,7 @@ export interface RadarViewState extends RadarViewSnapshot {
   setFrame: (timestamp: string | null, isLatest: boolean) => void;
   setPlaying: (playing: boolean) => void;
   setViewMode: (mode: ViewMode) => void;
-  setStyle: (s: Partial<Pick<RadarViewSnapshot, 'preset' | 'opacity' | 'verticalExaggeration' | 'dbzMin' | 'dbzMax'>>) => void;
+  setStyle: (s: Partial<Pick<RadarViewSnapshot, 'preset' | 'opacity' | 'verticalExaggeration' | 'autoScale' | 'dbzMin' | 'dbzMax'>>) => void;
   setPin: (p: ReadoutPoint) => void;
   /** Center on a saved location: camera (zoom kept by the caller) + its key. */
   centerOnLocation: (key: string | null, center: LngLat, zoom: number) => void;
@@ -61,6 +63,7 @@ export const RADAR_VIEW_DEFAULTS: RadarViewSnapshot = {
   preset: 'all',
   opacity: 0.8,
   verticalExaggeration: 1,
+  autoScale: true,
   dbzMin: 5,
   dbzMax: 75,
   frameTime: null,

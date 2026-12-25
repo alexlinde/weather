@@ -7,6 +7,9 @@ import { palette, type ColorScheme } from '../../shared/theme/theme';
 
 export type Rgba = [number, number, number, number];
 
+/** Ground in the vertical slice, as on a relief map (data color, not chrome). */
+export const SECTION_GROUND = { dark: '#7a5c3e', light: '#a5825a' } as const;
+
 export interface RadarGLTheme {
   scheme: ColorScheme;
   /**

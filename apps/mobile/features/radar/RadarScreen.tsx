@@ -18,7 +18,7 @@
  * itself with `/`). On web the URL follows the camera (debounced), so the
  * address bar is always a bookmarkable link to the current view.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -59,10 +59,12 @@ import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pictureWindow
 import { pinInfo } from './radarPinInfo';
 import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
+import type { SectionView } from './radarSection.api';
 import { useRadarSectionStore } from './radarSection.store';
-import { defaultLine } from './radarSection.utils';
+import { useWallScale } from './useWallScale';
+import { defaultLine, sectionScale } from './radarSection.utils';
 import { isDefaultOrientation } from './radarOrientation.utils';
-import { escapeTarget, toggled3dMode, useRadarScreenUiStore, type Style3d } from './radarScreenUi.store';
+import { escapeTarget, toggled3dMode, useRadarScreenUiStore } from './radarScreenUi.store';
 import {
   ALERT_POINT_ZOOM,
   parseRadarParams,
@@ -72,6 +74,7 @@ import {
 } from './radarRoute.utils';
 import type { LngLat } from './mercator';
 import type { RadarController } from './RadarController';
+import type { ViewMode } from './types';
 
 const URL_SYNC_MS = 600;
 /** Give up waiting for the warnings list after this long and use the location. */
@@ -83,6 +86,8 @@ const LAYERS_W = 340;
 const EDGE = 8;
 /** Px kept free between a slice through the pin and the bottom panel. */
 const HANDLE_ROOM = 60;
+/** About the height of a pin card over the bottom panel. */
+const PIN_CARD_ROOM = 120;
 
 /** Camera bearing / pitch, re-rendered only when they change by ≥ 0.5°. */
 function useCameraOrientation(controller: RadarController) {
@@ -107,6 +112,18 @@ export function RadarScreen(props: { apiBase?: string }) {
       <RadarScreenView {...props} />
     </ShareableModule>
   );
+}
+
+/** In 3D the slice also stands on the map, as high as the panel's scale. Its own component: the point being read moves with the finger. */
+function SectionWallFeed({ controller, view }: { controller: RadarController; view: SectionView }) {
+  const line = useRadarSectionStore((s) => s.line);
+  const probe = useRadarSectionStore((s) => s.probe);
+  const { texels, terrain, echoTopM } = view;
+  useEffect(() => {
+    controller.setSection(line && { line, texels, terrain, topKft: sectionScale(echoTopM, terrain).topKft, probe });
+  }, [controller, line, texels, terrain, echoTopM, probe]);
+  useEffect(() => () => controller.setSection(null), [controller]);
+  return null;
 }
 
 function RadarScreenView({ apiBase }: { apiBase?: string }) {
@@ -156,6 +173,9 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   const sectionOpen = section !== null;
   // The line belongs to this visit: a later one may show another place.
   useEffect(() => () => useRadarSectionStore.getState().close(), []);
+  const setAutoScale = useCallback((v: number) => actions.setVerticalExaggeration(v, true), [actions]);
+  useWallScale(sectionOpen, setAutoScale);
+  const scaleIsAuto = useRadarViewStore((s) => s.autoScale);
   const orientation = useCameraOrientation(controller);
   const showReset = !isDefaultOrientation(orientation.bearing, orientation.pitch, radar.viewMode);
 
@@ -244,9 +264,9 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   };
   const step = makeRadarStep(radar.frame, radar.playing, actions.seek);
   const toggle3d = () => actions.setMode(toggled3dMode(radar.viewMode, style3d));
-  const selectStyle3d = (s: Style3d) => {
-    ui().setStyle3d(s);
-    if (radar.viewMode !== s) actions.setMode(s);
+  // (The effect above remembers a 3D style for the 2D/3D button.)
+  const selectView = (mode: ViewMode) => {
+    if (radar.viewMode !== mode) actions.setMode(mode);
   };
 
   /** Slice through `at` (the pin, which makes room for the line), or through the middle of the map left visible. */
@@ -353,8 +373,11 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
       };
     }),
   );
-  // On a small phone the slice panel reaches the column: help makes room for the share button.
-  const columnFits = !sectionOpen || wide || columnTop + COLUMN_MAX_HEIGHT - BUTTON_SIZE <= winH - bottomGap - bottomH;
+  // On a small phone the slice panel reaches the column: help makes room for the share button, the compass moves beside it.
+  const bottomTop = winH - bottomGap - bottomH;
+  const columnFits = !sectionOpen || wide || columnTop + COLUMN_MAX_HEIGHT <= bottomTop;
+  // The pin card stays clear of the column when they would be side by side.
+  const cardBesideColumn = !wide && columnTop + COLUMN_MAX_HEIGHT > bottomTop - PIN_CARD_ROOM;
   const horizontal = wide ? { left: EDGE + 4, width: barWidth } : { left: EDGE, right: EDGE };
 
   return (
@@ -365,9 +388,12 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         topInset={topBarBottom}
         bottomInset={bottomGap + bottomH}
         pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }), onSlice: openSection }}
-        pinCardMaxWidth={pinCardMaxWidth}
+        pinCardMaxWidth={cardBesideColumn ? Math.min(pinCardMaxWidth, winW - EDGE - sideRight) : pinCardMaxWidth}
+        compactPinCard={sectionOpen}
         mapRef={mapRef}
       />
+
+      {section && <SectionWallFeed controller={controller} view={section} />}
 
       <View
         style={[styles.panel, styles.topBar, horizontal, { top: topBarTop }]}
@@ -400,6 +426,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
           onHelp={columnFits ? () => router.push('/help?section=map') : undefined}
           bearing={orientation.bearing}
           showReset={showReset}
+          resetBeside={!columnFits}
           onResetOrientation={() => controller.resetOrientation()}
         />
       </View>
@@ -409,7 +436,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         onLayout={onBottomLayout}
         testID="radar-full-controls"
       >
-        {section && <RadarSectionPanel view={section} frame={radar.frame} plotHeight={sectionPlotHeight(winH)} units={units} />}
+        {section && <RadarSectionPanel view={section} frame={radar.frame} plotHeight={sectionPlotHeight(winH)} units={units} ownLegend={!isReflectivity} />}
         {!pin && <RadarLegendStrip product={displayProduct} />}
         <RadarTimeline
           frame={radar.frame}
@@ -428,12 +455,15 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
 
       {layersOpen && (
         <>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => ui().closeLayers()}
-            accessibilityLabel="Close layers"
-            testID="radar-layers-backdrop"
-          />
+          {/* On a wide screen the popover leaves the map in use beside it. */}
+          {!wide && (
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => ui().closeLayers()}
+              accessibilityLabel="Close layers"
+              testID="radar-layers-backdrop"
+            />
+          )}
           <View
             style={[
               styles.panel,
@@ -445,17 +475,18 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
           >
             <RadarLayersPanel
               viewMode={radar.viewMode}
-              style3d={style3d}
               isReflectivity={isReflectivity}
               preset={radar.preset}
               opacity={radar.opacity}
               verticalExaggeration={radar.verticalExaggeration}
+              scaleIsAuto={scaleIsAuto && sectionOpen}
+              sectionOpen={sectionOpen}
               dbzMin={radar.dbzMin}
               dbzMax={radar.dbzMax}
               warningsEnabled={radar.warningsEnabled}
               warningCount={radar.warningCount}
               actions={actions}
-              onSelectStyle3d={selectStyle3d}
+              onSelectView={selectView}
               onClose={() => ui().closeLayers()}
               maxHeight={Math.max(200, winH * (wide ? 0.7 : 0.55))}
             />
