@@ -2,16 +2,17 @@
  * Composite / atlas / motion fetch + decode.
  *
  * Both web and native consume the backend's *raw byte* endpoints
- * (`/api/radar/composite-raw/...bin`, `/api/radar/atlas-raw/...bin`,
+ * (`/api/radar/composite-raw/...bin`, `/api/radar/levels-raw/...bin`,
  * `/api/radar/motion-raw/...bin`) so there is no PNG/canvas decode anywhere —
  * the bytes upload straight into a DataTexture. URLs carry the frame rev
  * (`?v=`) so rebuilt frames never hit a stale immutable cache entry.
  */
-import { atlasTileUrl, motionUrl, overviewUrl, productTileUrl, type FrameRef } from './radar.utils';
+import { atlasTileUrl, motionUrl, NUM_BANDS, overviewUrl, productTileUrl, type FrameRef } from './radar.utils';
 
 export const TILE_SIZE_PX = 256;
 export const ATLAS_WIDTH = 256;
-export const ATLAS_HEIGHT = 2048; // 8 bands × 256
+/** One level of an atlas tile. */
+export const BAND_BYTES = ATLAS_WIDTH * 256;
 export const COMPOSITE_HEIGHT = 256; // single band
 
 export interface MotionTexels {
@@ -67,7 +68,13 @@ export function loadProductTexels(
   return loadBytes(productTileUrl(apiBase, product, frame, z, x, y), ATLAS_WIDTH * COMPOSITE_HEIGHT, product, signal);
 }
 
-/** Fetch a single-channel 256×2048 atlas tile (8 display levels) as raw uint8. */
+/** A tile without echo: one zero texel, so it costs no memory. */
+const emptyTexels = () => new Uint8Array(1);
+
+/**
+ * Fetch an atlas tile as raw uint8: stacked 256×256 bands from the lowest level up
+ * to the highest one with echo (`LEVEL_HEIGHTS_M`), none for a tile without echo.
+ */
 export function loadAtlasTexels(
   apiBase: string,
   frame: FrameRef,
@@ -76,7 +83,10 @@ export function loadAtlasTexels(
   y: number,
   signal?: AbortSignal,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  return loadBytes(atlasTileUrl(apiBase, frame, z, x, y), ATLAS_WIDTH * ATLAS_HEIGHT, 'atlas', signal);
+  return loadBytes(atlasTileUrl(apiBase, frame, z, x, y), 0, 'atlas', signal).then((data) => {
+    if (!data || data.length % BAND_BYTES !== 0 || data.length > NUM_BANDS * BAND_BYTES) return null;
+    return data.length === 0 ? emptyTexels() : data;
+  });
 }
 
 /** Fetch the RGB motion field for a frame as raw uint8 + dimensions. */

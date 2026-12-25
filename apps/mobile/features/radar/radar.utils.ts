@@ -4,11 +4,15 @@
 import type { ViewMode } from './types';
 
 /**
- * Altitude (m MSL) of the 8 display levels packed into each atlas tile, bottom
- * to top. MRMS `MergedReflectivityQC_{XX.XX}` levels are named by their height
- * in km: 00.50, 01.00, 01.50, 02.50, 04.00, 07.00, 10.00, 19.00.
+ * Altitude (m MSL) of the levels drawn in 3D / volume, bottom to top: one band of
+ * an atlas tile each. The backend renders the same list (`LEVELS_3D`, tiles.py),
+ * 20 of the 33 MRMS levels, closest together below 5 km.
  */
-export const LEVEL_HEIGHTS_M = [500, 1000, 1500, 2500, 4000, 7000, 10000, 19000] as const;
+export const LEVEL_HEIGHTS_M = [
+  500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500,
+  5000, 6000, 7000, 8000, 9000, 10000, 11000, 13000, 15000, 18000,
+] as const;
+export const NUM_BANDS = LEVEL_HEIGHTS_M.length;
 
 /** Level heights as fractions of the top level (volume-box z ∈ [0, 1]). */
 export function levelHeightFractions(heights: readonly number[] = LEVEL_HEIGHTS_M): number[] {
@@ -21,6 +25,8 @@ export interface FrameRef {
   timestamp: string;
   rev?: number;
   motion_rev?: number;
+  /** The frame carries all levels, which the atlas tiles are cut from (false: no 3D tiles). */
+  has_volume?: boolean;
   /** Attached products: {product id: rev}. Missing id = not available for this frame. */
   products?: Record<string, number>;
 }
@@ -71,7 +77,7 @@ export function productTileUrl(
 }
 
 export function atlasTileUrl(apiBase: string, frame: FrameRef, z: number, x: number, y: number): string {
-  return `${apiBase}/api/radar/atlas-raw/${encodeURIComponent(frame.timestamp)}/${z}/${x}/${y}.bin${revQuery(frame.rev)}`;
+  return `${apiBase}/api/radar/levels-raw/${encodeURIComponent(frame.timestamp)}/${z}/${x}/${y}.bin${revQuery(frame.rev)}`;
 }
 
 export function motionUrl(apiBase: string, frame: FrameRef): string {
@@ -87,15 +93,18 @@ export function tileKindForMode(mode: ViewMode): TileKind {
 
 /** Absolute texture-count ceilings per kind. */
 export const MAX_COMPOSITE_TEXTURES = { mobile: 450, desktop: 900 } as const; // 64 KB each
-export const MAX_ATLAS_TEXTURES = { mobile: 80, desktop: 150 } as const; // 512 KB each
+/** Atlas tiles hold only the levels up to their highest echo (0 to 1.25 MB), so bytes are the real limit. */
+export const MAX_ATLAS_TEXTURES = { mobile: 300, desktop: 600 } as const;
+export const MAX_ATLAS_BYTES = { mobile: 40 * 1024 * 1024, desktop: 80 * 1024 * 1024 } as const;
 
 /**
  * LRU target for the tile texture cache.
  *
  * Composite tiles are single-band 256×256 R8 (64 KB), so the whole animation
  * loop fits: visible tiles × frame count (capped ≈ 29 MB mobile / 58 MB desktop
- * of VRAM). Atlas tiles (3D/volume) are 8× larger and keep the old
- * ~6-frame window.
+ * of VRAM). Atlas tiles (3D/volume) aim for the whole loop too, but
+ * `MAX_ATLAS_BYTES` decides how many of them stay: all in quiet weather, a
+ * window of frames in widespread storms.
  */
 export function tileCacheTarget(opts: {
   kind: TileKind;
@@ -109,7 +118,7 @@ export function tileCacheTarget(opts: {
     return Math.min(cap, Math.max(24, visibleTiles * Math.max(1, frameCount)));
   }
   const cap = isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop;
-  return Math.min(cap, Math.max(24, visibleTiles * 6));
+  return Math.min(cap, Math.max(24, visibleTiles * Math.max(1, frameCount)));
 }
 
 // ── Overview (low-res full-CONUS composite) ──────────────────────────────────

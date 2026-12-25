@@ -9,11 +9,11 @@
  * Modes:
  *   'composite' — single-band 256×256 composite tiles (server-side fmax over
  *                 all 33 MRMS levels), motion-advected between frames
- *   '3d'        — 8 stacked planes per tile, one per display level altitude
+ *   '3d'        — 20 stacked planes per tile, one per level altitude
  *   'volume'    — ray-marched volumetric rendering through the atlas cube
  *
  * Composite mode loads /composite-raw tiles; 3D/volume load the 8-band
- * /atlas-raw tiles, only while one of those modes is active.
+ * /levels-raw tiles, only while one of those modes is active.
  *
  * Composite mode also loads a per-frame low-res full-CONUS overview
  * (/overview-raw). Any tile whose composite texture for the current frame isn't
@@ -29,8 +29,8 @@ import { BasemapLayer } from './BasemapLayer';
 import { createColorRampData } from './colors';
 import { radarGLTheme, type RadarGLTheme } from './radarTheme';
 import {
-  ATLAS_HEIGHT,
   ATLAS_WIDTH,
+  BAND_BYTES,
   COMPOSITE_HEIGHT,
   loadAtlasTexels,
   loadMotionTexels,
@@ -44,7 +44,9 @@ import {
   LEVEL_HEIGHTS_M,
   levelHeightFractions,
   lonLatToTileFraction,
+  MAX_ATLAS_BYTES,
   MAX_ATLAS_TEXTURES,
+  NUM_BANDS,
   MAX_COMPOSITE_TEXTURES,
   overviewFactor,
   overviewPixel,
@@ -62,15 +64,14 @@ import { buildProductLut, REFLECTIVITY, type ProductId, type RadarProduct } from
 import { RADAR_FRAG, RADAR_VERT, VOLUME_FRAG, VOLUME_VERT } from './shaders';
 import type { TileCoord, TimestampEntry, ViewMode } from './types';
 import { RequestLimiter } from './requestLimiter';
-import { MAX_VISIBLE_RADAR_TILES, visibleTiles } from './tileSelection';
+import { lodTiles, MAX_VISIBLE_RADAR_TILES, tileRect, visibleTiles } from './tileSelection';
 import { nearestEchoInRaster, type NearestEcho } from './radarQuiet.utils';
 
 const RADAR_TILE_MIN_ZOOM = 3;
 const RADAR_TILE_MAX_ZOOM = 8;
-const RADAR_NUM_BANDS = 8;
 /** Composite tiles kept while 3D / volume renders from the atlas cache (64 KB each: 4 MB). */
 const COMPOSITE_KEEP_IN_ATLAS_MODE = 64;
-/** Concurrent radar tile fetches (atlas tiles are 512 KB). */
+/** Concurrent radar tile fetches (atlas tiles are up to 1.25 MB). */
 const MAX_TILE_REQUESTS = { mobile: 6, desktop: 12 } as const;
 /** Concurrent overview fetches, the newest frame's aside. */
 const MAX_OVERVIEW_REQUESTS = 3;
@@ -101,6 +102,12 @@ interface SceneOptions {
   requestRepaint: () => void;
   /** Called when tile/overview data finishes loading (readout re-sample). */
   onDataLoaded?: () => void;
+}
+
+/** Bands (levels) an atlas texture holds: up to the tile's highest echo, 0 for the placeholder of a tile without any. */
+function bandsOf(tex: THREE.DataTexture): number {
+  const data = tex.image.data as ArrayLike<number> | null;
+  return Math.floor((data?.length ?? 0) / BAND_BYTES);
 }
 
 function now(): number {
@@ -170,6 +177,8 @@ export class TileTextureCache {
       apiBase: string;
       onLoad: () => void;
       maxTextures: number;
+      /** Limit on `bytes` as well (atlas tiles differ in size). */
+      maxBytes?: number;
       limiter: RequestLimiter;
       /** Whether a tile is still wanted when its bytes arrive (else it is dropped, not cached). */
       wanted?: (z: number, x: number, y: number) => boolean;
@@ -187,6 +196,16 @@ export class TileTextureCache {
 
   get maxTextures(): number {
     return this._opts.maxTextures;
+  }
+
+  /** Frames of `tilesPerFrame` tiles the caps hold, at the average size of the tiles loaded so far (none yet: the largest). */
+  framesThatFit(tilesPerFrame: number): number {
+    const n = Math.max(1, tilesPerFrame);
+    const byCount = Math.floor(this._opts.maxTextures / n);
+    if (this._opts.maxBytes == null) return byCount;
+    const size = this._textures.size;
+    const avg = size > 0 ? Math.max(1, this._bytes / size) : NUM_BANDS * BAND_BYTES;
+    return Math.min(byCount, Math.floor(this._opts.maxBytes / (avg * n)));
   }
 
   /** Keys for frames × tiles that must not be evicted. */
@@ -227,9 +246,15 @@ export class TileTextureCache {
     this.clear();
   }
 
-  /** Whether the frame carries this cache's product (reflectivity / atlas: always). */
+  /** The frame ref to fetch this cache's tiles with; null when the frame has none (no such product, no levels). */
+  private _ref(frame: FrameRef): FrameRef | null {
+    if (this._opts.kind === 'atlas' && frame.has_volume === false) return null;
+    return productFrameRef(frame, this._product);
+  }
+
+  /** Whether the frame carries this cache's product (atlas: its levels). */
   available(frame: FrameRef): boolean {
-    return productFrameRef(frame, this._product) != null;
+    return this._ref(frame) != null;
   }
 
   /**
@@ -238,7 +263,7 @@ export class TileTextureCache {
    * doesn't carry the product.
    */
   private _key(frame: FrameRef, z: number, x: number, y: number): string | null {
-    const ref = productFrameRef(frame, this._product);
+    const ref = this._ref(frame);
     return ref ? `${this._product}|${frameKey(ref)}/${z}/${x}/${y}` : null;
   }
 
@@ -289,7 +314,7 @@ export class TileTextureCache {
   }
 
   async load(frame: FrameRef, z: number, x: number, y: number): Promise<THREE.DataTexture | null> {
-    const ref = productFrameRef(frame, this._product);
+    const ref = this._ref(frame);
     const k = this._key(frame, z, x, y);
     // Frame without this product: nothing to fetch (no 404s).
     if (!ref || k == null) return null;
@@ -329,15 +354,18 @@ export class TileTextureCache {
     // Dropped if the product changed while this tile was in flight, or the view moved on.
     if (!data || product !== this._product || signal?.aborted) return null;
     if (this._opts.wanted && !this._opts.wanted(z, x, y)) return null;
-    // R8 single-channel (WebGL2): 64 KB per composite tile, 512 KB per atlas tile.
-    const height = composite ? COMPOSITE_HEIGHT : ATLAS_HEIGHT;
-    const tex = new THREE.DataTexture(data, ATLAS_WIDTH, height, THREE.RedFormat, THREE.UnsignedByteType);
+    // R8 single-channel (WebGL2): 64 KB per composite tile, 64 KB per band of an atlas tile. A tile
+    // without echo is a single texel.
+    const empty = data.length === 1;
+    const width = empty ? 1 : ATLAS_WIDTH;
+    const height = empty ? 1 : composite ? COMPOSITE_HEIGHT : data.length / ATLAS_WIDTH;
+    const tex = new THREE.DataTexture(data, width, height, THREE.RedFormat, THREE.UnsignedByteType);
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.generateMipmaps = false;
-    // The bytes from /atlas-raw and /composite-raw are row-major north-first, and
+    // The bytes from /levels-raw and /composite-raw are row-major north-first, and
     // the shader's sampleBand already inverts via (1.0 - uv.y), so the DataTexture must NOT be
     // flipped — flipY=true here mirrors each tile north↔south (radar offset bug).
     tex.flipY = false;
@@ -356,12 +384,16 @@ export class TileTextureCache {
     this._textures.delete(k);
   }
 
-  /** LRU eviction down to the cap, never touching pinned keys (pinned alone may exceed it: bounded by the visible-tile cap). */
+  private _over(): boolean {
+    return this._textures.size > this._opts.maxTextures || this._bytes > (this._opts.maxBytes ?? Infinity);
+  }
+
+  /** LRU eviction down to the caps, never touching pinned keys (pinned alone may exceed it: bounded by the visible-tile cap). */
   private _evict(): void {
-    if (this._textures.size <= this._opts.maxTextures) return;
+    if (!this._over()) return;
     const arr = [...this._textures.entries()].sort((a, b) => a[1].lu - b[1].lu);
     for (const [k, e] of arr) {
-      if (this._textures.size <= this._opts.maxTextures) break;
+      if (!this._over()) break;
       if (this._pinned.has(k)) continue;
       this._drop(k, e);
     }
@@ -640,8 +672,42 @@ class OverviewTextureCache {
 
 // Geographic extent of the background overview mesh (a bit beyond the MRMS grid).
 const OVERVIEW_MESH_BOUNDS = { west: -131, south: 19, east: -59, north: 56 };
+/** The same as a mercator rect: 3D asks for no tiles outside it. */
+const RADAR_AREA = (() => {
+  const nw = lngLatToMercator(OVERVIEW_MESH_BOUNDS.west, OVERVIEW_MESH_BOUNDS.north);
+  const se = lngLatToMercator(OVERVIEW_MESH_BOUNDS.east, OVERVIEW_MESH_BOUNDS.south);
+  return { x0: nw.x, y0: nw.y, x1: se.x, y1: se.y };
+})();
 
 // ── Radar scene ──────────────────────────────────────────────────────────────
+
+/** The volume shader's lookup from a cell of the finest zoom `z` to the tile covering it (`u_pages`). */
+export function buildPageTable(
+  tiles: readonly TileCoord[],
+  z: number,
+  minX: number,
+  minY: number,
+  numX: number,
+  numY: number,
+): THREE.DataTexture {
+  const data = new Uint8Array(numX * numY * 4);
+  tiles.forEach((t, col) => {
+    const up = z - t.z;
+    const size = 2 ** up;
+    for (let y = t.y * size - minY; y < (t.y + 1) * size - minY; y++) {
+      for (let x = t.x * size - minX; x < (t.x + 1) * size - minX; x++) {
+        data.set([col, up, 255, 255], (y * numX + x) * 4);
+      }
+    }
+  });
+  const tex = new THREE.DataTexture(data, numX, numY, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export class RadarScene {
   private _cam: RadarCamera;
@@ -650,7 +716,8 @@ export class RadarScene {
   private _requestRepaint: () => void;
 
   private _maxMotionTextures: number;
-  private _volumeAtlasHeight: number;
+  /** Rows kept per level in the packed volume texture (phones: every other row). */
+  private _volumeBandRows: number;
 
   private _mode: ViewMode = 'composite';
   private _opacity = 0.8;
@@ -670,7 +737,7 @@ export class RadarScene {
 
   /** Single-band composite tiles (composite mode). */
   private _compositeCache: TileTextureCache;
-  /** 8-band atlas tiles (3D / volume modes only). */
+  /** Multi-level atlas tiles (3D / volume modes only). */
   private _atlasCache: TileTextureCache;
   /** Low-res full-CONUS overview per frame (composite mode only). */
   private _overviewCache: OverviewTextureCache;
@@ -715,15 +782,8 @@ export class RadarScene {
   private _volAtlasDataB: Uint8Array<ArrayBuffer> | null = null;
   private _volAtlasA: THREE.DataTexture | null = null;
   private _volAtlasB: THREE.DataTexture | null = null;
-  private _volLayout: {
-    z: number;
-    n: number;
-    minX: number;
-    minY: number;
-    numX: number;
-    numY: number;
-    totalTiles: number;
-  } | null = null;
+  /** Which tile covers each cell (`buildPageTable`). */
+  private _volPages: THREE.DataTexture | null = null;
   private _volLastKeyA = '';
   private _volLastKeyB = '';
 
@@ -735,7 +795,7 @@ export class RadarScene {
     this._onDataLoaded = opts.onDataLoaded;
 
     this._maxMotionTextures = this._isMobile ? 20 : 40;
-    this._volumeAtlasHeight = this._isMobile ? 1024 : 2048;
+    this._volumeBandRows = this._isMobile ? 128 : 256;
 
     const onTileLoad = () => {
       this._tileLoadGen++;
@@ -758,6 +818,7 @@ export class RadarScene {
       apiBase: this._apiBase,
       onLoad: onTileLoad,
       maxTextures: this._isMobile ? MAX_ATLAS_TEXTURES.mobile : MAX_ATLAS_TEXTURES.desktop,
+      maxBytes: this._isMobile ? MAX_ATLAS_BYTES.mobile : MAX_ATLAS_BYTES.desktop,
       limiter,
       wanted,
     });
@@ -799,8 +860,8 @@ export class RadarScene {
     // The composite cache holds the active product; a frame without it reads "—".
     if (!this._compositeCache.available(frame)) return null;
     const product = this._compositeCache.product;
-    const z = this._visibleTiles[0]?.z;
-    if (z != null) {
+    // 3D tile sets hold several zooms: composite tiles may be loaded for any of them.
+    for (const z of new Set(this._visibleTiles.map((v) => v.z))) {
       const t = lonLatToTileFraction(lng, lat, z);
       if (t) {
         const byte = this._compositeCache.sampleAt(frame, t.z, t.x, t.y, t.fx, t.fy);
@@ -903,7 +964,7 @@ export class RadarScene {
   /** Whether frame A carries the active product (always true outside composite). */
   private _productAvailable(frame: FrameRef | undefined): boolean {
     if (!frame?.timestamp) return false;
-    return this._mode !== 'composite' || this._compositeCache.available(frame);
+    return this._tileCache.available(frame);
   }
 
   // ── Public API ─────────────────────────────────────────────────────────
@@ -1084,7 +1145,7 @@ export class RadarScene {
   setMode(mode: ViewMode): void {
     const prevKind = tileKindForMode(this._mode);
     this._mode = mode;
-    // Atlas tiles are 8× larger than composite tiles: free them when leaving
+    // Atlas tiles are up to 20× larger than composite tiles: free them when leaving
     // 3D/volume. Composite tiles are kept (small) so switching back is instant.
     if (prevKind === 'atlas' && tileKindForMode(mode) === 'composite') this._atlasCache.clear();
     // 3D / volume renders from the atlas: keep only a few composite tiles (instant switch back near here).
@@ -1169,7 +1230,9 @@ export class RadarScene {
 
   private _computeVisibleTiles(): TileCoord[] {
     const caps = this._isMobile ? MAX_VISIBLE_RADAR_TILES.mobile : MAX_VISIBLE_RADAR_TILES.desktop;
-    return visibleTiles(this._cam, RADAR_TILE_MIN_ZOOM, RADAR_TILE_MAX_ZOOM, caps[this._mode]);
+    const cap = caps[this._mode];
+    if (this._mode === 'composite') return visibleTiles(this._cam, RADAR_TILE_MIN_ZOOM, RADAR_TILE_MAX_ZOOM, cap);
+    return lodTiles(this._cam, RADAR_TILE_MIN_ZOOM, RADAR_TILE_MAX_ZOOM, cap, RADAR_AREA);
   }
 
   private _tilesKey(tiles: TileCoord[]): string {
@@ -1252,7 +1315,7 @@ export class RadarScene {
     // Only prefetch what fits next to the two frames on screen: past that, the
     // prefetched tiles would evict each other (wasted fetches, memory churn).
     const perFrame = Math.max(1, tileSets.reduce((n, t) => n + t.length, 0));
-    count = Math.min(count, Math.max(0, Math.floor(this._tileCache.maxTextures / perFrame) - 2));
+    count = Math.min(count, Math.max(0, this._tileCache.framesThatFit(perFrame) - 2));
     for (let i = 0; i < count; i++) {
       const idx = (startIdx + i) % len;
       const frame = this._timestamps[idx];
@@ -1383,7 +1446,7 @@ export class RadarScene {
 
     // Keep at most one generation of stale meshes (the set just replaced): a
     // fast zoom / pan in 3D (no overview fallback) otherwise piled up every
-    // replaced set (×8 meshes per tile), all still drawn and holding textures.
+    // replaced set (a mesh per level and tile), all still drawn and holding textures.
     this._purgeStale();
     for (const [, mesh] of this._tileMeshes) {
       this._staleMeshes.push(mesh);
@@ -1397,15 +1460,11 @@ export class RadarScene {
     if (this._mode === 'volume') {
       this._buildVolumeMesh();
     } else {
-      for (const { z, x, y } of this._visibleTiles) {
-        if (this._mode === 'composite') {
-          this._addTileMesh(z, x, y, 0, -1);
-        } else {
-          for (let band = 0; band < RADAR_NUM_BANDS; band++) {
-            const mz = metersToMercatorAlt(LEVEL_HEIGHTS_M[band] * this._vertExag);
-            this._addTileMesh(z, x, y, mz, band);
-          }
-        }
+      // Drawn in the order added: level by level, so a tile's low levels never cover its neighbour's high ones.
+      const bands = this._mode === 'composite' ? [-1] : LEVEL_HEIGHTS_M.map((_, i) => i);
+      for (const band of bands) {
+        const mz = band < 0 ? 0 : metersToMercatorAlt(LEVEL_HEIGHTS_M[band] * this._vertExag);
+        for (const { z, x, y } of this._visibleTiles) this._addTileMesh(z, x, y, mz, band);
       }
     }
 
@@ -1481,7 +1540,8 @@ export class RadarScene {
     }
     this._volAtlasDataA = null;
     this._volAtlasDataB = null;
-    this._volLayout = null;
+    this._volPages?.dispose();
+    this._volPages = null;
     this._volLastKeyA = '';
     this._volLastKeyB = '';
   }
@@ -1495,7 +1555,7 @@ export class RadarScene {
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
     mesh.renderOrder = 1;
-    mesh.userData = { z, x, y };
+    mesh.userData = { z, x, y, band: tiltIndex };
     this._scene.add(mesh);
     this._tileMeshes.set(`${z}/${x}/${y}/${tiltIndex}`, mesh);
   }
@@ -1513,6 +1573,8 @@ export class RadarScene {
       uniforms: {
         u_tex0: { value: this._dummyTex },
         u_tex1: { value: this._dummyTex },
+        u_bands0: { value: 0 },
+        u_bands1: { value: 0 },
         u_colorRamp: { value: this._colorRampTex },
         u_timeMix: { value: 0 },
         u_opacity: { value: this._opacity },
@@ -1543,30 +1605,28 @@ export class RadarScene {
     const tiles = this._visibleTiles;
     if (tiles.length === 0) return;
 
-    const z = tiles[0].z;
+    const z = Math.max(...tiles.map((t) => t.z));
     const n = 2 ** z;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const t of tiles) {
-      minX = Math.min(minX, t.x);
-      maxX = Math.max(maxX, t.x);
-      minY = Math.min(minY, t.y);
-      maxY = Math.max(maxY, t.y);
-    }
+    const rects = tiles.map(tileRect);
+    const minX = Math.round(Math.min(...rects.map((r) => r.x0)) * n);
+    const maxX = Math.round(Math.max(...rects.map((r) => r.x1)) * n) - 1;
+    const minY = Math.round(Math.min(...rects.map((r) => r.y0)) * n);
+    const maxY = Math.round(Math.max(...rects.map((r) => r.y1)) * n) - 1;
     const numX = maxX - minX + 1;
     const numY = maxY - minY + 1;
-    const totalTiles = numX * numY;
+    // A column per tile, a few spare so that small changes of the set don't reallocate the textures.
+    const cols = Math.ceil(tiles.length / 4) * 4;
 
-    this._volLayout = { z, n, minX, minY, numX, numY, totalTiles };
+    this._volPages?.dispose();
+    this._volPages = buildPageTable(tiles, z, minX, minY, numX, numY);
     this._volLastKeyA = '';
     this._volLastKeyB = '';
 
-    const aw = totalTiles * 256;
-    const ah = this._volumeAtlasHeight;
+    const aw = cols * 256;
     const maxTex = this._renderer?.capabilities.maxTextureSize ?? 4096;
-    if (aw > maxTex) {
+    if (NUM_BANDS * this._volumeBandRows > maxTex) this._volumeBandRows = 128;
+    const ah = NUM_BANDS * this._volumeBandRows;
+    if (Math.max(aw, ah) > maxTex) {
       // Wider than the GPU allows (would fail to upload): draw nothing rather than crash.
       this._disposeVolumeResources();
       return;
@@ -1603,7 +1663,7 @@ export class RadarScene {
       this._volAtlasB.needsUpdate = true;
     }
 
-    const mzMax = metersToMercatorAlt(LEVEL_HEIGHTS_M[RADAR_NUM_BANDS - 1] * this._vertExag);
+    const mzMax = metersToMercatorAlt(LEVEL_HEIGHTS_M[NUM_BANDS - 1] * this._vertExag);
     const mx0 = minX / n;
     const my0 = minY / n;
     const mx1 = (maxX + 1) / n;
@@ -1637,7 +1697,9 @@ export class RadarScene {
         u_tileZoom: { value: z },
         u_tileOrigin: { value: new THREE.Vector2(minX, minY) },
         u_tileCount: { value: new THREE.Vector2(numX, numY) },
-        u_numAtlasCols: { value: totalTiles },
+        u_numAtlasCols: { value: cols },
+        u_pages: { value: this._volPages },
+        u_bandRows: { value: this._volumeBandRows },
         // Real level altitudes as fractions of the box top (non-uniform spacing).
         u_levelFrac: { value: levelHeightFractions() },
       },
@@ -1660,7 +1722,7 @@ export class RadarScene {
     const distinctB = !!entryB?.timestamp && entryB.timestamp !== entryA.timestamp;
 
     if (this._mode === 'volume') {
-      this._updateVolumeMaterial(entryA, distinctB ? entryB : undefined);
+      this._updateVolumeMaterial(entryA, distinctB && this._productAvailable(entryB) ? entryB : undefined);
       return;
     }
 
@@ -1698,7 +1760,7 @@ export class RadarScene {
 
     let allTextured = true;
     for (const [, mesh] of this._tileMeshes) {
-      const ud = mesh.userData as { z: number; x: number; y: number };
+      const ud = mesh.userData as { z: number; x: number; y: number; band: number };
       const texA = this._tileCache.get(entryA, ud.z, ud.x, ud.y);
       const u = (mesh.material as THREE.ShaderMaterial).uniforms;
 
@@ -1708,7 +1770,12 @@ export class RadarScene {
         u.u_tex1.value = texB || texA;
         u.u_timeMix.value = texB ? this._timeMix : 0;
         u.u_useOverview.value = 0.0;
-        mesh.visible = true;
+        const bandsA = bandsOf(texA);
+        const bandsB = texB ? bandsOf(texB) : bandsA;
+        u.u_bands0.value = bandsA;
+        u.u_bands1.value = bandsB;
+        // A level above both frames' highest echo has nothing to draw (composite: band -1).
+        mesh.visible = ud.band < Math.max(bandsA, bandsB);
       } else if (ovA) {
         // Tile for this frame not loaded yet: draw this area from the overview.
         allTextured = false;
@@ -1769,7 +1836,7 @@ export class RadarScene {
 
   private _updateVolumeMaterial(frameA: FrameRef, frameB: FrameRef | undefined): void {
     const volMesh = this._tileMeshes.get('volume');
-    if (!volMesh || !this._volLayout || !this._volAtlasA) return;
+    if (!volMesh || !this._volAtlasA) return;
 
     const u = (volMesh.material as THREE.ShaderMaterial).uniforms;
 
@@ -1805,20 +1872,19 @@ export class RadarScene {
   }
 
   private _drawVolAtlas(dstArr: Uint8Array, frame: FrameRef): boolean {
-    const layout = this._volLayout;
-    if (!layout || !this._volAtlasA) return false;
+    if (!this._volAtlasA) return false;
     const aw = this._volAtlasA.image.width;
     const ah = this._volAtlasA.image.height;
     dstArr.fill(0);
     let anyDrawn = false;
-    const yStride = 2048 / ah; // 1 on desktop, 2 on mobile
-    for (const { z, x, y } of this._visibleTiles) {
+    const rows = this._volumeBandRows;
+    const yStride = 256 / rows;
+    for (const [col, { z, x, y }] of this._visibleTiles.entries()) {
       const tex = this._atlasCache.get(frame, z, x, y);
       const src = tex?.image?.data as Uint8Array | undefined;
-      if (!src || src.length !== 256 * 2048) continue;
-      const col = x - layout.minX + (y - layout.minY) * layout.numX;
+      if (!tex || !src) continue;
       const colOffset = col * 256;
-      for (let row = 0; row < ah; row++) {
+      for (let row = 0; row < bandsOf(tex) * rows; row++) {
         const srcRow = row * yStride;
         dstArr.set(src.subarray(srcRow * 256, srcRow * 256 + 256), row * aw + colOffset);
       }

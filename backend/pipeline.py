@@ -691,8 +691,8 @@ def _sync_frames(groups: list[FrameGroup], pool, offline: bool = False) -> list[
         if result is None:
             logger.warning("Could not build frame %s", ts)
             continue
-        _, grids, new_meta, composite = result
-        tilt_cache.put(ts, grids, new_meta, composite)
+        _, _, new_meta, composite = result
+        tilt_cache.put(ts, None, new_meta, composite)  # display grids: atlas-raw loads them
         if action == "rebuild" or not is_new or later_exists:
             _invalidate_frame(ts)
         built.append(ts)

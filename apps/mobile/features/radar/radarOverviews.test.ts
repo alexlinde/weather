@@ -23,7 +23,7 @@ function mockLoad<T>(list: MockLoad[], product: string, time: string, value: () 
 
 jest.mock('./decode', () => ({
   ATLAS_WIDTH: 256,
-  ATLAS_HEIGHT: 2048,
+  BAND_BYTES: 256 * 256,
   COMPOSITE_HEIGHT: 256,
   loadAtlasTexels: (_a: string, f: { timestamp: string }, _z: number, _x: number, _y: number, s?: AbortSignal) =>
     mockLoad(mockTiles, 'atlas', f.timestamp, () => new Uint8Array(256 * 2048), s),

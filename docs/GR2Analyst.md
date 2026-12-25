@@ -4,7 +4,7 @@
 frontend; the file/function names below have been updated to the current stack (custom
 three.js GL radar in `apps/mobile/features/radar/`, no MapLibre). The pipeline now
 fetches all 33 altitude levels (km MSL, not tilt angles), serves the composite as its own tile
-(`composite-raw`) and 8 display levels via `atlas-raw` for 3D/volume; there is no PNG tile
+(`composite-raw`) and 20 levels via `levels-raw` for 3D/volume; there is no PNG tile
 pipeline. See `MRMS.md` before designing against any level/atlas assumption here.
 
 ## What we already cover
@@ -34,7 +34,7 @@ GR2Analyst displays VIL (Vertically Integrated Liquid) and Echo Tops alongside r
 - **VIL** = vertical integral of Z (converted from dBZ) through the column height. High VIL (>40 kg/m^2) indicates severe hail potential.
 - **Echo Top** = maximum altitude where reflectivity exceeds 18 dBZ. Deep echoes (>40k ft) indicate strong updrafts.
 
-**Implementation:** The 3D/volume atlas tiles carry 8 display levels (altitudes, not tilts); the 33-level data lives in the backend only as the precomputed composite, so products needing all 33 levels need backend work. Two approaches:
+**Implementation:** The 3D/volume tiles carry 20 levels (altitudes, not tilts); all 33 live in each frame's `volume.bin` on the backend, so products needing all 33 levels need backend work. Two approaches:
 
 - **GPU-side (preferred):** Add new shader modes that operate on the same tile textures. Instead of `fmax`, the VIL shader converts each level's dBZ to Z (linear), integrates over the level height intervals, and maps the result to a VIL color scale. Echo Tops walks levels top-down and returns the height of the first level exceeding 18 dBZ.
 - **Backend-side:** Add new tile endpoints (`/api/radar/vil/...`, `/api/radar/echotop/...`) that compute VIL/ET from the sparse grids and serve them as tiles. Simpler but slower and doesn't benefit from the existing tile pipeline.

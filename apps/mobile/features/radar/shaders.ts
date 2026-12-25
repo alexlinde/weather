@@ -5,6 +5,8 @@
  * supplied by RadarCamera, so the shader math is unchanged from the web engine.
  */
 
+import { NUM_BANDS } from './radar.utils';
+
 // Shared colorize: dBZ-proportional alpha with opacity-shaped curve.
 export const COLORIZE_GLSL = `
   uniform sampler2D u_colorRamp;
@@ -57,6 +59,9 @@ export const RADAR_FRAG = `
   uniform sampler2D u_ovTex1;
   uniform vec4  u_ovBounds0;
   uniform vec4  u_ovBounds1;
+  // Bands held by u_tex0 / u_tex1 (atlas tiles only).
+  uniform float u_bands0;
+  uniform float u_bands1;
   uniform float u_useOverview;
   // Mercator rect (x0, y0, x1, y1) drawn by tile meshes; the full-CONUS
   // background mesh discards inside it so no area is drawn twice. x0 > x1 = off.
@@ -91,13 +96,14 @@ export const RADAR_FRAG = `
     return texture2D(tex, t).r;
   }
 
-  // band < 0: single-band composite tile (256×256); else one of 8 atlas bands.
-  float sampleBand(sampler2D tex, vec2 uv, int band) {
+  // band < 0: single-band composite tile (256×256); else a band of an atlas tile,
+  // which holds only the bands up to its highest echo.
+  float sampleBand(sampler2D tex, float bands, vec2 uv, int band) {
     if (band < 0) return texture2D(tex, vec2(uv.x, 1.0 - uv.y)).r;
     float bandF = float(band);
-    float bandStart = bandF / 8.0;
-    float halfTexel = 0.5 / 2048.0;
-    float v = clamp((1.0 - uv.y) / 8.0 + bandStart, bandStart + halfTexel, bandStart + 0.125 - halfTexel);
+    if (bandF >= bands) return 0.0;
+    float halfTexel = 0.5 / 256.0;
+    float v = (bandF + clamp(1.0 - uv.y, halfTexel, 1.0 - halfTexel)) / bands;
     return texture2D(tex, vec2(uv.x, v)).r;
   }
 
@@ -134,11 +140,11 @@ export const RADAR_FRAG = `
     if (conf > 0.01) {
       vec2 uvA = clamp(uv - alpha * uvDisp, vec2(0.0), vec2(1.0));
       vec2 uvB = clamp(uv + (1.0 - alpha) * uvDisp, vec2(0.0), vec2(1.0));
-      float advected = mix(sampleBand(u_tex0, uvA, band), sampleBand(u_tex1, uvB, band), alpha);
-      float crossfade = mix(sampleBand(u_tex0, uv, band), sampleBand(u_tex1, uv, band), alpha);
+      float advected = mix(sampleBand(u_tex0, u_bands0, uvA, band), sampleBand(u_tex1, u_bands1, uvB, band), alpha);
+      float crossfade = mix(sampleBand(u_tex0, u_bands0, uv, band), sampleBand(u_tex1, u_bands1, uv, band), alpha);
       return mix(crossfade, advected, conf);
     }
-    return mix(sampleBand(u_tex0, uv, band), sampleBand(u_tex1, uv, band), alpha);
+    return mix(sampleBand(u_tex0, u_bands0, uv, band), sampleBand(u_tex1, u_bands1, uv, band), alpha);
   }
 
   // Same semi-Lagrangian advection as sampleInterp, on the overview rasters.
@@ -192,7 +198,8 @@ export const RADAR_FRAG = `
     if (u_tiltIndex < 0) {
       col.a = min(1.0, col.a * (1.0 + col.a));
     } else {
-      col.a = min(1.0, col.a * 1.3);
+      // 20 planes, but this alpha was tuned for 8: thin each one so the stack stays as see-through.
+      col.a = 1.0 - pow(1.0 - min(1.0, col.a * 1.3), 0.32);
     }
     col.a *= u_opacity;
     gl_FragColor = vec4(col.rgb * col.a, col.a);
@@ -219,12 +226,17 @@ export const VOLUME_FRAG = `
   uniform vec3  u_boxMin;
   uniform vec3  u_boxMax;
   uniform float u_steps;
+  // Tiles of several zooms: u_pages has a cell per tile of the finest zoom in the set
+  // (u_tileZoom), from u_tileOrigin: R = atlas column, G = zoom levels its tile is coarser, B > 0 = there is one.
+  uniform sampler2D u_pages;
   uniform float u_tileZoom;
   uniform vec2  u_tileOrigin;
   uniform vec2  u_tileCount;
   uniform float u_numAtlasCols;
-  // Display-level altitudes as fractions of the box top (bands 0..7).
-  uniform float u_levelFrac[8];
+  // Rows per band in the packed texture.
+  uniform float u_bandRows;
+  // Level altitudes as fractions of the box top, one per band.
+  uniform float u_levelFrac[${NUM_BANDS}];
 
   varying vec3 v_origin;
   varying vec3 v_direction;
@@ -235,49 +247,51 @@ export const VOLUME_FRAG = `
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
   }
 
-  float sampleAtlasBand(sampler2D tex, vec2 worldXY, float band) {
-    float n = pow(2.0, u_tileZoom);
-    vec2 tileCoord = worldXY * n;
-    vec2 tileIdx = floor(tileCoord);
-    vec2 localUV = fract(tileCoord);
-    float col = (tileIdx.x - u_tileOrigin.x)
-              + (tileIdx.y - u_tileOrigin.y) * u_tileCount.x;
-    if (col < 0.0 || col >= u_numAtlasCols) return 0.0;
+  // Atlas column (x; < 0 = no tile) and position within the tile (yz) of a point.
+  vec3 findTile(vec2 worldXY) {
+    vec2 cell = worldXY * pow(2.0, u_tileZoom);
+    vec3 page = texture2D(u_pages, (floor(cell) - u_tileOrigin + 0.5) / u_tileCount).rgb;
+    if (page.b < 0.5) return vec3(-1.0, 0.0, 0.0);
+    vec2 local = fract(cell / pow(2.0, floor(page.g * 255.0 + 0.5)));
+    return vec3(floor(page.r * 255.0 + 0.5), local);
+  }
 
-    float u = (col + localUV.x) / u_numAtlasCols;
-    float bandStart = band / 8.0;
-    float halfTexel = 0.5 / 2048.0;
-    float v = clamp(localUV.y / 8.0 + bandStart,
-                    bandStart + halfTexel, bandStart + 0.125 - halfTexel);
+  float sampleAtlasBand(sampler2D tex, float col, vec2 localUV, float band) {
+    // Half a texel in from the edges: the neighbouring column can be anywhere on the map.
+    float u = (col + clamp(localUV.x, 0.5 / 256.0, 1.0 - 0.5 / 256.0)) / u_numAtlasCols;
+    float halfTexel = 0.5 / u_bandRows;
+    float v = (band + clamp(localUV.y, halfTexel, 1.0 - halfTexel)) / ${NUM_BANDS}.0;
     return texture2D(tex, vec2(u, v)).r;
   }
 
-  float sampleInterp(vec2 worldXY, float band) {
-    return mix(sampleAtlasBand(u_tex0, worldXY, band),
-               sampleAtlasBand(u_tex1, worldXY, band), u_timeMix);
+  float sampleInterp(float col, vec2 localUV, float band) {
+    return mix(sampleAtlasBand(u_tex0, col, localUV, band),
+               sampleAtlasBand(u_tex1, col, localUV, band), u_timeMix);
   }
 
   // Fractional band index for a normalised altitude: piecewise-linear between
   // the real (non-uniform) level heights; below the lowest level uses band 0.
   float bandPosition(float h) {
     if (h <= u_levelFrac[0]) return 0.0;
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < ${NUM_BANDS - 1}; i++) {
       float h0 = u_levelFrac[i];
       float h1 = u_levelFrac[i + 1];
       if (h <= h1) return float(i) + (h - h0) / max(h1 - h0, 1e-6);
     }
-    return 7.0;
+    return ${NUM_BANDS - 1}.0;
   }
 
   float sampleVolume(vec3 worldPos) {
     vec3 boxSize = u_boxMax - u_boxMin;
     vec3 tc = (worldPos - u_boxMin) / boxSize;
     if (any(lessThan(tc, vec3(0.0))) || any(greaterThan(tc, vec3(1.0)))) return 0.0;
+    vec3 tile = findTile(worldPos.xy);
+    if (tile.x < 0.0) return 0.0;
     float zSlice = bandPosition(tc.z);
     float lower = floor(zSlice);
-    float upper = min(7.0, lower + 1.0);
-    return mix(sampleInterp(worldPos.xy, lower),
-               sampleInterp(worldPos.xy, upper), fract(zSlice));
+    float upper = min(${NUM_BANDS - 1}.0, lower + 1.0);
+    return mix(sampleInterp(tile.x, tile.yz, lower),
+               sampleInterp(tile.x, tile.yz, upper), fract(zSlice));
   }
 
   void main() {

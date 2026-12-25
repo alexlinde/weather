@@ -8,6 +8,7 @@ import {
   formatFrameAge,
   frameKey,
   LEVEL_HEIGHTS_M,
+  NUM_BANDS,
   levelHeightFractions,
   lonLatToOverviewUV,
   motionUrl,
@@ -114,15 +115,19 @@ describe('geo helpers', () => {
 
 describe('level heights', () => {
   it('are the MRMS level names in km', () => {
-    const names = ['00.50', '01.00', '01.50', '02.50', '04.00', '07.00', '10.00', '19.00'];
+    // LEVELS_3D in backend/tiles.py.
+    const names = [
+      '00.50', '00.75', '01.00', '01.50', '02.00', '02.50', '03.00', '03.50', '04.00', '04.50',
+      '05.00', '06.00', '07.00', '08.00', '09.00', '10.00', '11.00', '13.00', '15.00', '18.00',
+    ];
     expect([...LEVEL_HEIGHTS_M]).toEqual(names.map((n) => parseFloat(n) * 1000));
   });
 
   it('normalise to the top level', () => {
     const f = levelHeightFractions();
-    expect(f).toHaveLength(8);
-    expect(f[7]).toBe(1);
-    expect(f[0]).toBeCloseTo(500 / 19000);
+    expect(f).toHaveLength(NUM_BANDS);
+    expect(f[NUM_BANDS - 1]).toBe(1);
+    expect(f[0]).toBeCloseTo(500 / 18000);
     for (let i = 1; i < f.length; i++) expect(f[i]).toBeGreaterThan(f[i - 1]);
   });
 });
@@ -135,7 +140,7 @@ describe('tile URLs', () => {
       'http://h/api/radar/composite-raw/2026-12-08T23%3A08%3A36Z/4/3/6.bin?v=1765235316000',
     );
     expect(atlasTileUrl('', frame, 5, 1, 2)).toBe(
-      '/api/radar/atlas-raw/2026-12-08T23%3A08%3A36Z/5/1/2.bin?v=1765235316000',
+      '/api/radar/levels-raw/2026-12-08T23%3A08%3A36Z/5/1/2.bin?v=1765235316000',
     );
     expect(motionUrl('', frame)).toBe('/api/radar/motion-raw/2026-12-08T23%3A08%3A36Z.bin?v=42');
   });
@@ -161,10 +166,10 @@ describe('tileCacheTarget', () => {
     expect(tileCacheTarget({ kind: 'composite', visibleTiles: 40, frameCount: 30, isMobile: false })).toBe(900);
   });
 
-  it('keeps the 6-frame window for atlas tiles', () => {
-    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 12, frameCount: 30, isMobile: false })).toBe(72);
-    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 20, frameCount: 30, isMobile: true })).toBe(80);
-    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 1, frameCount: 30, isMobile: true })).toBe(24);
+  it('aims for the whole loop for atlas tiles too (their bytes are capped apart)', () => {
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 12, frameCount: 30, isMobile: false })).toBe(360);
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 20, frameCount: 30, isMobile: true })).toBe(300);
+    expect(tileCacheTarget({ kind: 'atlas', visibleTiles: 1, frameCount: 10, isMobile: true })).toBe(24);
   });
 
   it('maps modes to tile kinds', () => {

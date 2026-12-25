@@ -3,7 +3,8 @@ FastAPI backend for the Weather Radar viewer.
 
 Endpoints:
     GET /api/radar/composite-raw/{timestamp}/{z}/{x}/{y}.bin — 33-level composite (256×256 uint8)
-    GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8)
+    GET /api/radar/levels-raw/{timestamp}/{z}/{x}/{y}.bin    — up to 20 levels for 3D (k×256×256 uint8)
+    GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8; older app builds)
     GET /api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin — 2D product (256×256 uint8)
     GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8&product= — low-res CONUS (max-pooled)
     GET /api/radar/products                                  — product registry (codec, ramp, legend)
@@ -207,7 +208,7 @@ app.add_middleware(
     # Raw-byte endpoints describe their payload in headers; cross-origin
     # clients (Expo web dev server) can only read them if exposed.
     expose_headers=["X-Width", "X-Height", "X-North", "X-South", "X-West", "X-East",
-                    "X-Heights-M", "X-Length-Km"],
+                    "X-Heights-M", "X-Length-Km", "X-Bands"],
 )
 
 # Weather Company proxy: /api/weather/{current,forecast,history}
@@ -359,7 +360,7 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
     """Serve a 256×2048 single-channel uint8 atlas tile as raw bytes.
 
     8 vertically-stacked 256×256 bands, one per display level (0.5, 1, 1.5,
-    2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.
+    2.5, 4, 7, 10, 19 km MSL). Only for app builds that predate ``levels-raw``.
     """
     from .tiles import raw_tile_cache, render_atlas_raw
 
@@ -377,6 +378,57 @@ def radar_atlas_tile_raw(timestamp: str, z: int, x: int, y: int):
         cached = render_atlas_raw(entry["grids"], entry["meta"], z, x, y)
         raw_tile_cache.put(cache_key, cached)
     return _tile_response(cached)
+
+
+def _levels_response(content: bytes) -> Response:
+    from .tiles import COMPOSITE_RAW_LEN
+
+    response = _tile_response(content)
+    response.headers["X-Bands"] = str(len(content) // COMPOSITE_RAW_LEN)
+    return response
+
+
+@app.get("/api/radar/levels-raw/{timestamp}/{z}/{x}/{y}.bin")
+def radar_levels_tile_raw(timestamp: str, z: int, x: int, y: int):
+    """Serve the 3D levels of a tile as raw uint8: k stacked 256×256 bands.
+
+    Bands are the levels 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9,
+    10, 11, 13, 15, 18 km MSL from the lowest up, row-major north-first, sampled like ``atlas-raw``. k
+    (``X-Bands``, = body length / 65536) stops at the highest band with echo, so
+    a tile without echo has an empty body. A level NOAA didn't publish is filled
+    from the nearest one in height.
+
+    Bytes: 0 = no echo or no coverage, else dBZ = byte / 2 - 30. Clients add
+    ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+    """
+    from . import disk_cache
+    from .tiles import raw_tile_cache, render_levels_raw
+    from .volume import VolumeReader
+
+    _check_zoom(z)
+    # Only a listed timestamp ever becomes a path.
+    pub = _published_entry(timestamp)
+    if pub is None:
+        raise HTTPException(status_code=404, detail="Timestamp not found")
+    if pub.get("rev"):
+        cached = raw_tile_cache.get((timestamp, "levels", pub["rev"], z, x, y))
+        if cached is not None:  # b"" (no echo) is a hit
+            return _levels_response(cached)
+
+    entry = _frame_entry(timestamp, z)
+    cache_key = (timestamp, "levels", entry["meta"].get("rev"), z, x, y)
+    cached = raw_tile_cache.get(cache_key)
+    if cached is None:
+        path = disk_cache.volume_path(timestamp)
+        if path is None:
+            raise HTTPException(status_code=404, detail="Levels not available for this frame")
+        try:
+            with VolumeReader(path) as vol:
+                cached = render_levels_raw(vol, entry["meta"], z, x, y)
+        except FileNotFoundError:  # pruned meanwhile
+            raise HTTPException(status_code=404, detail="Levels not available for this frame")
+        raw_tile_cache.put(cache_key, cached)
+    return _levels_response(cached)
 
 
 @app.get("/api/radar/overview-raw/{timestamp}.bin")

@@ -1,10 +1,12 @@
 """
 TMS tile rendering for CONUS radar data (raw single-channel uint8 payloads).
 
-Two tile kinds are derived on demand from the sparse grids of a frame:
+Tile kinds derived on demand:
 
+* **levels** — k×256×256, k ≤ 20: stacked bands of ``LEVELS_3D``, lowest first,
+  from the frame's chunked volume, trimmed above the highest echo (3D / volume).
 * **atlas** — 256×2048: 8 vertically-stacked 256×256 bands, one per display
-  level (3D / volume modes).
+  level, from the sparse grids (3D / volume in older app builds).
 * **composite** — 256×256: the precomputed 33-level composite (2D mode).
 * **product** — 256×256: any 2D registry product (``products.py``); the
   composite is ``product=reflectivity``.
@@ -31,6 +33,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from .products import REFLECTIVITY, Codec, encode_dbz
+from .volume import MIN_ECHO, VolumeReader
 
 MIN_ZOOM = 3
 MAX_ZOOM = 8
@@ -166,6 +169,13 @@ ATLAS_NUM_BANDS = 8
 # Display levels packed into atlas bands, bottom → top (km MSL).
 TILT_ORDER = ["00.50", "01.00", "01.50", "02.50", "04.00", "07.00", "10.00", "19.00"]
 
+# Levels of the 3D / volume level tiles, bottom → top (km MSL). The client has
+# the same list: change both together.
+LEVELS_3D = ["00.50", "00.75", "01.00", "01.50", "02.00", "02.50",
+             "03.00", "03.50", "04.00", "04.50", "05.00", "06.00",
+             "07.00", "08.00", "09.00", "10.00", "11.00", "13.00",
+             "15.00", "18.00"]
+
 COMPOSITE_RAW_LEN = ATLAS_BAND_SIZE * ATLAS_BAND_SIZE
 ATLAS_RAW_LEN = COMPOSITE_RAW_LEN * ATLAS_NUM_BANDS
 
@@ -273,6 +283,33 @@ def _compute_atlas_array(
     if not atlas.any():
         return None
     return atlas
+
+
+def _nearest_levels(volume: VolumeReader) -> list[int]:
+    """Per ``LEVELS_3D``, the volume's level index: that level, or the nearest in
+    height the volume has (ties: the lower one)."""
+    heights = volume.heights_m
+    wanted = (round(float(name) * 1000) for name in LEVELS_3D)
+    return [min(range(len(heights)), key=lambda i: (abs(heights[i] - h), heights[i])) for h in wanted]
+
+
+def render_levels_raw(volume: VolumeReader, metadata: dict, z: int, x: int, y: int) -> bytes:
+    """Render a level tile from a frame's volume: k×256×256 uint8, north-first.
+
+    Bands are ``LEVELS_3D`` from the lowest up, sampled like the atlas tiles;
+    k stops at the highest band with echo (empty bands below it are kept), so a
+    tile without echo is ``b""``. No coverage is written as 0 (no echo).
+    """
+    sampler = _TileSampler.build(metadata, z, x, y)
+    if sampler is None:
+        return b""
+    bands = volume.read_grid(
+        sampler.r_min + sampler.local_row, sampler.c_min + sampler.local_col, _nearest_levels(volume),
+    )
+    bands[:, sampler.invalid_mask] = 0
+    bands[bands < MIN_ECHO] = 0
+    echo = np.flatnonzero(bands.any(axis=(1, 2)))
+    return bands[: echo[-1] + 1].tobytes() if echo.size else b""
 
 
 def _compute_composite_array(

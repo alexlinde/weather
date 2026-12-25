@@ -180,11 +180,13 @@ class ConusTiltCache:
     def put(
         self,
         timestamp: str,
-        grids: dict[str, sp.csr_matrix],
+        grids: dict[str, sp.csr_matrix] | None,
         meta: dict,
         composite: sp.csr_matrix | None = None,
     ) -> None:
         """Insert (or replace, when a frame is rebuilt) a frame entry.
+
+        *grids* None: the display grids stay on disk until ``get(ts, with_grids=True)``.
 
         A rebuilt frame keeps its products: they are taken from the entry being
         replaced, or loaded from disk when the frame isn't in memory.

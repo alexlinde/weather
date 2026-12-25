@@ -45,3 +45,23 @@ describe.each(Object.entries(loaders))('%s load failures', (label, load) => {
     expect(warn.mock.calls).toEqual([[`${label} load failed: TypeError: Network request failed: <url>`]]);
   });
 });
+
+describe('atlas tiles', () => {
+  const body = (bytes: number) => {
+    fetchMock.mockImplementation(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(bytes) }) as unknown as Response);
+  };
+
+  it.each([
+    [0, 1], // no echo: one zero texel
+    [3 * 65536, 3 * 65536],
+    [20 * 65536, 20 * 65536],
+  ])('takes a body of %i bytes', async (bytes, length) => {
+    body(bytes);
+    expect((await loaders.atlas()) as Uint8Array).toHaveLength(length);
+  });
+
+  it.each([100, 21 * 65536])('refuses a body of %i bytes', async (bytes) => {
+    body(bytes);
+    expect(await loaders.atlas()).toBeNull();
+  });
+});

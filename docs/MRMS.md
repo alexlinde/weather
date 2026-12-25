@@ -27,14 +27,14 @@ s3://noaa-mrms-pds/CONUS/MergedReflectivityQC_{XX.XX}/{YYYYMMDD}/MRMS_...grib2.g
 We fetch **all 33 levels** per frame (`ALL_LEVELS` in `pipeline.py`, ~11 MB of `.grib2.gz` per frame, 40–650 KB per level) and store:
 
 - **The composite**: `np.fmax` over all 33 levels (`composite_of` / `composite_accumulate`), stored as its own sparse grid. On stamp 20261208-224842 this matches NOAA's `MergedReflectivityQCComposite_00.50` at 81% of pixels exactly (IoU at ≥20 dBZ 0.91). An fmax over only the 8 display levels matched 43–50% (IoU 0.80): it misses cores between 2.75 and 5.5 km.
-- **8 display levels** for 3D/volume (`TILT_LEVELS`), placed at their real altitudes:
+- **8 display levels** (`TILT_LEVELS`), for the `atlas-raw` tiles of older app builds (current 3D/volume tiles come from `volume.bin`, see *3D level tiles*), placed at their real altitudes:
 
 ```
 00.50 → 0.5 km, 01.00 → 1 km, 01.50 → 1.5 km, 02.50 → 2.5 km,
 04.00 → 4 km,   07.00 → 7 km, 10.00 → 10 km,  19.00 → 19 km
 ```
 
-The client uses `LEVEL_HEIGHTS_M = [500, 1000, 1500, 2500, 4000, 7000, 10000, 19000]` (`features/radar/radar.utils.ts`) for the 3D planes, and passes them to the volume shader as normalized `u_levelFrac` values (piecewise-linear band lookup). We store 8 levels, not 33, to bound disk and RAM.
+Their grids are stored on disk per frame and loaded into RAM only when `atlas-raw` is asked for.
 
 ### Stamps and completeness
 
@@ -127,10 +127,10 @@ Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while 
 **ConusTiltCache (`cache.py`):**
 - Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR | None, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
 - RAM per frame scales with the echo (CSR = 8 bytes per non-zero cell). Measured on an active day (2026-12-14, composite nnz ~3.4 M): **~145 MB per frame**: display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE 12, VIL 11, echo tops 7, rotation 0.8, MESH ~0). A quiet frame is ~19 MB.
-- Bounded by bytes (`TILT_CACHE_MB`, default 3072) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the 3D / volume atlas tiles, so they are **lazy**: a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (all 30 frames at the default budget, even at the ~87 MB per 2D frame of 2026-12-24).
+- Bounded by bytes (`TILT_CACHE_MB`, default 3072) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the `atlas-raw` tiles of older app builds, so they are **lazy**: a freshly built frame is cached without them, a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (all 30 frames at the default budget, even at the ~87 MB per 2D frame of 2026-12-24).
 - `put` replaces the entry when a frame is rebuilt (a rebuilt frame keeps its products); `set_product` attaches or replaces one product; misses fall back to disk
 
-**Tile caches (`tiles.py`):** `composite_tile_cache` (`COMPOSITE_TILE_CACHE_MB`, default 192 MB of 64 KB tiles; holds the 2D tiles of every product), `raw_tile_cache` (atlas, `TILE_CACHE_MB`, default 256 MB of 512 KB tiles) and `overview_cache` (`OVERVIEW_CACHE_MB`, default 96; gzipped rasters with their `X-*` headers). Byte-bounded LRUs (the `*_SIZE` variables add an optional entry cap). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer (charged only a per-entry overhead). The tile and overview endpoints look their entry up first with the current revs from the timestamps list, so a cached tile or overview is served without loading its frame.
+**Tile caches (`tiles.py`):** `composite_tile_cache` (`COMPOSITE_TILE_CACHE_MB`, default 192 MB of 64 KB tiles; holds the 2D tiles of every product), `raw_tile_cache` (level tiles of 0–1.25 MB and atlas tiles of 512 KB, `TILE_CACHE_MB`, default 256 MB) and `overview_cache` (`OVERVIEW_CACHE_MB`, default 96; gzipped rasters with their `X-*` headers). Byte-bounded LRUs (the `*_SIZE` variables add an optional entry cap). The 2D cache is keyed `(timestamp, product, rev, z, x, y)`, where `rev` is the product's own rev (the frame rev for reflectivity), so a rebuilt or refetched product can never hit a stale tile. `drop(ts, product)` frees one product's entries of a frame, `drop_timestamp()` all of them. Empty tiles share one zero buffer (charged only a per-entry overhead). The tile and overview endpoints look their entry up first with the current revs from the timestamps list, so a cached tile or overview is served without loading its frame.
 
 **On-disk (`disk_cache.py`):**
 - `data/raw/{level}/`: raw `.grib2.gz` from S3 for all 33 levels (~11 MB per frame on a quiet day, ~45 MB on an active one (2026-12-14); 1 h retention ≈ 30 frames: 330 MB – 1.4 GB in steady state, about twice that for the first hour after a full 60-frame seed, because retention is by file mtime). Used for late-level rebuilds, composite carry-forward and offline DEV rebuilds.
@@ -222,7 +222,8 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | Endpoint | Payload | Used by |
 |---|---|---|
 | `/api/radar/composite-raw/{ts}/{z}/{x}/{y}.bin` | 256×256 (64 KB): the 33-level composite | composite (2D) mode |
-| `/api/radar/atlas-raw/{ts}/{z}/{x}/{y}.bin` | 256×2048 (512 KB): 8 stacked display-level bands | 3D and volume modes |
+| `/api/radar/levels-raw/{ts}/{z}/{x}/{y}.bin?v={rev}` | k×256×256 (k ≤ 20, `X-Bands`; empty without echo): stacked level bands, see *3D level tiles* | 3D and volume modes |
+| `/api/radar/atlas-raw/{ts}/{z}/{x}/{y}.bin` | 256×2048 (512 KB): 8 stacked display-level bands | 3D and volume modes of older app builds only |
 | `/api/radar/product-raw/{product}/{ts}/{z}/{x}/{y}.bin?v={rev}` | 256×256 (64 KB): any registry product, encoded with its codec (`product=reflectivity` equals `composite-raw`) | composite (2D) mode, non-reflectivity products |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
@@ -249,6 +250,12 @@ The client requests the whole loop's overviews (~29) at once on open, so the ref
 
 Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 keeps mobile within its ~15 MB overview budget and is only ~2× magnified at z5.
 
+### 3D level tiles
+
+`levels-raw` carries 20 levels (`LEVELS_3D` in `tiles.py`, km MSL; the client has the same list): **0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 11, 13, 15, 18**. They are read from the frame's `volume.bin` (not the sparse grids) and sampled like the atlas tiles (same `_TileSampler`: nearest cell, inclusive edges). The body is k×256×256 bytes, lowest band first, each north-first; **trimmed**: k = the highest band with any echo (byte ≥ 2) + 1, so empty bands above the storm cost nothing, those below k are always present, and a tile without echo (or off the grid) has an empty body. No coverage is written as 0. A level NOAA didn't publish for the frame is filled from the nearest one in height (ties: the lower). `X-Bands` = k. 404 for an unlisted frame or one without a volume. Why 20: see *3D tiles on the client*. `atlas-raw` remains only for app builds that predate this endpoint.
+
+Cost (storm complex of 2026-12-08, M-series laptop): 20–50 ms per tile from z3 to z8, up to ~210 KB gzipped (z7).
+
 ## Volume and cross-section (`volume.py`)
 
 `volume.bin` holds every level NOAA published for a frame at full resolution, for the newest `VOLUME_KEEP_FRAMES` = 32 frames (the 30 served plus those just rolled off; `purge_stale_data` deletes the rest, and a long seed doesn't write them).
@@ -272,7 +279,7 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 
 - **Composite mode** fetches `/composite-raw` tiles, one 64 KB R8 texture per tile and frame. The shader samples it once, with no per-band max, and keeps the semi-Lagrangian motion-advected interpolation between frames.
 - **Other products** (`product-raw`) use the same 64 KB R8 tiles and the same composite cache, keyed by product: the cache key includes the product and its rev, and switching product drops the previous product's tiles and overviews (same texture budget). A frame without the product loads nothing (no 404s).
-- **3D / volume** fetch `/atlas-raw` (512 KB R8 per tile) only while one of those modes is active. The atlas cache is cleared when switching back to composite.
+- **3D / volume** fetch `/levels-raw` (up to 1.25 MB R8 per tile) only while one of those modes is active. The atlas cache is cleared when switching back to composite.
 - Cache keys and URLs include the frame `rev` (`?v=`) (the product's rev for other products), and motion keys/URLs include `motion_rev`.
 
 ### Product rendering
@@ -293,8 +300,8 @@ The value is sampled from bytes already on the client, with no extra request and
 - **Composite:** `min(cap, max(24, visibleTiles × frameCount))`, cap 450 (mobile, ≈ 29 MB) / 900 (desktop, ≈ 58 MB). The whole 30-frame loop fits, so a loop no longer re-fetches every tile on every pass. Before, a 6-frame window meant 226 requests for 40 unique tiles.
 - **Atlas (3D/volume):** `min(cap, max(24, visibleTiles × 6))`, cap 80 (mobile) / 150 (desktop).
 - **Cross-zoom eviction:** `evictByZ(keepZs)` after every mesh rebuild drops tiles from previous zoom levels from both caches (and aborts their fetches).
-- **Visible tiles are bounded** (`tileSelection.ts`): a tile must intersect the visible ground quadrilateral (`RadarCamera.footprint`), and at most `MAX_VISIBLE_RADAR_TILES` are kept, nearest to the ground under the lower middle of the screen (mobile: composite 32, 3D 20, volume 12; desktop 96 / 48 / 24). The old lng/lat bounding box held up to ~700 z7/z8 tiles at pitch 70 on a phone (×8 meshes and a 512 KB atlas texture each per frame): the iOS out-of-memory path. The basemap uses the same selection (40 mobile / 80 desktop; 512 px tiles = 1 MB each; texture cap 48 / 120).
-- **On-screen frames are pinned**: frames A and B of the visible (and pending) tiles are never evicted, so a prefetch arrival cannot evict what is drawn; prefetch is limited to what fits next to them (`floor(cap / tiles) − 2` frames).
+- **Visible tiles are bounded** (`tileSelection.ts`): a tile must intersect the visible ground quadrilateral (`RadarCamera.footprint`), and there are at most `MAX_VISIBLE_RADAR_TILES` (mobile: composite 32, 3D 20, volume 16; desktop 96 / 48 / 24). 2D keeps those nearest to the ground under the lower middle of the screen. **3D, Volume and the basemap take coarser tiles with distance** (`lodTiles`): the camera's zoom up to the screen center's distance, one level less per doubling beyond it. That covers the whole view at pitch 70 with 15–20 tiles, where one zoom needed 142–218 and the cap dropped the farthest 14 % of the ground. Where a set doesn't fit the cap the distance gets coarser faster (`LOD_FALLOFFS`); near tiles stay sharp. Tiles outside the radar area are not requested. The old lng/lat bounding box held up to ~700 z7/z8 tiles at pitch 70 on a phone (×8 meshes and a 512 KB atlas texture each per frame): the iOS out-of-memory path. The basemap has its own caps (40 mobile / 80 desktop, 20–29 used at pitch 70 on a phone; 512 px tiles = 1 MB each; texture cap 48 / 120).
+- **On-screen frames are pinned**: frames A and B of the visible (and pending) tiles are never evicted, so a prefetch arrival cannot evict what is drawn; prefetch is limited to what fits next to them (`framesThatFit(tiles) − 2` frames).
 - **Disposed textures are never re-uploaded**: evicted textures are flagged (`isDisposedTexture`); a material still pointing at one drops it (three.js would otherwise silently re-upload it, outside the LRU's count).
 - **Fetches**: at most 6 (mobile) / 12 radar tile requests in flight (`RequestLimiter`); a tile set the view has left is aborted, and a tile arriving after the view moved on is not cached.
 - **Stale meshes**: at most one replaced tile set is kept while the new one loads (a fast zoom / pan in 3D used to pile every replaced set up, all drawn).
@@ -313,9 +320,34 @@ On every `/timestamps` update the client loads the newest frame's overview at on
 
 `MotionTextureCache` enforces 20 (mobile) / 40 (desktop) entries.
 
+### 3D tiles on the client: trimmed, capped by bytes
+
+A level tile becomes one R8 texture of k × 256 rows (`decode.ts` checks that the length is a whole number of bands ≤ `NUM_BANDS`); an
+empty body becomes one zero texel. The shader gets the band count of each frame's texture (`u_bands0` / `u_bands1`) and reads 0 above it;
+Stacked hides planes above both frames' top band, and draws level by level across all tiles. Since tiles differ in size the atlas cache is capped by bytes (`MAX_ATLAS_BYTES`: 40 MB
+phones, 80 MB desktop, what the 8-level cache held), and the prefetch takes only the frames that fit at the average tile size
+(`framesThatFit`). Measured on the Mississippi storm complex of 2026-12-08 (23:48Z), tile sets
+of a 430×932 phone at pitch 45–70, against 10 MB per frame at 20 tiles with 8 levels: 5–6 MB at z6, 5–7 MB at z7.4, 7–10 MB at z8, and at
+most 475 KB per frame to download.
+
+**How many levels** (same frame; linear blend between levels, missed = share of the volume ≥ 5 dBZ; MB = largest phone tile set, z8 pitch 70):
+
+| Levels | Storm: error, missed | Whole country: error, missed | MB per frame |
+|---|---|---|---|
+| 8 (until 1.5) | 6.3 dB, 25 % | 6.8 dB, 32 % | 10 |
+| 12 | 3.0 dB, 15 % | 3.2 dB, 16 % | 6.3 |
+| 16 | 1.7 dB, 8 % | 2.0 dB, 9 % | 8.1 |
+| **20** | 1.0 dB, 4 % | 1.2 dB, 6 % | 10.4 |
+| 33 | 0 | 0 | 15.6 |
+
+20 is what fits the memory 8 full bands took. Drawing (Chrome, 570×883, GPU time while playing): Stacked 2.1 ms with 12, 3.6 ms with 20; Volume 6–7 ms
+with either (its cost is the ray steps).
+Frames without a volume (`has_volume: false`) draw nothing in 3D and don't stall the loop. Each Stacked plane's alpha is thinned
+(`1 - (1 - a)^0.32`, fitted to the 8-level look), which keeps the 20-plane stack as see-through as the 8-plane one it was tuned for.
+
 ### Volume mode: R8 DataTexture atlas, half-height on mobile
 
-Two `DataTexture`s backed by `Uint8Array`s. `_drawVolAtlas()` copies R8 rows from each tile's atlas texture into the volume atlas. On mobile, `VOLUME_ATLAS_HEIGHT = 1024` (row decimation `yStride = 2`). `_disposeVolumeResources()` frees it when leaving volume mode. The ray-march maps altitude to band through the real level heights (`u_levelFrac`), not uniform spacing.
+Two `DataTexture`s backed by `Uint8Array`s. `_drawVolAtlas()` copies R8 rows from each tile's atlas texture into the volume atlas. It has a column per tile and 20 bands of 256 rows, 128 on phones or where 256 exceed `maxTextureSize` (`_volumeBandRows`; every other row). Tiles of different zooms share it: the shader looks up the column and coarseness for a point in `u_pages` (`buildPageTable`, a cell per tile of the finest zoom); bands a trimmed tile lacks stay 0. `_disposeVolumeResources()` frees it when leaving volume mode. The ray-march maps altitude to band through the real level heights (`u_levelFrac`), not uniform spacing.
 
 ### Prefetch budget
 
@@ -493,7 +525,7 @@ One fetch path gives both 2D and 3D. The fmax over all 33 levels reproduces NOAA
 
 ### Why raw uint8 tiles with GPU-side rendering
 
-Tiles are raw R8 bytes: a 64 KB composite tile, or a 512 KB 8-band atlas for 3D/volume, both compressed by gzip in transit. A three.js scene with GLSL shaders does the dBZ decode, color ramp, motion advection and volume rendering. URLs are immutable-cached and versioned by frame `rev`.
+Tiles are raw R8 bytes: a 64 KB composite tile, or up to 20 stacked level bands for 3D/volume, both compressed by gzip in transit. A three.js scene with GLSL shaders does the dBZ decode, color ramp, motion advection and volume rendering. URLs are immutable-cached and versioned by frame `rev`.
 
 ### Why FFT block matching for motion
 

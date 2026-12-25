@@ -1,7 +1,7 @@
 /**
  * RequestLimiter — runs at most `max` async tasks at once (FIFO queue). Radar
  * tile fetches go through it so a pitched 3D view or a fast zoom through levels
- * cannot put hundreds of 512 KB atlas responses in flight at the same time
+ * cannot put hundreds of large atlas responses in flight at the same time
  * (every in-flight body is buffered natively and then copied into JS).
  *
  * A queued task whose AbortSignal fires before it starts never runs (resolves

@@ -311,9 +311,38 @@ export interface paths {
          * @description Serve a 256×2048 single-channel uint8 atlas tile as raw bytes.
          *
          *     8 vertically-stacked 256×256 bands, one per display level (0.5, 1, 1.5,
-         *     2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.
+         *     2.5, 4, 7, 10, 19 km MSL). Only for app builds that predate ``levels-raw``.
          */
         get: operations["radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/levels-raw/{timestamp}/{z}/{x}/{y}.bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Levels Tile Raw
+         * @description Serve the 3D levels of a tile as raw uint8: k stacked 256×256 bands.
+         *
+         *     Bands are the levels 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9,
+         *     10, 11, 13, 15, 18 km MSL from the lowest up, row-major north-first, sampled like ``atlas-raw``. k
+         *     (``X-Bands``, = body length / 65536) stops at the highest band with echo, so
+         *     a tile without echo has an empty body. A level NOAA didn't publish is filled
+         *     from the nearest one in height.
+         *
+         *     Bytes: 0 = no echo or no coverage, else dBZ = byte / 2 - 30. Clients add
+         *     ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+         */
+        get: operations["radar_levels_tile_raw_api_radar_levels_raw__timestamp___z___x___y__bin_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1874,6 +1903,40 @@ export interface operations {
         };
     };
     radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                timestamp: string;
+                z: number;
+                x: number;
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_levels_tile_raw_api_radar_levels_raw__timestamp___z___x___y__bin_get: {
         parameters: {
             query?: never;
             header?: never;

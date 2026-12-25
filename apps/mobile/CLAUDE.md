@@ -207,9 +207,12 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - Overlays (location markers, pin) on native follow the GL frame, not gesture events: `RadarController` notifies view
   listeners once per render-loop tick, after `endFrameEXP`, and `lngLatToScreen` projects with the camera of the frame
   on screen (`frameLag.ts`, `NATIVE_OVERLAY_LAG_FRAMES` = 0: 1 made the markers trail the tiles on device). Web is synchronous.
-- Memory (3D on iOS): visible radar / basemap tiles are bounded and nearest-first (`tileSelection.ts`; pitch 70 used to
-  select ~700 atlas tiles), on-screen frames are pinned in the LRU, evicted textures are never re-uploaded, tile fetches
-  are limited and aborted when the view moves on (`requestLimiter.ts`). Details: docs/MRMS.md (Tile cache sizing).
+- Memory (3D on iOS): visible radar / basemap tiles are bounded (`tileSelection.ts`; pitch 70 used to select ~700 atlas tiles):
+  nearest first in 2D, coarser with distance in 3D and for the basemap (`lodTiles`: a tile set of several zooms that always covers
+  the whole view; Volume finds the tile of a point through `buildPageTable`), on-screen frames are pinned in the LRU, evicted textures are never re-uploaded, tile fetches
+  are limited and aborted when the view moves on (`requestLimiter.ts`). Atlas tiles hold only the levels up to their highest
+  echo (0-20 × 64 KB; none = one zero texel), so their cache is capped by bytes (`MAX_ATLAS_BYTES`) and the prefetch by
+  `framesThatFit`. Details: docs/MRMS.md (Tile cache sizing).
 - Overviews (`RadarScene`): the newest frame's loads at once; the loop's others wait until the on-screen tiles have settled
   (`ensureTextures`; at most `OVERVIEW_REST_MAX_WAIT_MS`), then run 3 at a time, newest first, the frame on screen ahead of the queue.
   A product switch, leaving 2D, dispose or a frame leaving the loop aborts its queued and in-flight loads.

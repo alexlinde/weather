@@ -29,7 +29,7 @@ import mmap
 import os
 import struct
 import zlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -182,6 +182,41 @@ class VolumeReader:
                 at = int(self._offsets[r, c, k])
                 out[k, pts] = np.frombuffer(zlib.decompress(self._mm[at:at + n]), np.uint8)[cells]
         return out
+
+    def read_grid(self, rows: np.ndarray, cols: np.ndarray, levels: Sequence[int]) -> np.ndarray:
+        """uint8 [level, row, col]: the outer product of cell indices *rows* and *cols*
+        for the level indices *levels* (into ``self.levels``); off the grid = NO_COVERAGE.
+
+        Constant chunks are filled from the index in one step; only the others are
+        decompressed, each once per level, however many cells are read from it.
+        """
+        rows, cols = np.asarray(rows, np.int64), np.asarray(cols, np.int64)
+        lv, level_of = np.unique(np.asarray(levels, np.int64), return_inverse=True)
+        out = np.full((lv.size, rows.size, cols.size), NO_COVERAGE, dtype=np.uint8)
+        size = self._chunk
+
+        def by_chunk(index: np.ndarray, n: int):
+            """(positions inside the grid, their chunks, the distinct chunks,
+            per distinct chunk: positions and cells within it)."""
+            pos = np.flatnonzero((index >= 0) & (index < n))
+            chunk = index[pos] // size
+            used = np.unique(chunk)
+            parts = [(p, index[p] % size) for p in (pos[chunk == u] for u in used)]
+            return pos, chunk, used, parts
+
+        rpos, rchunk, rused, rparts = by_chunk(rows, self.nj)
+        cpos, cchunk, cused, cparts = by_chunk(cols, self.ni)
+        consts = self._consts[np.ix_(rchunk, cchunk, lv)]
+        out[np.ix_(np.arange(lv.size), rpos, cpos)] = np.moveaxis(consts, -1, 0)
+
+        varied = np.ix_(rused, cused, lv)
+        lengths, offsets = self._lengths[varied], self._offsets[varied]
+        at = np.nonzero(lengths)
+        for i, j, k, start, n in zip(*(a.tolist() for a in at), offsets[at].tolist(), lengths[at].tolist()):
+            chunk = np.frombuffer(zlib.decompress(self._mm[start:start + n]), np.uint8).reshape(size, size)
+            (rp, rc), (cp, cc) = rparts[i], cparts[j]
+            out[k][rp[:, None], cp] = chunk[rc[:, None], cc]
+        return out[level_of]
 
 
 # ── Cross-section line ───────────────────────────────────────────────────────

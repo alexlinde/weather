@@ -117,7 +117,8 @@ one (`fallbackFrom`, red icon on the hero station line). The station line and Se
 - Radar tiles and motion fields are fetched as raw bytes (`.bin`) on both web and native and
   uploaded straight into `DataTexture`s — no PNG decode anywhere (`features/radar/decode.ts`).
   Composite mode uses `composite-raw` tiles plus the `overview-raw` fallback; 3D/volume use
-  `atlas-raw` (8 display levels). The 33 MRMS levels are altitudes in km MSL, not tilt angles.
+  `levels-raw` (20 of the levels, `LEVEL_HEIGHTS_M` = `LEVELS_3D` in `tiles.py`, cut from the frame's `volume.bin`; only up to the tile's
+  highest echo, so 0-1.25 MB; `atlas-raw` with 8 levels is for app builds before 1.6). The 33 MRMS levels are altitudes in km MSL, not tilt angles.
   Data format, levels, endpoints: see `docs/MRMS.md`, not here.
 - Products: MESH, VIL, EchoTop_18, RotationTrack60min, RadarOnly_QPE_01H are 2D layers
   (`/api/radar/products`, `product-raw/{product}/...`, `overview-raw?product=`, `products: {id: rev}`

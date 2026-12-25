@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { loadRasterTexture } from './basemapTexture';
 import { tileRetryDelayMs } from './basemapTexture.utils';
 import type { RadarCamera } from './RadarCamera';
-import { MAX_VISIBLE_BASEMAP_TILES, visibleTiles } from './tileSelection';
+import { lodTiles, MAX_VISIBLE_BASEMAP_TILES } from './tileSelection';
 import type { ColorScheme } from '../../shared/theme/theme';
 import type { RadarConfig, TileCoord } from './types';
 
@@ -141,9 +141,9 @@ export class BasemapLayer {
   }
 
   private _computeTiles(cam: RadarCamera): TileCoord[] {
-    // Tiles touching the visible ground, nearest first, capped: under a 3D pitch the
-    // bounding box reached the old 64-tile cap (and that cap dropped tiles in x order).
-    return visibleTiles(cam, MIN_BASE_ZOOM, MAX_BASE_ZOOM, this._maxVisible);
+    // Tiles touching the visible ground; under a 3D pitch coarser with distance, so the
+    // whole view fits the cap.
+    return lodTiles(cam, MIN_BASE_ZOOM, MAX_BASE_ZOOM, this._maxVisible);
   }
 
   update(cam: RadarCamera): void {

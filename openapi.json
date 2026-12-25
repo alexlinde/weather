@@ -925,8 +925,73 @@
     "/api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin": {
       "get": {
         "summary": "Radar Atlas Tile Raw",
-        "description": "Serve a 256\u00d72048 single-channel uint8 atlas tile as raw bytes.\n\n8 vertically-stacked 256\u00d7256 bands, one per display level (0.5, 1, 1.5,\n2.5, 4, 7, 10, 19 km MSL). Used by the 3D and volume modes.",
+        "description": "Serve a 256\u00d72048 single-channel uint8 atlas tile as raw bytes.\n\n8 vertically-stacked 256\u00d7256 bands, one per display level (0.5, 1, 1.5,\n2.5, 4, 7, 10, 19 km MSL). Only for app builds that predate ``levels-raw``.",
         "operationId": "radar_atlas_tile_raw_api_radar_atlas_raw__timestamp___z___x___y__bin_get",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Z"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "X"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Y"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/levels-raw/{timestamp}/{z}/{x}/{y}.bin": {
+      "get": {
+        "summary": "Radar Levels Tile Raw",
+        "description": "Serve the 3D levels of a tile as raw uint8: k stacked 256\u00d7256 bands.\n\nBands are the levels 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9,\n10, 11, 13, 15, 18 km MSL from the lowest up, row-major north-first, sampled like ``atlas-raw``. k\n(``X-Bands``, = body length / 65536) stops at the highest band with echo, so\na tile without echo has an empty body. A level NOAA didn't publish is filled\nfrom the nearest one in height.\n\nBytes: 0 = no echo or no coverage, else dBZ = byte / 2 - 30. Clients add\n``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).",
+        "operationId": "radar_levels_tile_raw_api_radar_levels_raw__timestamp___z___x___y__bin_get",
         "parameters": [
           {
             "name": "timestamp",

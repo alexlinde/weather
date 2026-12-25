@@ -140,6 +140,21 @@ export class RadarCamera {
     return this._matrix;
   }
 
+  /** Camera position: ground point below it and height, in mercator units, and its distance to the screen center. */
+  eye(): { x: number; y: number; h: number; distance: number } {
+    const c = lngLatToMercator(this.center.lng, this.center.lat);
+    const distance = ((0.5 / Math.tan(FOV / 2)) * this.height) / this.worldSize;
+    const pitch = (this.pitch * Math.PI) / 180;
+    const bearing = (this.bearing * Math.PI) / 180;
+    const back = distance * Math.sin(pitch);
+    return {
+      x: c.x - back * Math.sin(bearing),
+      y: c.y + back * Math.cos(bearing),
+      h: distance * Math.cos(pitch),
+      distance,
+    };
+  }
+
   // ── Unprojection (screen px → mercator ground / lngLat) ───────────────────
 
   unprojectToMercator(px: number, py: number): { x: number; y: number } | null {

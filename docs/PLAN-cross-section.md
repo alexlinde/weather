@@ -68,7 +68,9 @@ Measured on one winter frame; repeat on a deep convective day before choosing nu
    | Maine | 4697 | 3.6 dB, 14 % | 1.9 dB, 8 % | 1.1 dB, 4 % |
 
    Another set of 8 hardly helps; 16 does, but doubles an atlas tile to 1 MB. Desktop first; phones need a GPU memory check.
-2. **The 8 display grids can go.** Reading 8 levels' chunks from the volume takes ~5 ms for a z4-sized area against ~27 ms to
+   **Built in 1.6.0 (2026-12-25) with 20 levels.** Tiles are trimmed above their highest echo and get coarser with distance, which pays for
+   the extra levels: phone memory stays where it was. Numbers: MRMS.md, *3D tiles on the client*. More levels need a phone GPU check first.
+2. **The 8 display grids can go.** (1.6.0: no longer kept in RAM; still written to disk for `atlas-raw` until older builds are gone.) Reading 8 levels' chunks from the volume takes ~5 ms for a z4-sized area against ~27 ms to
    render the tile today (read time only, not a finished tile). They are ~86 of the ~145 MB a frame takes in RAM on an
    active day, and the lazy-grid logic in `cache.py` exists only for them. Do this with item 1; carry-forward
    (`_fill_from_recent`) must move to the volume too.
