@@ -1127,6 +1127,81 @@
         }
       }
     },
+    "/api/radar/terrain": {
+      "get": {
+        "summary": "Radar Terrain",
+        "description": "Ground height along a cross-section line (same parameters and limits).\n\nSeparate from the slice because it is the same for every frame of the loop.\nMeans over ~1 km cells: narrow peaks and valleys are smoothed.",
+        "operationId": "radar_terrain_api_radar_terrain_get",
+        "parameters": [
+          {
+            "name": "lat1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat1"
+            }
+          },
+          {
+            "name": "lon1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon1"
+            }
+          },
+          {
+            "name": "lat2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat2"
+            }
+          },
+          {
+            "name": "lon2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon2"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarTerrainResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/radar/motion/{timestamp}.png": {
       "get": {
         "summary": "Radar Motion Tile",
@@ -3365,6 +3440,28 @@
           "products"
         ],
         "title": "RadarProductsResponse"
+      },
+      "RadarTerrainResponse": {
+        "properties": {
+          "length_km": {
+            "type": "number",
+            "title": "Length Km"
+          },
+          "heights_m": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Heights M",
+            "description": "Ground height, metres above sea level, at the same points as the columns of cross-section for the same line"
+          }
+        },
+        "type": "object",
+        "required": [
+          "length_km",
+          "heights_m"
+        ],
+        "title": "RadarTerrainResponse"
       },
       "RadarTimestampEntry": {
         "properties": {

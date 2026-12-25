@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
@@ -431,14 +431,23 @@ def radar_overview_raw(
 # ── Vertical cross-section ───────────────────────────────────────────────────
 
 
-@app.get("/api/radar/cross-section/{timestamp}.bin")
-def radar_cross_section(
-    timestamp: str,
+def _section_line(
     lat1: float = Query(ge=-90, le=90),
     lon1: float = Query(ge=-180, le=180),
     lat2: float = Query(ge=-90, le=90),
     lon2: float = Query(ge=-180, le=180),
-):
+) -> tuple:
+    """The sample points (lats, lons) and length in km of the requested line."""
+    from .volume import MAX_LENGTH_KM, section_line
+
+    lats, lons, length_km = section_line(lat1, lon1, lat2, lon2)
+    if length_km > MAX_LENGTH_KM:
+        raise HTTPException(status_code=400, detail=f"Line is longer than {MAX_LENGTH_KM:.0f} km")
+    return lats, lons, length_km
+
+
+@app.get("/api/radar/cross-section/{timestamp}.bin")
+def radar_cross_section(timestamp: str, line: tuple = Depends(_section_line)):
     """Serve reflectivity on the vertical plane above a line, as raw uint8.
 
     The line is straight on the Web-Mercator map, from point 1 to point 2, at most
@@ -451,14 +460,12 @@ def radar_cross_section(
     ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
     """
     from . import disk_cache
-    from .volume import MAX_LENGTH_KM, VolumeReader, section_line
+    from .volume import VolumeReader
 
     # Only a listed timestamp ever becomes a path.
     if _published_entry(timestamp) is None:
         raise HTTPException(status_code=404, detail="Timestamp not found")
-    lats, lons, length_km = section_line(lat1, lon1, lat2, lon2)
-    if length_km > MAX_LENGTH_KM:
-        raise HTTPException(status_code=400, detail=f"Line is longer than {MAX_LENGTH_KM:.0f} km")
+    lats, lons, length_km = line
     path = disk_cache.volume_path(timestamp)
     if path is None:
         raise HTTPException(status_code=404, detail="Cross-section not available for this frame")
@@ -478,6 +485,28 @@ def radar_cross_section(
             "X-Length-Km": f"{length_km:.3f}",
         },
     )
+
+
+class RadarTerrainResponse(BaseModel):
+    length_km: float
+    heights_m: list[int] = Field(
+        description="Ground height, metres above sea level, at the same points as the columns of "
+                    "cross-section for the same line",
+    )
+
+
+@app.get("/api/radar/terrain", response_model=RadarTerrainResponse)
+def radar_terrain(response: Response, line: tuple = Depends(_section_line)):
+    """Ground height along a cross-section line (same parameters and limits).
+
+    Separate from the slice because it is the same for every frame of the loop.
+    Means over ~1 km cells: narrow peaks and valleys are smoothed.
+    """
+    from .terrain import heights_m
+
+    lats, lons, length_km = line
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"length_km": length_km, "heights_m": heights_m(lats, lons).round().astype(int).tolist()}
 
 
 # ── Motion vector tiles ──────────────────────────────────────────────────────

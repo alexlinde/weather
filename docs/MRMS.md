@@ -227,6 +227,7 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
 | `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | not used by the app yet |
+| `/api/radar/terrain?lat1=&lon1=&lat2=&lon2=` | JSON: ground height along the same line | not used by the app yet |
 | `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks | client LUTs, legend, readout |
 
 `product-raw` and `overview-raw` return 404 for an unknown product or a frame without it. `/api/radar/timestamps` lists, per frame, the attached products as `products: {id: rev}`; the client appends `?v={rev}` with that product's rev (the frame rev for reflectivity). A missing id means the product is not available for that frame.
@@ -258,6 +259,8 @@ Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 
 - **Cost** (2026-12-08, 11 MB raw frame, M3 Pro): 9.4 MB per frame, build 2.2 → 2.6 s, peak RSS unchanged. Size follows the raw files.
 
 `GET /api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=&v={rev}` samples the nearest cell along the line, every 0.5 km or less. The line is straight **on the map** (a rhumb line, at most ~2 km from the great circle at the 300 km limit), so it samples what is drawn. Raw uint8, lowest level first; `X-Width` columns over `X-Length-Km`, `X-Height` rows at `X-Heights-M` (metres MSL, comma separated: use it, a frame can have fewer than 33). Equal points return one column. 400 over 300 km; 404 for an unlisted frame or one without a volume. A 300 km slice is ~1.5 KB gzipped and takes 5–9 ms.
+
+**Terrain** (`terrain.py`). `GET /api/radar/terrain?lat1=&lon1=&lat2=&lon2=` returns `heights_m`, the ground height above sea level at the same points as the slice's columns (one request per line: it doesn't change with the frame). `backend/terrain_conus.png` (4.4 MB, ~25 MB in RAM once used) holds the mean height of each 0.01° cell in 20 m steps, so peaks and valleys narrower than ~1 km are smoothed. Built once by `scripts/build_terrain.py` from the zoom-8 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS. Alignment check against MRMS: of the cells more than 300 m underground at 1–3 km, at most 0.06 % are marked as covered by radar; with the terrain shifted by 0.15° it is 1–10 % at 2–3 km. Attribution (to be shown in the app's help with the slice): 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 courtesy of NOAA; contains information licensed under the Open Government Licence – Canada; INEGI, Continental relief, 2016.
 
 Plan for the app side and other uses of the volume: `docs/PLAN-cross-section.md`.
 

@@ -377,6 +377,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/terrain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Terrain
+         * @description Ground height along a cross-section line (same parameters and limits).
+         *
+         *     Separate from the slice because it is the same for every frame of the loop.
+         *     Means over ~1 km cells: narrow peaks and valleys are smoothed.
+         */
+        get: operations["radar_terrain_api_radar_terrain_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/motion/{timestamp}.png": {
         parameters: {
             query?: never;
@@ -1149,6 +1172,16 @@ export interface components {
         RadarProductsResponse: {
             /** Products */
             products: components["schemas"]["RadarProduct"][];
+        };
+        /** RadarTerrainResponse */
+        RadarTerrainResponse: {
+            /** Length Km */
+            length_km: number;
+            /**
+             * Heights M
+             * @description Ground height, metres above sea level, at the same points as the columns of cross-section for the same line
+             */
+            heights_m: number[];
         };
         /** RadarTimestampEntry */
         RadarTimestampEntry: {
@@ -1931,6 +1964,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_terrain_api_radar_terrain_get: {
+        parameters: {
+            query: {
+                lat1: number;
+                lon1: number;
+                lat2: number;
+                lon2: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarTerrainResponse"];
                 };
             };
             /** @description Validation Error */
