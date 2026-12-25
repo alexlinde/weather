@@ -22,6 +22,7 @@ import {
   alertEndTime,
   findAlert,
   formatAlertDateTime,
+  unwrapAlertText,
   warningDetails,
   type AlertDetail,
 } from '../alerts.utils';
@@ -145,12 +146,12 @@ export function AlertBody({ alert, onShowOnRadar }: { alert: AlertDetail; onShow
 
       {alert.description ? (
         <Text className="mt-4 text-body text-text-1" testID="alert-detail-description">
-          {alert.description.trim()}
+          {unwrapAlertText(alert.description)}
         </Text>
       ) : null}
       {alert.instruction ? (
         <Text className="mt-3 text-body font-semibold text-text-1" testID="alert-detail-instruction">
-          {alert.instruction.trim()}
+          {unwrapAlertText(alert.instruction)}
         </Text>
       ) : null}
     </ScrollView>

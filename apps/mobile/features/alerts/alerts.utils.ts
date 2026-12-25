@@ -271,3 +271,40 @@ export function formatAlertDateTime(iso: string | null | undefined, now: Date = 
   if (sameDay) return t;
   return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${t}`;
 }
+
+/** A list item ("- ", "* ") or a marine forecast period (".TONIGHT..."). */
+const ITEM_START = /^(?:[-*•]\s|\.[A-Z])/;
+/** Columns aligned with spaces (river stage tables). */
+const TABLE_ROW = /\S {3,}\S/;
+/**
+ * NWS wraps at roughly 60-70 columns. If a line plus the next word fits in this
+ * many, the line ended early on purpose. Kept below the narrowest wrapping seen.
+ */
+const EARLY_END_COLUMNS = 57;
+
+/** Is the single line break between these two trimmed lines real, not wrapping? */
+function isRealBreak(line: string, next: string): boolean {
+  if (ITEM_START.test(next) || (TABLE_ROW.test(line) && TABLE_ROW.test(next))) return true;
+  const nextIsCapital = /^(?:\.{3})?[A-Z]/.test(next);
+  // County lists: "Kent County in Rhode Island..." one per line, of any length.
+  if (line.endsWith('...') && nextIsCapital) return true;
+  const endedEarly = line.length + 1 + next.split(/\s/, 1)[0].length <= EARLY_END_COLUMNS;
+  return endedEarly && (nextIsCapital || /[.:!?]$/.test(line));
+}
+
+/**
+ * Undo the fixed-width wrapping of NWS alert text so it reflows on any screen.
+ * Blank lines stay paragraph breaks; a single break becomes a space unless it
+ * is a real one (see `isRealBreak`). Only whitespace ever changes.
+ */
+export function unwrapAlertText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => {
+      const lines = paragraph.split('\n').map((l) => l.trim());
+      return lines.reduce((out, line, i) => out + (isRealBreak(lines[i - 1], line) ? '\n' : ' ') + line);
+    })
+    .join('\n\n');
+}

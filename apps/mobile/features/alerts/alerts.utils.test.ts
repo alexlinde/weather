@@ -8,6 +8,7 @@ import {
   pointInPolygon,
   pointInRing,
   sortByPriority,
+  unwrapAlertText,
   warningDetails,
   warningsAtPoint,
   type WarningPolygon,
@@ -141,5 +142,62 @@ describe('display', () => {
     ]);
     expect(warningDetails({ flashFloodDetection: 'OBSERVED' })).toEqual(['Flash flood observed']);
     expect(warningDetails(undefined)).toEqual([]);
+  });
+});
+
+describe('unwrapAlertText (excerpts of real alerts)', () => {
+  it('joins wrapped lines and keeps paragraphs', () => {
+    expect(
+      unwrapAlertText(
+        '* WHAT...HIGH avalanche danger is anticipated in the backcountry\nSaturday into Saturday night.\n\n* WHERE...Central Sierra Nevada Mountains between Yuba Pass (Hwy\n49) on the north and Ebbetts Pass(Hwy 4) on the south.\n',
+      ),
+    ).toBe(
+      '* WHAT...HIGH avalanche danger is anticipated in the backcountry Saturday into Saturday night.\n\n* WHERE...Central Sierra Nevada Mountains between Yuba Pass (Hwy 49) on the north and Ebbetts Pass(Hwy 4) on the south.',
+    );
+  });
+
+  it('keeps list items on their own lines', () => {
+    expect(
+      unwrapAlertText(
+        '* ADDITIONAL DETAILS...\n- At 913 AM EST, the stream gauge on Cedar Run at Aden is in minor\nflood stage.\n- Flood stage is 8.0 feet.',
+      ),
+    ).toBe(
+      '* ADDITIONAL DETAILS...\n- At 913 AM EST, the stream gauge on Cedar Run at Aden is in minor flood stage.\n- Flood stage is 8.0 feet.',
+    );
+  });
+
+  it('keeps marine forecast periods, joining their wrapped lines', () => {
+    expect(
+      unwrapAlertText(
+        '.TODAY...SE wind 30 kt. Seas 7 ft.\n.TONIGHT...E wind 20 kt. Seas 10 ft. Rain showers and\nsnow showers.\n.SAT...E wind 25 kt becoming NE 10 kt in the afternoon. Seas\n9 ft.',
+      ),
+    ).toBe(
+      '.TODAY...SE wind 30 kt. Seas 7 ft.\n.TONIGHT...E wind 20 kt. Seas 10 ft. Rain showers and snow showers.\n.SAT...E wind 25 kt becoming NE 10 kt in the afternoon. Seas 9 ft.',
+    );
+  });
+
+  it('keeps county lists, whatever the line length', () => {
+    const text =
+      '* WHERE...North Central Cumberland County in southern New Jersey...\nEast Central Salem County in southern New Jersey...\nKent County in Rhode Island...\nNewport County in Rhode Island...';
+    expect(unwrapAlertText(text)).toBe(text);
+  });
+
+  it('keeps short lines that ended early', () => {
+    const text = 'At 4:15am the stage was 13.98 feet.\nFlood Stage is 9.0 feet.';
+    expect(unwrapAlertText(text)).toBe(text);
+  });
+
+  it('keeps space-aligned table rows, but not a stray run of spaces', () => {
+    const table =
+      'Location            Stage   Stage   Day/Time          Forecast   Crest\n13 mile marker      14.0    15.2    Fri 7 am EST      16.1       Sat 1 am';
+    expect(unwrapAlertText(table)).toBe(table);
+    expect(
+      unwrapAlertText('* IMPACTS...Conditions will be very hazardous to small   craft through\nSaturday.'),
+    ).toBe('* IMPACTS...Conditions will be very hazardous to small   craft through Saturday.');
+  });
+
+  it('handles CRLF, blank lines with spaces and empty text', () => {
+    expect(unwrapAlertText('One.\r\n \r\n\r\nTwo.')).toBe('One.\n\nTwo.');
+    expect(unwrapAlertText('  ')).toBe('');
   });
 });
