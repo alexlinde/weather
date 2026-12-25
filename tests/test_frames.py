@@ -98,7 +98,7 @@ def test_sync_stops_at_first_waiting_frame(monkeypatch):
     monkeypatch.setattr(pipeline.disk_cache, "get_meta", lambda ts: None)
     monkeypatch.setattr(pipeline, "_published_entries", lambda: [])
 
-    def fake_build(group, pool=None, offline=False):
+    def fake_build(group, pool=None, offline=False, with_volume=True):
         built.append(group.timestamp)
         meta = {"level_keys": group.level_keys, "composite_sources": {}}
         return group.timestamp, {}, meta, sp.csr_matrix((1, 1))

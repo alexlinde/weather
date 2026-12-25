@@ -7,7 +7,9 @@ Source: ``CONUS/MergedReflectivityQC_{XX.XX}`` — 33 constant-altitude levels
 Per frame we fetch all 33 levels and store:
 
 * the 8 display levels (``TILT_LEVELS``) as sparse CSR grids — 3D / volume;
-* the composite (fmax over all 33 levels) as one sparse CSR grid — 2D mode.
+* the composite (fmax over all 33 levels) as one sparse CSR grid — 2D mode;
+* for the newest frames, all 33 levels in a chunked file (``volume.py``) —
+  cross-sections.
 
 A frame is only built once all 33 levels are in the bucket, or once
 ``COMPLETE_TIMEOUT_S`` has passed since its stamp; if more levels appear later
@@ -30,13 +32,14 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from typing import Callable, Iterable
 
 import numpy as np
 import scipy.sparse as sp
 
 from . import disk_cache
 from . import products as products_mod
+from . import volume as volume_mod
 from .cache import tilt_cache
 from .grib2.decoder import decode_grib2
 from .mrms import S3KeyNotFound, fetch_raw, list_keys_since, mask_sentinel_values
@@ -60,6 +63,7 @@ STAMP_CLUSTER_S = 30        # level stamps of one volume jitter by a few seconds
 REFRESH_LOOKBACK_S = 30 * 60  # how far back refresh looks for new / late levels
 LEVEL_WORKERS = 8           # concurrent level downloads (I/O bound)
 DECODE_CONCURRENCY = 3      # concurrent GRIB2 decodes: each peaks at ~450 MB RSS
+VOLUME_KEEP_FRAMES = 32     # 33-level volumes kept: the 30 served frames + those just rolled off
 RAW_MAX_AGE_H = 1.0         # raw GRIB2 retention (late rebuilds + carry-forward)
 
 VOLUME_PRODUCT_TEMPLATE = "CONUS/MergedReflectivityQC_{tilt}"
@@ -266,12 +270,14 @@ def decide_frame_action(
 
 def _decode_level(
     s3_key: str, retries: int = 1, offline: bool = False, limit: bool = True,
+    on_grid: Callable[[np.ndarray], None] | None = None,
 ) -> tuple[np.ndarray, dict] | None:
     """Fetch + decode one level to the full CONUS grid. Returns (grid, metadata) or None.
 
     Retries once on S3KeyNotFound to handle files still propagating in S3.
     The decode runs under ``_decode_sem`` unless *limit* is False (caller
-    already holds it).
+    already holds it). *on_grid* sees the grid before its sentinels are masked
+    (no echo and no coverage are still distinct); it must not modify it.
     """
     import contextlib
     for attempt in range(1 + retries):
@@ -280,6 +286,8 @@ def _decode_level(
             with _decode_sem if limit else contextlib.nullcontext():
                 raw = gzip.decompress(raw_gz)
                 metadata, grid = decode_grib2(raw)
+                if on_grid is not None:
+                    on_grid(grid)
                 grid = mask_sentinel_values(grid)
             return grid, metadata
         except S3KeyNotFound:
@@ -527,13 +535,15 @@ def _carry_forward_composite(
 
 
 def _build_frame(
-    group: FrameGroup, pool=None, offline: bool = False,
+    group: FrameGroup, pool=None, offline: bool = False, with_volume: bool = True,
 ) -> tuple[str, dict[str, sp.csr_matrix], dict, sp.csr_matrix] | None:
     """Fetch + decode every available level of *group* and store the frame.
 
     Levels are decoded concurrently and folded into a running composite as each
     finishes, so at most ``LEVEL_WORKERS`` dense grids are alive at once (all 33
-    would be ~3.2 GB). Only the 8 display levels are kept as sparse grids.
+    would be ~3.2 GB). Only the 8 display levels are kept as sparse grids. With
+    *with_volume*, every level also goes into the frame's chunked volume,
+    compressed as it is decoded; levels NOAA didn't publish are left out of it.
 
     Returns (timestamp, display_grids, meta, composite) or None.
     """
@@ -542,6 +552,14 @@ def _build_frame(
     timestamp = group.timestamp
     comp_lock = threading.Lock()
     state: dict[str, np.ndarray | None] = {"comp": None}
+
+    encoded: dict[str, volume_mod.EncodedLevel] = {}
+
+    def _encode(level: str, grid: np.ndarray) -> None:
+        try:
+            encoded[level] = volume_mod.encode_level(grid)
+        except Exception:  # the volume is an extra: never lose the frame over it
+            logger.exception("Could not encode level %s of %s", level, timestamp)
 
     def _do_level(level: str, key: str):
         if not offline:
@@ -552,7 +570,10 @@ def _build_frame(
         # Hold the decode slot until the dense grid is folded in and dropped,
         # so at most DECODE_CONCURRENCY dense grids are ever alive.
         with _decode_sem:
-            res = _decode_level(key, offline=offline, limit=False)
+            res = _decode_level(
+                key, offline=offline, limit=False,
+                on_grid=(lambda g: _encode(level, g)) if with_volume else None,
+            )
             if res is None:
                 return level, key, None, None
             grid, md = res
@@ -611,7 +632,10 @@ def _build_frame(
     composite_sparse = sp.csr_matrix(np.nan_to_num(composite, nan=0.0))
     del composite, state["comp"]
 
-    written = disk_cache.put_tilt_grids(timestamp, display, meta, composite=composite_sparse)
+    written = disk_cache.put_tilt_grids(
+        timestamp, display, meta, composite=composite_sparse,
+        volume={lvl: enc for lvl, enc in encoded.items() if lvl in native_keys},
+    )
     if isinstance(written, dict) and "products" in written:
         meta["products"] = written["products"]  # a rebuild keeps its products
     return timestamp, display, meta, composite_sparse
@@ -648,7 +672,7 @@ def _sync_frames(groups: list[FrameGroup], pool, offline: bool = False) -> list[
     """
     now = datetime.now(timezone.utc)
     built: list[str] = []
-    for group in groups:
+    for i, group in enumerate(groups):
         ts = group.timestamp
         meta = disk_cache.get_meta(ts)
         age_s = (now - _stamp_dt(group.stamp)).total_seconds()
@@ -661,7 +685,9 @@ def _sync_frames(groups: list[FrameGroup], pool, offline: bool = False) -> list[
         is_new = meta is None
         later_exists = any(e["timestamp"] > ts for e in _published_entries())
         t0 = time.monotonic()
-        result = _build_frame(group, pool=pool, offline=offline)
+        # A long seed skips the volumes that would be pruned right away.
+        with_volume = i >= len(groups) - VOLUME_KEEP_FRAMES
+        result = _build_frame(group, pool=pool, offline=offline, with_volume=with_volume)
         if result is None:
             logger.warning("Could not build frame %s", ts)
             continue
@@ -1162,11 +1188,13 @@ def refresh_new_frames(lookback_s: float = REFRESH_LOOKBACK_S) -> int:
 
 def purge_stale_data(max_age_hours: float = 3.0, max_frames: int = 60) -> int:
     """Remove frames older than *max_age_hours* from disk (raw GRIB2 after
-    ``RAW_MAX_AGE_H``) and trim the frame cache to *max_frames* entries.
+    ``RAW_MAX_AGE_H``), trim the frame cache to *max_frames* entries and keep
+    the 33-level volumes of the newest ``VOLUME_KEEP_FRAMES`` only.
 
     Returns the total number of entries removed.
     """
     removed = disk_cache.evict_older_than(hours=max_age_hours, raw_hours=RAW_MAX_AGE_H)
+    disk_cache.prune_volumes(VOLUME_KEEP_FRAMES)
 
     entries = disk_cache.list_tilt_grid_timestamps()
     if len(entries) > max_frames:

@@ -61,18 +61,11 @@ GR2Analyst prominently displays active NWS warnings (tornado, severe thunderstor
 - Backend: proxy through a new endpoint `/api/warnings` in `backend/main.py` (avoids CORS issues with api.weather.gov and gives native the same path)
 - Frontend: add a "Warnings" toggle in `RadarControls.tsx` and an overlay layer in `features/radar/`
 
-### 4. Vertical cross-section tool
+### 4. Vertical cross-section tool — BACKEND IMPLEMENTED
 
 GR2Analyst's cross-section lets you draw a line across a storm and see reflectivity in a height-vs-distance plane. This is the primary way to assess storm structure (overhang, bounded weak echo region, etc.).
 
-**Implementation:**
-
-- User clicks two points on the map to define the cross-section line.
-- Backend endpoint `/api/radar/cross-section?lat1=&lon1=&lat2=&lon2=&timestamp=` samples the vertical levels along the line, returning a 2D array (distance x height) of dBZ values.
-- Frontend renders this in a small overlay (react-native-svg or a second GL canvas) using the NWS color ramp.
-
-- Add cross-section sampling logic to backend (interpolate along the line in each level's sparse grid)
-- Add a draw-line interaction mode and overlay panel to the radar UI
+`GET /api/radar/cross-section/{ts}.bin` serves it from a 33-level volume stored per frame. The original idea here, sampling the stored level grids, doesn't work: only 8 of the 33 levels are stored, with nothing between 4, 7, 10 and 19 km. The app part (drawing the line, the panel) is not built. Design and phases: `docs/PLAN-cross-section.md`; format: `docs/MRMS.md` (Volume and cross-section).
 
 ### 5. Distance / bearing measurement tool — PARTLY IMPLEMENTED
 

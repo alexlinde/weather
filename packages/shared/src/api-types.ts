@@ -348,6 +348,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/radar/cross-section/{timestamp}.bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Cross Section
+         * @description Serve reflectivity on the vertical plane above a line, as raw uint8.
+         *
+         *     The line is straight on the Web-Mercator map, from point 1 to point 2, at most
+         *     300 km; equal points give a vertical profile. Rows are MRMS levels, lowest
+         *     first (``X-Height`` of them, at ``X-Heights-M``: metres MSL, comma separated;
+         *     a level NOAA didn't publish is left out, so use the header, not a fixed list).
+         *     Columns (``X-Width``) are evenly spaced over ``X-Length-Km``, both ends included.
+         *
+         *     Bytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add
+         *     ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+         */
+        get: operations["radar_cross_section_api_radar_cross_section__timestamp__bin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/radar/motion/{timestamp}.png": {
         parameters: {
             query?: never;
@@ -1137,6 +1166,12 @@ export interface components {
              */
             has_composite: boolean;
             /**
+             * Has Volume
+             * @description All levels are stored: cross-section works for this frame
+             * @default false
+             */
+            has_volume: boolean;
+            /**
              * Rev
              * @description Frame revision (ms epoch of last build); tile URLs carry it as ?v=
              * @default 0
@@ -1844,6 +1879,42 @@ export interface operations {
             query?: {
                 factor?: number;
                 product?: string;
+            };
+            header?: never;
+            path: {
+                timestamp: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_cross_section_api_radar_cross_section__timestamp__bin_get: {
+        parameters: {
+            query: {
+                lat1: number;
+                lon1: number;
+                lat2: number;
+                lon2: number;
             };
             header?: never;
             path: {

@@ -10,6 +10,7 @@ weather/
   backend/                 # FastAPI: MRMS radar pipeline + Weather Company proxy
     main.py                # endpoints, startup seeding/refresh, static web export mount
     pipeline.py, mrms.py, cache.py, disk_cache.py, tiles.py, motion.py, render.py
+    volume.py              # all 33 levels per frame, chunked (/api/radar/cross-section; no app UI yet)
     alerts.py              # NWS alerts proxy (/api/alerts/*)
     nowcast.py             # rain-in-N-minutes radar extrapolation (/api/radar/nowcast)
     push.py, push_rules.py # push alerts: device registry, poller, Expo sender; filter/escalation rules

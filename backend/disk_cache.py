@@ -10,6 +10,7 @@ Layout:
     data/raw/{S3 product}/MRMS_...grib2.gz           (MRMS products, e.g. MESH_00.50)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/{level}.npz    (8 display levels)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/composite.npz  (33-level composite)
+    data/tilt_grids/{YYYYMMDD-HHMMSS}/volume.bin     (all 33 levels, chunked; newest frames only, volume.py)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/meta.json      (+ motion.npz / motion.png)
     data/tilt_grids/{YYYYMMDD-HHMMSS}/products/{id}.npz  (MRMS products, 0.01° grid)
 
@@ -32,6 +33,8 @@ from typing import Any
 import numpy as np
 import scipy.sparse as sp
 
+from . import volume as volume_mod
+
 logger = logging.getLogger(__name__)
 
 _DATA_DIR = Path(os.environ.get("DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
@@ -48,6 +51,7 @@ _TILT_RE = re.compile(r"MergedReflectivityQC(?!Composite)_(\d{2}\.\d{2})")
 # .npz stems inside a frame directory that are not display-level grids.
 _NON_LEVEL_STEMS = {"motion", "composite"}
 PRODUCTS_SUBDIR = "products"
+VOLUME_FILE = "volume.bin"
 
 # Serialises meta.json read-modify-write (frame builds, product attaches, motion).
 _meta_lock = threading.RLock()
@@ -164,6 +168,7 @@ def put_tilt_grids(
     sparse_grids: dict[str, sp.csr_matrix],
     metadata: dict[str, Any],
     composite: sp.csr_matrix | None = None,
+    volume: dict[str, volume_mod.EncodedLevel] | None = None,
 ) -> dict[str, Any]:
     """Save a frame: display-level grids (+ composite) as sparse .npz, then meta.json.
 
@@ -172,6 +177,10 @@ def put_tilt_grids(
     files not present in *sparse_grids* are removed. A rebuild keeps the
     frame's products (they come from other files): the ``products`` field of
     the meta on disk is carried over. Returns the meta written.
+
+    *volume* (all levels, for cross-sections) is optional and never fails the
+    frame. Without it a volume from an earlier build is removed: it would no
+    longer match the frame.
     """
     stem = _ts_to_stem(timestamp)
     ts_dir = TILT_GRIDS_DIR / stem
@@ -188,6 +197,7 @@ def put_tilt_grids(
     if composite is not None:
         _save_npz_atomic(ts_dir / "composite.npz", composite)
         meta["has_composite"] = True
+    meta["has_volume"] = _put_volume(ts_dir / VOLUME_FILE, volume, meta)
     with _meta_lock:
         if "products" not in meta:
             old = get_meta(timestamp)
@@ -196,6 +206,38 @@ def put_tilt_grids(
         _write_meta_atomic(ts_dir, meta)
         _notify_ts_list(meta)
     return meta
+
+
+def _put_volume(
+    path: Path, volume: dict[str, volume_mod.EncodedLevel] | None, meta: dict[str, Any],
+) -> bool:
+    if volume:
+        try:
+            volume_mod.write_volume(path, volume, meta)
+            return True
+        except Exception:
+            logger.exception("Could not write %s", path)
+    path.unlink(missing_ok=True)
+    return False
+
+
+def volume_path(timestamp: str) -> Path | None:
+    """The frame's volume file, or None when it has none."""
+    path = TILT_GRIDS_DIR / _ts_to_stem(timestamp) / VOLUME_FILE
+    return path if path.exists() else None
+
+
+def prune_volumes(keep: int) -> int:
+    """Delete the volumes of all but the newest *keep* frames. Returns how many."""
+    if not TILT_GRIDS_DIR.exists():
+        return 0
+    removed = 0
+    for ts_dir in sorted(d for d in TILT_GRIDS_DIR.iterdir() if d.is_dir())[:-keep]:
+        path = ts_dir / VOLUME_FILE
+        if path.exists():
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
 def _product_path(timestamp: str, product_id: str) -> Path:
@@ -448,6 +490,7 @@ def _meta_to_entry(meta: dict[str, Any]) -> dict[str, Any]:
     # Frame revision: bumped every time the frame is (re)built. Tile URLs carry
     # it so immutable browser caches never serve a superseded frame.
     entry["has_composite"] = bool(meta.get("has_composite"))
+    entry["has_volume"] = bool(meta.get("has_volume"))
     entry["rev"] = int(meta.get("rev") or 0)
     entry["motion_rev"] = int(meta.get("motion_rev") or 0)
     level_keys = meta.get("level_keys")

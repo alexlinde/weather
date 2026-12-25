@@ -1045,6 +1045,88 @@
         }
       }
     },
+    "/api/radar/cross-section/{timestamp}.bin": {
+      "get": {
+        "summary": "Radar Cross Section",
+        "description": "Serve reflectivity on the vertical plane above a line, as raw uint8.\n\nThe line is straight on the Web-Mercator map, from point 1 to point 2, at most\n300 km; equal points give a vertical profile. Rows are MRMS levels, lowest\nfirst (``X-Height`` of them, at ``X-Heights-M``: metres MSL, comma separated;\na level NOAA didn't publish is left out, so use the header, not a fixed list).\nColumns (``X-Width``) are evenly spaced over ``X-Length-Km``, both ends included.\n\nBytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add\n``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).",
+        "operationId": "radar_cross_section_api_radar_cross_section__timestamp__bin_get",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "lat1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat1"
+            }
+          },
+          {
+            "name": "lon1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon1"
+            }
+          },
+          {
+            "name": "lat2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat2"
+            }
+          },
+          {
+            "name": "lon2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon2"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/radar/motion/{timestamp}.png": {
       "get": {
         "summary": "Radar Motion Tile",
@@ -3301,6 +3383,12 @@
           "has_composite": {
             "type": "boolean",
             "title": "Has Composite",
+            "default": false
+          },
+          "has_volume": {
+            "type": "boolean",
+            "title": "Has Volume",
+            "description": "All levels are stored: cross-section works for this frame",
             "default": false
           },
           "rev": {

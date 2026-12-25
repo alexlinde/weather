@@ -69,6 +69,8 @@ data[data < -30.0] = np.nan
 
 The -30 dBZ threshold preserves legitimate weak reflectivity values while catching all known sentinel patterns.
 
+The two sentinels differ: **-99** = covered by radar, no echo; **-999** = no radar covers the cell (below the beam, behind terrain, off the network). The frame grids fold both into "no data"; only the 33-level volume (`volume.py`) keeps them apart.
+
 ### MRMS data gotchas
 
 - **Files are gzipped.** Decompress in memory with `gzip.decompress()` before passing to the decoder.
@@ -93,7 +95,7 @@ The pipeline works on one principle: **fetch every level once, fold it into the 
 2. Decode each level (≤ 3 at once) → mask sentinels (< -30 → NaN) → `fmax` into the running composite. Display levels are also converted to sparse CSR.
 3. `_fill_from_recent()` carries forward missing **display** levels (3D virtual volume, below).
 4. `_carry_forward_composite()` folds carried-forward data for every level NOAA **didn't publish** into the composite (below).
-5. Save to `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz`, `composite.npz` and `meta.json`, written atomically with `meta.json` last.
+5. Save to `data/tilt_grids/{YYYYMMDD-HHMMSS}/`: 8 level `.npz`, `composite.npz`, `volume.bin` (see *Volume and cross-section*) and `meta.json`, written atomically with `meta.json` last.
 
 Measured per frame (M-series laptop, 3500×7000 grid): ~3.2 s including downloads in a 60-frame seed (the whole seed took ~3.2 min), ~3–4 s rebuilt from the raw cache; peak RSS ~1.5 GB during a build, ~570 MB steady state with 30 frames in memory (before products; see *Products → Cost*).
 
@@ -224,6 +226,7 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/product-raw/{product}/{ts}/{z}/{x}/{y}.bin?v={rev}` | 256×256 (64 KB): any registry product, encoded with its codec (`product=reflectivity` equals `composite-raw`) | composite (2D) mode, non-reflectivity products |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
+| `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | not used by the app yet |
 | `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks | client LUTs, legend, readout |
 
 `product-raw` and `overview-raw` return 404 for an unknown product or a frame without it. `/api/radar/timestamps` lists, per frame, the attached products as `products: {id: rev}`; the client appends `?v={rev}` with that product's rev (the frame rev for reflectivity). A missing id means the product is not available for that frame.
@@ -244,6 +247,19 @@ The client requests the whole loop's overviews (~29) at once on open, so the ref
 | 4 (desktop) | 0.04° ≈ 3–4.5 km | 1750×875 | 1.5 MB | 56 KB (~264 KB) | ≈ 46 MB |
 
 Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 keeps mobile within its ~15 MB overview budget and is only ~2× magnified at z5.
+
+## Volume and cross-section (`volume.py`)
+
+`volume.bin` holds every level NOAA published for a frame at full resolution, for the newest `VOLUME_KEEP_FRAMES` = 32 frames (the 30 served plus those just rolled off; `purge_stale_data` deletes the rest, and a long seed doesn't write them).
+
+- **Bytes:** 0 = no echo, 1 = no coverage, 2–255 = `round((dBZ + 30) * 2)` (the tiles' encoding).
+- **Layout:** each level is cut into 100×100-cell chunks, zlib-compressed one by one; a chunk of one repeated byte is only an index entry. Chunks are ordered row, column, level, so a column of levels is contiguous.
+- **Build:** each level is encoded inside its decode slot, before its sentinels are masked. A failure is logged and the frame is published without a volume (`has_volume: false` in `/timestamps`). Levels NOAA didn't publish are left out, not carried forward.
+- **Cost** (2026-12-08, 11 MB raw frame, M3 Pro): 9.4 MB per frame, build 2.2 → 2.6 s, peak RSS unchanged. Size follows the raw files.
+
+`GET /api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=&v={rev}` samples the nearest cell along the line, every 0.5 km or less. The line is straight **on the map** (a rhumb line, at most ~2 km from the great circle at the 300 km limit), so it samples what is drawn. Raw uint8, lowest level first; `X-Width` columns over `X-Length-Km`, `X-Height` rows at `X-Heights-M` (metres MSL, comma separated: use it, a frame can have fewer than 33). Equal points return one column. 400 over 300 km; 404 for an unlisted frame or one without a volume. A 300 km slice is ~1.5 KB gzipped and takes 5–9 ms.
+
+Plan for the app side and other uses of the volume: `docs/PLAN-cross-section.md`.
 
 ## Frontend Texture Management
 

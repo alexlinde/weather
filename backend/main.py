@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
@@ -206,7 +206,8 @@ app.add_middleware(
     allow_headers=["*"],
     # Raw-byte endpoints describe their payload in headers; cross-origin
     # clients (Expo web dev server) can only read them if exposed.
-    expose_headers=["X-Width", "X-Height", "X-North", "X-South", "X-West", "X-East"],
+    expose_headers=["X-Width", "X-Height", "X-North", "X-South", "X-West", "X-East",
+                    "X-Heights-M", "X-Length-Km"],
 )
 
 # Weather Company proxy: /api/weather/{current,forecast,history}
@@ -427,6 +428,58 @@ def radar_overview_raw(
     return Response(content=content, media_type="application/octet-stream", headers=headers)
 
 
+# ── Vertical cross-section ───────────────────────────────────────────────────
+
+
+@app.get("/api/radar/cross-section/{timestamp}.bin")
+def radar_cross_section(
+    timestamp: str,
+    lat1: float = Query(ge=-90, le=90),
+    lon1: float = Query(ge=-180, le=180),
+    lat2: float = Query(ge=-90, le=90),
+    lon2: float = Query(ge=-180, le=180),
+):
+    """Serve reflectivity on the vertical plane above a line, as raw uint8.
+
+    The line is straight on the Web-Mercator map, from point 1 to point 2, at most
+    300 km; equal points give a vertical profile. Rows are MRMS levels, lowest
+    first (``X-Height`` of them, at ``X-Heights-M``: metres MSL, comma separated;
+    a level NOAA didn't publish is left out, so use the header, not a fixed list).
+    Columns (``X-Width``) are evenly spaced over ``X-Length-Km``, both ends included.
+
+    Bytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add
+    ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+    """
+    from . import disk_cache
+    from .volume import MAX_LENGTH_KM, VolumeReader, section_line
+
+    # Only a listed timestamp ever becomes a path.
+    if _published_entry(timestamp) is None:
+        raise HTTPException(status_code=404, detail="Timestamp not found")
+    lats, lons, length_km = section_line(lat1, lon1, lat2, lon2)
+    if length_km > MAX_LENGTH_KM:
+        raise HTTPException(status_code=400, detail=f"Line is longer than {MAX_LENGTH_KM:.0f} km")
+    path = disk_cache.volume_path(timestamp)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Cross-section not available for this frame")
+    try:
+        with VolumeReader(path) as vol:
+            data, heights = vol.sample(lats, lons), vol.heights_m
+    except FileNotFoundError:  # pruned meanwhile
+        raise HTTPException(status_code=404, detail="Cross-section not available for this frame")
+    return Response(
+        content=data.tobytes(),
+        media_type="application/octet-stream",
+        headers={
+            **_TILE_HEADERS,
+            "X-Width": str(data.shape[1]),
+            "X-Height": str(data.shape[0]),
+            "X-Heights-M": ",".join(map(str, heights)),
+            "X-Length-Km": f"{length_km:.3f}",
+        },
+    )
+
+
 # ── Motion vector tiles ──────────────────────────────────────────────────────
 
 
@@ -533,6 +586,7 @@ class RadarTimestampEntry(BaseModel):
     bounds: RadarBounds
     has_motion: bool = False
     has_composite: bool = False
+    has_volume: bool = Field(False, description="All levels are stored: cross-section works for this frame")
     rev: int = Field(0, description="Frame revision (ms epoch of last build); tile URLs carry it as ?v=")
     motion_rev: int = Field(0, description="Motion-field revision; motion URLs carry it as ?v=")
     native_levels: int | None = Field(None, description="MRMS levels NOAA published for this frame")
