@@ -24,13 +24,14 @@ interface RadarReadoutProps {
   /** Px at the top covered by floating chrome (radar screen top bar); the hover bar sits below. */
   topInset?: number;
   /**
-   * Radar screen pin card: an action row (Center, Clear) replaces the close
+   * Radar screen pin card: an action row (Center, Slice, Clear) replaces the close
    * button. `onMeasure` is the hook for "Measure from here" (not implemented;
    * the action is hidden while it is undefined).
    */
   pinActions?: {
     onCenter: (p: { lng: number; lat: number }) => void;
     onMeasure?: (p: { lng: number; lat: number }) => void;
+    onSlice?: (p: { lng: number; lat: number }) => void;
   };
   /** Card width cap (default 280; the radar screen passes a wider one). */
   cardMaxWidth?: number;
@@ -79,6 +80,7 @@ export function RadarReadout({
           onClear={clearPin}
           onCenter={pinActions && (() => pinActions.onCenter(pin))}
           onMeasure={pinActions?.onMeasure && (() => pinActions.onMeasure?.(pin))}
+          onSlice={pinActions?.onSlice && (() => pinActions.onSlice?.(pin))}
           testID={testID}
         />
       )}

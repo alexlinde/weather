@@ -35,6 +35,11 @@
  * out (map mode, fingers did not move the map). Long press (PIN_LONG_PRESS_MS,
  * one finger, still) then drag moves the pin.
  *
+ * Handles (`GestureOptions.handles`: the slice line): a single finger landing on
+ * one drags it instead of the map, from PAN_SLOP_PX of travel, once per flush.
+ * It has no long press; a tap on a handle is still a tap. A second finger drops
+ * the handle and turns the gesture into a camera gesture.
+ *
  * `page` mode (dashboard map in a scroll view), native: one finger never moves
  * the camera (the page scrolls); the map takes the gesture when a second
  * finger lands or a long press fires: `setInteraction(true)` locks the page
@@ -96,10 +101,20 @@ export interface GestureSink {
   clearTimer(handle: unknown): void;
 }
 
+/** Things drawn on the map that one finger can drag. */
+export interface DragHandles {
+  /** A finger landed: true when it is on a handle, which the following `drag`s move. */
+  grab(x: number, y: number): boolean;
+  drag(x: number, y: number): void;
+  /** The finger lifted, was joined by a second one, or was cancelled. */
+  drop(): void;
+}
+
 export interface GestureOptions {
   mode: 'map' | 'page';
   /** 'web' or a native OS name. */
   os: string;
+  handles?: DragHandles;
 }
 
 interface Tracked {
@@ -132,6 +147,7 @@ export class RadarGestureController {
   private readonly _rotationLock = new RotationLock();
   private _longPressTimer: unknown = null;
   private _pinDrag = false;
+  private _handleDrag = false;
   private _firstDown: Point = { x: 0, y: 0 };
   private _twoDown: Point | null = null;
 
@@ -175,6 +191,7 @@ export class RadarGestureController {
         this._multi = true;
         this._cancelLongPress();
         if (this._pinDrag) this._pinDrag = false; // a second finger turns a pin drag into a camera gesture
+        this._dropHandle();
         this._engage();
       }
     });
@@ -237,6 +254,7 @@ export class RadarGestureController {
       this._clearPinTimer();
       this._lastTap = null;
       this._pinDrag = false;
+      this._dropHandle();
       this._release();
       this._finishGesture();
     });
@@ -260,10 +278,26 @@ export class RadarGestureController {
       if (!ref || this._pinDrag) return this._resetRef();
       const n = this._touches.size;
       if (n === 0) return;
+      if (this._handleDrag) return this._flushHandle();
       if (!this._engaged) return this._resetRef();
       if (n === 1) return this._flushOne(ref);
       this._flushTwo(ref);
     });
+  }
+
+  private _flushHandle(): void {
+    const t = this._touches.values().next().value as Tracked;
+    if (!this._panSlopPassed && Math.hypot(t.x - t.downX, t.y - t.downY) < PAN_SLOP_PX) return;
+    this._panSlopPassed = true;
+    this._claim();
+    this._opts.handles?.drag(t.x, t.y);
+    this._resetRef();
+  }
+
+  private _dropHandle(): void {
+    if (!this._handleDrag) return;
+    this._handleDrag = false;
+    this._opts.handles?.drop();
   }
 
   private _flushOne(ref: Map<number, Point>): void {
@@ -346,7 +380,10 @@ export class RadarGestureController {
     const first = all[0];
     this._firstDown = first ? { x: first.x, y: first.y } : { x: 0, y: 0 };
     this._cancelLongPress();
+    this._dropHandle();
     if (all.length === 1) {
+      this._handleDrag = this._opts.handles?.grab(first.x, first.y) ?? false;
+      if (this._handleDrag) return;
       this._longPressTimer = this._sink.setTimer(() => this._onLongPress(), PIN_LONG_PRESS_MS);
     }
   }
@@ -374,6 +411,7 @@ export class RadarGestureController {
     this._ref = null;
     this._pending = false;
     this._pinDrag = false;
+    this._dropHandle();
     this._cancelLongPress();
     if (!wasPinDrag) {
       if (this._maxTouches === 1 && !this._multi && this._travel <= TAP_SLOP_PX && duration <= TAP_MAX_MS) {

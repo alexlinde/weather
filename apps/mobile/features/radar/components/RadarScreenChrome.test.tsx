@@ -92,6 +92,8 @@ describe('RadarButtonColumn', () => {
       onRecenter: jest.fn(),
       onToggleLayers: jest.fn(),
       onToggle3d: jest.fn(),
+      sectionOpen: false,
+      onToggleSection: jest.fn(),
       bearing: 0,
       showReset: false,
       onResetOrientation: jest.fn(),

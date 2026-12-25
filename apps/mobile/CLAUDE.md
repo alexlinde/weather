@@ -162,7 +162,7 @@ drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
 - `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
-- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), "i" help (`radar-help-button`, directly below 2D/3D → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Slice (`radar-section-button`), "i" help (`radar-help-button`, below Slice; gives way to the share button when the slice panel reaches the column on a small phone → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
@@ -172,11 +172,20 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
   `radarLegendStrip.utils.ts` (QPE and MESH in mm with metric and British units, readout included).
-- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, timeline, gestures), Home screen readings (weather station, dew point and humidity, pressure trend, sun and moon; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
-- Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Clear
+- Help (`HelpScreen`, `/help[?section=map|home|safety|<subsection id>]`, in `features/help/`): scrolling themed guide in three groups: The radar map (basics, Reflectivity color table + echo filter, each product chip with its real `RadarLegendStrip` from the registry, warnings, locations, pin card, 2D/3D, vertical slice, timeline, gestures), Home screen readings (weather station, dew point and humidity, pressure trend, sun and moon; add new readings here), Staying safe. A contents block at the top (group links plus subsection chips) scrolls to a group or section; groups and sections are direct children of the ScrollView content and report their `y` via `onLayout`, so the same code works on native and web, and a `section` param scrolls once its target has laid out. Each group ends with a Back to top link. Done goes back, else `/`. Colors from `NWS_DBZ_COLORS` / `ALERT_COLORS`; the text is hand-written, so update it when products, presets or gestures change.
+- Vertical slice (reflectivity above a line, whatever product the map shows). State `radarSection.store.ts` (session, closed on
+  leaving the screen): line, dragging, probe. Opens level, 60 % of the screen wide, through the pin (which is cleared to make room) or the
+  middle of the visible map. Dragging: `DragHandles` in `RadarGestureController` (grab on finger down within 26 px of A, B
+  or the middle handle; one `drag` per flush; a second finger drops it), implemented by `radarSectionHandles.ts`; 5–299 km.
+  Data: `SectionLoader` (`radarSection.api.ts`): while dragging one request at a time for the shown frame and newest line; at rest
+  the shown frame first, then the loop (4 at once), ground once per line, failures retried 5 s → 60 s; frames without `has_volume`
+  say so. Drawing: `RadarSectionPanel` in SVG, one path per color step (2 px cells, `sectionPaths`, ~2–6 ms on a Mac, cached per slice),
+  not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`; scale top 20–60 kft from the loop's
+  highest echo. Line overlay `RadarSectionLine` inside `mapRef` (in the shared image; the panel is not).
+- Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Slice, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
-  ←/→ step, 1–6 products, L Layers, Esc closes Layers, else the screen.
+  ←/→ step, 1–6 products, L Layers, Esc closes Layers, then the slice, else the screen.
 - Gestures: ONE camera gesture controller (`RadarGestureController.ts`, pure; math in `radarGestureMath.ts`) fed by a single
   RNGH `Gesture.Manual()` in `useRadarGestures` (no simultaneous Pan / Pinch / Rotation recognizers: they tracked fingers
   separately, re-based differently when a finger lifted and fought over the camera on iOS). Touches are tracked by id;

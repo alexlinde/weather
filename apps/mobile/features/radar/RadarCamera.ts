@@ -169,14 +169,19 @@ export class RadarCamera {
    * is behind the camera or outside the viewport.
    */
   project(lng: number, lat: number): { x: number; y: number } | null {
+    const p = this.projectUnclipped(lng, lat);
+    return p && p.x >= 0 && p.y >= 0 && p.x <= this.width && p.y <= this.height ? p : null;
+  }
+
+  /** Like `project`, but also for points outside the viewport; null only behind the camera. */
+  projectUnclipped(lng: number, lat: number): { x: number; y: number } | null {
     if (this._dirty) this._recompute();
     const m = lngLatToMercator(lng, lat);
     const v = new THREE.Vector4(m.x, m.y, 0, 1).applyMatrix4(this._matrix);
     if (!(v.w > 0)) return null;
     const x = ((v.x / v.w + 1) / 2) * this.width;
     const y = ((1 - v.y / v.w) / 2) * this.height;
-    if (!isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x > this.width || y > this.height) return null;
-    return { x, y };
+    return isFinite(x) && isFinite(y) ? { x, y } : null;
   }
 
   /**

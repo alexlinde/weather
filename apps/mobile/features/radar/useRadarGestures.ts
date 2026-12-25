@@ -31,6 +31,7 @@ import type { RadarController } from './RadarController';
 import type { RadarReadoutStore } from './radarReadout.store';
 import { hapticPin } from '../../shared/lib/haptics';
 import { RadarGestureController, type GestureSink, type TouchPoint } from './RadarGestureController';
+import { createSectionHandles } from './radarSectionHandles';
 import { bearingAfterRotation, pitchAfterDrag } from './radarOrientation.utils';
 import type { ViewMode } from './types';
 
@@ -117,7 +118,15 @@ export function useRadarGestures(
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     };
-    const gc = new RadarGestureController(sink, { mode, os: Platform.OS });
+    // The slice line is drawn (and dragged) on the radar screen only.
+    const handles =
+      mode === 'map' && controller
+        ? createSectionHandles({
+            project: (lng, lat) => controller.camera.project(lng, lat),
+            unproject: (x, y) => controller.screenToLngLat(x, y),
+          })
+        : undefined;
+    const gc = new RadarGestureController(sink, { mode, os: Platform.OS, handles });
     const flush = () => gc.flush();
 
     const gesture = Gesture.Manual()

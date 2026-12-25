@@ -30,7 +30,7 @@ jest.mock('expo-router', () => ({
 }));
 
 const layout = (y: number) => ({ nativeEvent: { layout: { x: 0, y, width: 300, height: 100 } } });
-const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'home', 'station', 'humidity', 'pressure', 'sunmoon', 'safety'];
+const ids = ['map', 'basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'slice', 'timeline', 'gestures', 'home', 'station', 'humidity', 'pressure', 'sunmoon', 'safety'];
 const testIdFor = (id: string) => (['map', 'home'].includes(id) ? `help-group-${id}` : id === 'safety' ? 'help-group-safety' : `radar-help-section-${id}`);
 /** Lay out every group/section at y = 100 * index. */
 const layoutAll = async () => {
@@ -57,7 +57,7 @@ describe('HelpScreen', () => {
     useSchemeStore.setState({ scheme });
     useRadarProductStore.setState({ registry: products });
     await render(<HelpScreen />);
-    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'timeline', 'gestures', 'humidity', 'pressure', 'sunmoon', 'share', 'safety']) {
+    for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'slice', 'timeline', 'gestures', 'humidity', 'pressure', 'sunmoon', 'share', 'safety']) {
       expect(screen.getByTestId(`radar-help-section-${id}`)).toBeTruthy();
     }
     for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h']) {
@@ -66,6 +66,28 @@ describe('HelpScreen', () => {
     }
     expect(screen.getByTestId('radar-help-dbz-purple')).toBeTruthy();
     expect(screen.getByTestId('radar-help-warning-table')).toBeTruthy();
+  });
+
+  it('explains the vertical slice after 3D, with the terrain credit', async () => {
+    await render(<HelpScreen />);
+    expect(screen.getByTestId('radar-help-section-slice')).toHaveTextContent(/ends A and B.*Hatched.*not the same as dry/);
+    expect(screen.getByTestId('radar-help-section-slice')).toHaveTextContent(/Terrain: 3DEP.*U\.S\. Geological Survey.*INEGI/);
+    const order = screen.getAllByTestId(/^(radar-help-section|help-toc)-(3d|slice|timeline)$/).map((n) => n.props.testID);
+    expect(order).toEqual([
+      'help-toc-3d', 'help-toc-slice', 'help-toc-timeline',
+      'radar-help-section-3d', 'radar-help-section-slice', 'radar-help-section-timeline',
+    ]);
+  });
+
+  it('the section param scrolls to the slice section', async () => {
+    mockParams = { section: 'slice' };
+    try {
+      await render(<HelpScreen />);
+      await fireEvent(screen.getByTestId('radar-help-section-slice'), 'layout', layout(500));
+      expect(scrolled).toEqual([{ y: 492, animated: true }]);
+    } finally {
+      mockParams = {};
+    }
   });
 
   it('has a contents block with a chip per group and subsection', async () => {
@@ -126,12 +148,12 @@ describe('RadarButtonColumn help button', () => {
     viewMode: 'composite' as const,
     layersOpen: false,
     onToggleLayers: jest.fn(),
-    onToggle3d: jest.fn(),
+    onToggle3d: jest.fn(), sectionOpen: false, onToggleSection: jest.fn(),
     bearing: 0,
     showReset: false,
     onResetOrientation: jest.fn(),
   };
-  it('opens help, 44 pt, after the 2D/3D toggle', async () => {
+  it('opens help, 44 pt, after the Slice button', async () => {
     const onHelp = jest.fn();
     await render(<RadarButtonColumn {...base} onHelp={onHelp} />);
     const b = screen.getByTestId('radar-help-button');
@@ -139,7 +161,7 @@ describe('RadarButtonColumn help button', () => {
     await fireEvent.press(b);
     expect(onHelp).toHaveBeenCalled();
     const ids = screen.getByTestId('radar-button-column').props.children.flat().filter(Boolean).map((c: { key: string }) => c.key);
-    expect(ids.indexOf('radar-help-button')).toBe(ids.indexOf('radar-3d-toggle') + 1);
+    expect(ids.indexOf('radar-help-button')).toBe(ids.indexOf('radar-section-button') + 1);
   });
   it('is absent without onHelp', async () => {
     await render(<RadarButtonColumn {...base} />);

@@ -61,7 +61,7 @@ GR2Analyst prominently displays active NWS warnings (tornado, severe thunderstor
 - Backend: proxy through a new endpoint `/api/warnings` in `backend/main.py` (avoids CORS issues with api.weather.gov and gives native the same path)
 - Frontend: add a "Warnings" toggle in `RadarControls.tsx` and an overlay layer in `features/radar/`
 
-### 4. Vertical cross-section tool — BACKEND IMPLEMENTED
+### 4. Vertical cross-section tool — IMPLEMENTED
 
 GR2Analyst's cross-section lets you draw a line across a storm and see reflectivity in a height-vs-distance plane. This is the primary way to assess storm structure (overhang, bounded weak echo region, etc.).
 

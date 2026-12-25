@@ -32,7 +32,8 @@ export function toggled3dMode(mode: ViewMode, style3d: Style3d): ViewMode {
   return mode === 'composite' ? style3d : 'composite';
 }
 
-/** What Esc does: close the Layers panel first, else close the screen. */
-export function escapeTarget(layersOpen: boolean): 'layers' | 'screen' {
-  return layersOpen ? 'layers' : 'screen';
+/** What Esc does: close the Layers panel first, then the vertical slice, else the screen. */
+export function escapeTarget(layersOpen: boolean, sectionOpen = false): 'layers' | 'section' | 'screen' {
+  if (layersOpen) return 'layers';
+  return sectionOpen ? 'section' : 'screen';
 }

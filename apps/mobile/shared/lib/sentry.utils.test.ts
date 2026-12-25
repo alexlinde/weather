@@ -37,6 +37,7 @@ describe('sentry.utils', () => {
       'https://wx.example.com/api/weather/current?lat=x&lon=x&units=e',
     );
     expect(scrubCoords('/radar?z=7&lat=39.3&lon=-120.2')).toBe('/radar?z=7&lat=x&lon=x');
+    expect(scrubCoords('/x.bin?lat1=39.3&lon1=-120.2&lat2=39.5&lon2=-119.8&v=1')).toBe('/x.bin?lat1=x&lon1=x&lat2=x&lon2=x&v=1');
     const ev = await beforeSend(errorEvent('Error', 'https://h/api/radar/nowcast?lat=1.5&lon=2.5'), {});
     expect(ev?.request?.url).toBe('https://h/api/radar/nowcast?lat=x&lon=x');
   });

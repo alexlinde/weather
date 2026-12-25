@@ -1,6 +1,6 @@
 # Plan: vertical cross-section (and what the 33-level volume changes)
 
-**Status (2026-12-25):** Phase 1 (backend, terrain included) implemented. Phase 2 (app) not started. The knock-on changes
+**Status (2026-12-25):** Phase 1 (backend, terrain included) deployed. Phase 2 (app) implemented, not yet tried on a phone. The knock-on changes
 below are proposals. Expands `docs/GR2Analyst.md` item 4; `docs/MRMS.md` is the source of truth for what is built.
 
 Draw a line on the radar map and see reflectivity on the vertical plane above it: storm tops, overhang, weak-echo regions.
@@ -28,21 +28,20 @@ differently, and the frame grids fold both into "no data".
 - A volume failure never fails the frame. Frame grids are byte-identical with and without it (6 frames compared); a
   296 km slice matches the raw GRIB2 at every cell.
 - Frames built before the deploy have no volume (404), so the loop fills in over about an hour.
-- **Check after deploy:** build time and RSS on the 2-vCPU VM, and file size on an active day. Size follows the raw
-  data, so about 45 MB per frame / 1.4 GB in all is expected, not measured.
+- **On the VM (quiet winter day):** frame build 11.7 s → 13.6–14.7 s, 19 MB per frame (~0.6 GB for 32). Still to check:
+  file size on an active day (size follows the raw data; ~45 MB per frame / 1.4 GB in all expected).
 
-## Phase 2: app
+## Phase 2: app (done)
 
-- **Line:** Slice button in `RadarButtonColumn`, "Slice from here" on the pin card. Tap two points, then drag an end or the
-  whole line. Handle drags go through `RadarGestureController` (like the pin drag). Highest risk: test on a phone.
-  The overlay is projected with `RadarCamera.project()`, inside `mapRef` so a shared image includes it.
-- **Panel:** at the bottom, over the timeline. The slice is an extra quad pass in the existing GL context (a second
-  context costs memory; the color ramp is already there); axes and labels are react-native-svg on top. Fixed height.
-- **Heights:** use `X-Heights-M`, never a fixed list. Interpolate between two levels only when both have echo, else take the
-  nearest. Byte 1 = hatched above the ground. Ground = solid fill from `/api/radar/terrain`, one request per line. Height axis kft MSL (as Echo Tops), distance in the user's units.
-- **Loop:** only the shown frame while dragging, the other frames on release, through `RequestLimiter`.
-- **Readout:** touch the slice for dBZ, height above sea level and above ground, and distance, with a marker on the map line.
-- Reflectivity only, whatever product the map shows. Help section (with the terrain attribution, `docs/MRMS.md`), minor version bump.
+How it works: apps/mobile/CLAUDE.md (Vertical slice). Changed from the plan:
+
+- **SVG, not a GL pass.** The map's GL view lies under the whole screen, so a slice drawn in it would have to follow the panel's
+  position and miss its rounded, translucent background. A real 230 km storm slice is 15 paths / 9.5 k characters, built in
+  2–6 ms on a Mac. If playback stutters on an older phone, this is the first thing to look at.
+- **The line appears ready to drag** instead of asking for two taps: one step less, and taps keep dropping the pin.
+- The shared image has the line, not the panel.
+
+**Try on a phone before release:** dragging A, B and the middle against panning and pinching, playback with the slice open, light and dark.
 
 ## Phase 3: later
 

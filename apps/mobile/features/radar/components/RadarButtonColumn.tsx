@@ -1,6 +1,6 @@
 /**
  * Radar screen right-hand column of 44 pt scrim buttons: recenter on the
- * location, Layers, 2D/3D, help ("i", when `onHelp` is given), and — only while the bearing or pitch is
+ * location, Layers, 2D/3D, Slice, help ("i", when `onHelp` is given), and — only while the bearing or pitch is
  * off the mode's default — a compass that resets north and tilt.
  */
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
@@ -14,8 +14,8 @@ import type { ViewMode } from '../types';
 
 export const BUTTON_SIZE = 44;
 const GAP = 8;
-/** Height with every button shown (recenter, Layers, 2D/3D, help, share, compass). */
-export const COLUMN_MAX_HEIGHT = 6 * BUTTON_SIZE + 5 * GAP;
+/** Height with every button shown (recenter, Layers, 2D/3D, Slice, help, share, compass). */
+export const COLUMN_MAX_HEIGHT = 7 * BUTTON_SIZE + 6 * GAP;
 
 export interface RadarButtonColumnProps {
   viewMode: ViewMode;
@@ -24,6 +24,8 @@ export interface RadarButtonColumnProps {
   onRecenter?: () => void;
   onToggleLayers: () => void;
   onToggle3d: () => void;
+  sectionOpen: boolean;
+  onToggleSection: () => void;
   /** There is a frame to share (the button itself shows on iOS only). */
   canShare?: boolean;
   /** Open the help page; the "i" button shows only when given. */
@@ -82,6 +84,14 @@ export function RadarButtonColumn(props: RadarButtonColumnProps) {
         text: in3d ? '3D' : '2D',
         onPress: props.onToggle3d,
         selected: in3d,
+      })}
+      {button({
+        id: 'radar-section-button',
+        label: 'Vertical slice',
+        icon: 'vector-line',
+        onPress: props.onToggleSection,
+        selected: props.sectionOpen,
+        role: 'switch',
       })}
       {props.onHelp &&
         button({ id: 'radar-help-button', label: 'Radar help', icon: 'information-outline', onPress: props.onHelp })}

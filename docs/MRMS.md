@@ -226,7 +226,7 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/product-raw/{product}/{ts}/{z}/{x}/{y}.bin?v={rev}` | 256×256 (64 KB): any registry product, encoded with its codec (`product=reflectivity` equals `composite-raw`) | composite (2D) mode, non-reflectivity products |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
-| `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | not used by the app yet |
+| `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | radar screen's vertical slice |
 | `/api/radar/terrain?lat1=&lon1=&lat2=&lon2=` | JSON: ground height along the same line | not used by the app yet |
 | `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks | client LUTs, legend, readout |
 
@@ -262,7 +262,7 @@ Factor 4 matches z5 tile resolution (~4–5 km/px at CONUS latitudes). Factor 8 
 
 **Terrain** (`terrain.py`). `GET /api/radar/terrain?lat1=&lon1=&lat2=&lon2=` returns `heights_m`, the ground height above sea level at the same points as the slice's columns (one request per line: it doesn't change with the frame). `backend/terrain_conus.png` (4.4 MB, ~25 MB in RAM once used) holds the mean height of each 0.01° cell in 20 m steps, so peaks and valleys narrower than ~1 km are smoothed. Built once by `scripts/build_terrain.py` from the zoom-8 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS. Alignment check against MRMS: of the cells more than 300 m underground at 1–3 km, at most 0.06 % are marked as covered by radar; with the terrain shifted by 0.15° it is 1–10 % at 2–3 km. Attribution (to be shown in the app's help with the slice): 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 courtesy of NOAA; contains information licensed under the Open Government Licence – Canada; INEGI, Continental relief, 2016.
 
-Plan for the app side and other uses of the volume: `docs/PLAN-cross-section.md`.
+App side: apps/mobile/CLAUDE.md (Vertical slice). Other uses of the volume: `docs/PLAN-cross-section.md`.
 
 ## Frontend Texture Management
 

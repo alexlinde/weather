@@ -73,4 +73,6 @@ export const SF_SYMBOLS: Readonly<Record<string, SFSymbol>> = {
   'export-variant': 'square.and.arrow.up',
   radar: 'dot.radiowaves.left.and.right',
   ruler: 'ruler',
+  'vector-line': 'line.diagonal',
+  'cursor-move': 'arrow.up.and.down.and.arrow.left.and.right',
 };

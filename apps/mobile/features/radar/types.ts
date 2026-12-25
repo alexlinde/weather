@@ -39,6 +39,8 @@ export interface TimestampEntry {
   /** Motion-field revision; bumped when the motion field is (re)computed. */
   motion_rev?: number;
   has_composite?: boolean;
+  /** All MRMS levels are stored, so the frame has vertical slices. */
+  has_volume?: boolean;
   /** MRMS levels (of `total_levels`, 33) natively published by NOAA for this frame. */
   native_levels?: number;
   total_levels?: number;

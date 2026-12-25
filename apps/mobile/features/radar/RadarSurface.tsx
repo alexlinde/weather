@@ -13,6 +13,7 @@ import { RadarLocationMarkers } from './components/RadarLocationMarkers';
 import { RadarPinMarker } from './components/RadarPinMarker';
 import { RadarProductNote } from './components/RadarProductNote';
 import { RadarReadout } from './components/RadarReadout';
+import { RadarSectionLine } from './components/RadarSectionLine';
 import { useWeatherStore } from '../weather/weather.store';
 import { productForUnits } from './radarLegendStrip.utils';
 import { createHoverResampler, type HoverResampler } from './hoverResample';
@@ -126,6 +127,7 @@ export function RadarSurface({
       </GestureDetector>
 
       <RadarLocationMarkers controller={controller} frameIndex={radar.frame.index} />
+      {gestureMode === 'map' && <RadarSectionLine controller={controller} frameIndex={radar.frame.index} />}
       <RadarPinMarker controller={controller} frameIndex={radar.frame.index} />
       </View>
       <RadarReadout

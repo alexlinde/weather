@@ -300,6 +300,8 @@ describe('radar screen UI state', () => {
     s().toggleLayers();
     expect(s().layersOpen).toBe(true);
     expect(escapeTarget(s().layersOpen)).toBe('layers');
+    expect(escapeTarget(true, true)).toBe('layers');
+    expect(escapeTarget(false, true)).toBe('section');
     s().closeLayers();
     expect(s().layersOpen).toBe(false);
   });

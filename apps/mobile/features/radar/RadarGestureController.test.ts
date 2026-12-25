@@ -6,6 +6,7 @@ import {
   PIN_LONG_PRESS_MS,
   RadarGestureController,
   type CameraStep,
+  type DragHandles,
   type GestureSink,
   type TouchPoint,
 } from './RadarGestureController';
@@ -17,7 +18,7 @@ const DEG = Math.PI / 180;
 
 /** A controller wired to a real camera, fake timers and a manual frame clock. */
 function harness(
-  opts: { mode?: 'map' | 'page'; os?: string; viewMode?: ViewMode; pitch?: number; autoFlush?: boolean; cancelOnFinish?: boolean } = {},
+  opts: { mode?: 'map' | 'page'; os?: string; viewMode?: ViewMode; pitch?: number; autoFlush?: boolean; cancelOnFinish?: boolean; handles?: DragHandles } = {},
 ) {
   const cam = new RadarCamera();
   cam.setViewport(W, H, 1);
@@ -64,7 +65,7 @@ function harness(
       timers = timers.filter((x) => x.id !== h);
     },
   };
-  const gc = new RadarGestureController(sink, { mode: opts.mode ?? 'map', os: opts.os ?? 'ios' });
+  const gc = new RadarGestureController(sink, { mode: opts.mode ?? 'map', os: opts.os ?? 'ios', handles: opts.handles });
   const touches = new Map<number, TouchPoint>();
   const all = () => [...touches.values()].map((p) => ({ ...p }));
   const advance = (ms: number) => {
@@ -524,5 +525,77 @@ describe('RadarGestureController: dashboard page mode', () => {
     expectNear(h.screen(g), { x: 160, y: 300 });
     h.up(1);
     expect(h.log.interaction).toEqual([]);
+  });
+});
+
+describe('RadarGestureController: drag handles', () => {
+  /** A handle at (100, 300); everything else is map. */
+  function withHandle(mode: 'map' | 'page' = 'map') {
+    const log: string[] = [];
+    const h = harness({
+      mode,
+      handles: {
+        grab: (x, y) => Math.hypot(x - 100, y - 300) < 26,
+        drag: (x, y) => log.push(`drag ${x},${y}`),
+        drop: () => log.push('drop'),
+      },
+    });
+    return { h, log };
+  }
+
+  it('drags the handle and leaves the map still', () => {
+    const { h, log } = withHandle();
+    const before = h.snapshot();
+    h.down(1, 105, 300);
+    h.advance(PIN_LONG_PRESS_MS + 50); // holding a handle is not a long press
+    h.move({ 1: [106, 301] });
+    expect(log).toEqual([]);
+    h.move({ 1: [150, 340] });
+    h.up(1);
+    h.advance(DOUBLE_TAP_MS + 50);
+    expect(log).toEqual(['drag 150,340', 'drop']);
+    expect(h.snapshot()).toEqual(before);
+    expect(h.log.pins).toEqual([]);
+    expect(h.log.claims).toBe(1);
+    expect(h.log.finishes).toEqual([true]);
+  });
+
+  it('pans everywhere else', () => {
+    const { h, log } = withHandle();
+    h.down(1, 200, 300);
+    h.move({ 1: [260, 300] });
+    h.up(1);
+    expect(log).toEqual([]);
+    expect(h.log.steps.length).toBeGreaterThan(0);
+  });
+
+  it('a second finger drops the handle and zooms the map without a jump', () => {
+    const { h, log } = withHandle();
+    h.down(1, 100, 300);
+    h.move({ 1: [140, 300] });
+    h.down(2, 240, 300);
+    const g = h.ground(190, 300);
+    h.move({ 1: [120, 300], 2: [260, 300] });
+    expect(log).toEqual(['drag 140,300', 'drop']);
+    expectNear(h.screen(g), { x: 190, y: 300 });
+    expect(h.snapshot().zoom).toBeGreaterThan(7);
+    h.up(2);
+    h.move({ 1: [150, 330] }); // the finger left over pans
+    h.up(1);
+    expect(log).toEqual(['drag 140,300', 'drop']);
+  });
+
+  it('a tap on a handle still drops a pin, and a cancel lets go', () => {
+    const { h, log } = withHandle();
+    h.down(1, 100, 300);
+    h.advance(50);
+    h.up(1);
+    h.advance(DOUBLE_TAP_MS + 50);
+    expect(h.log.pins).toHaveLength(1);
+    expect(log).toEqual(['drop']);
+    h.down(1, 100, 300);
+    h.move({ 1: [150, 300] });
+    h.cancel();
+    expect(log).toEqual(['drop', 'drag 150,300', 'drop']);
   });
 });

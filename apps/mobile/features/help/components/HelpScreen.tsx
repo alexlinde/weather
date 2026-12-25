@@ -183,6 +183,7 @@ const GROUPS: { id: GroupId; title: string; blurb: string; subs: { id: string; l
       { id: 'locations', label: 'Locations' },
       { id: 'pin', label: 'Pin card' },
       { id: '3d', label: '2D / 3D' },
+      { id: 'slice', label: 'Slice' },
       { id: 'timeline', label: 'Timeline' },
       { id: 'gestures', label: 'Gestures' },
     ],
@@ -485,8 +486,9 @@ export function HelpScreen() {
           <Bullet>The latitude and longitude, and how far away it is and in which direction from your selected location, for example "12 mi NE of Home" (kilometers when Units is Metric).</Bullet>
           <Bullet>Any warnings that cover that spot.</Bullet>
           <P>
-            Center moves the map to the pin. Clear (or the x) removes it. To move the pin, press and hold it for a
-            moment, then drag. On a computer, just hover the mouse over the map to read values.
+            Center moves the map to the pin. Slice draws a vertical slice line centered on it. Clear (or the x) removes
+            the pin. To move the pin, press and hold it for a moment, then drag. On a computer, just hover the mouse over
+            the map to read values.
           </P>
           <P muted>The value is for the picture shown. Slide the timeline to see how it changed.</P>
         </Section>
@@ -508,6 +510,43 @@ export function HelpScreen() {
             the top.
           </P>
           <P muted>3D shows Reflectivity only. The Echo filter and Opacity still apply.</P>
+        </Section>
+
+        <Section id="slice" title="Vertical slice">
+          <P>
+            The Slice button on the right of the full-screen map puts a line with ends A and B across the map. The panel
+            at the bottom is a side view of the radar above that line: A is on the left, B is on the right, and height
+            goes up in thousands of feet (kft) above sea level.
+          </P>
+          <Bullet label="Move the line">
+            Drag A or B to change it, or drag the middle handle to move all of it. It can be up to about 185 mi (300 km)
+            long.
+          </Bullet>
+          <Bullet label="Read a spot">
+            Tap or drag inside the slice to see the strength and the height above sea level and above the ground. A dot
+            on the map shows the place.
+          </Bullet>
+          <Bullet label="Tall colors">A strong storm.</Bullet>
+          <Bullet label="Overhang">
+            Strong echo high up with weak echo underneath is a sign of a strong updraft (fast rising air).
+          </Bullet>
+          <Bullet label="Stops short">
+            Echo that ends above the ground may be rain that is evaporating before it lands.
+          </Bullet>
+          <Bullet label="Brown">
+            The ground. It is averaged over about half a mile, so narrow peaks look lower than they are.
+          </Bullet>
+          <Bullet label="Hatched">
+            Radar cannot see there (below the beam or behind mountains). That is not the same as dry.
+          </Bullet>
+          <P>
+            The timeline plays the slice too. It always shows Reflectivity, whatever layer the map shows. In the
+            mountains, shallow snow or rain near the ground can be missed, so use it as a guide, not a warning.
+          </P>
+          <P muted>
+            Terrain: 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 courtesy of NOAA; contains
+            information licensed under the Open Government Licence – Canada; INEGI, Continental relief, 2016.
+          </P>
         </Section>
 
         <Section id="timeline" title="Timeline and playback">
@@ -541,6 +580,7 @@ export function HelpScreen() {
           <Bullet label="Crosshair">Center on your location.</Bullet>
           <Bullet label="Layers">Warnings, Echo filter, Opacity, 3D style, Vertical scale.</Bullet>
           <Bullet label="2D / 3D">Flat map or tilted view.</Bullet>
+          <Bullet label="Slice">A side view of the storms along a line.</Bullet>
           <Bullet label="i">This help page.</Bullet>
           <Bullet label="Compass">Resets north and tilt (only when turned).</Bullet>
         </Section>

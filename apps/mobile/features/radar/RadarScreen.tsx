@@ -6,8 +6,9 @@
  *
  * Chrome (pro layout, map first):
  *  - top bar: location, product · mode, frame time + age, close; product chips
- *  - right column: recenter, Layers, 2D/3D, help (i), share (iOS), reset north/tilt (when off default)
+ *  - right column: recenter, Layers, 2D/3D, Slice, help (i), share (iOS), reset north/tilt (when off default)
  *  - bottom: compact legend strip (hidden while a pin card shows) over the timeline
+ *  - vertical slice (when open): `RadarSectionPanel` on top of the bottom bar, its line on the map
  *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
  * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
  * Web keyboard: Space, ←/→, 1–6, L, Esc (`radarKeys.utils.ts`).
@@ -42,12 +43,14 @@ import { useSelectedLocationWeather } from '../weather/useSelectedLocationWeathe
 import { RadarButtonColumn, BUTTON_SIZE, COLUMN_MAX_HEIGHT } from './components/RadarButtonColumn';
 import { RadarLayersPanel } from './components/RadarLayersPanel';
 import { RadarLegendStrip } from './components/RadarLegendStrip';
+import { RadarSectionPanel, SECTION_PANEL_CHROME_H, sectionPlotHeight } from './components/RadarSectionPanel';
 import { RadarTimeline } from './components/RadarTimeline';
 import { RadarTopBar } from './components/RadarTopBar';
 import { scrimPanel, useThemedStyles } from './components/radarChrome';
 import { RadarSurface } from './RadarSurface';
 import { DASHBOARD_RADAR_ZOOM } from './RadarMap';
 import { useRadarController } from './useRadarController';
+import { useRadarSection } from './useRadarSection';
 import { makeRadarStep } from './radarTimeline.utils';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
@@ -56,6 +59,8 @@ import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pinOverlay } 
 import { pinInfo } from './radarPinInfo';
 import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
+import { useRadarSectionStore } from './radarSection.store';
+import { defaultLine } from './radarSection.utils';
 import { isDefaultOrientation } from './radarOrientation.utils';
 import { escapeTarget, toggled3dMode, useRadarScreenUiStore, type Style3d } from './radarScreenUi.store';
 import {
@@ -76,6 +81,8 @@ export const WIDE_LAYOUT_PX = 768;
 const BAR_MAX_W = 560;
 const LAYERS_W = 340;
 const EDGE = 8;
+/** Px kept free between a slice through the pin and the bottom panel. */
+const HANDLE_ROOM = 60;
 
 /** Camera bearing / pitch, re-rendered only when they change by ≥ 0.5°. */
 function useCameraOrientation(controller: RadarController) {
@@ -145,6 +152,10 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   }, [radar.viewMode, ui]);
 
   const pin = useRadarViewStore((s) => s.pin);
+  const section = useRadarSection(base, radar.timestamps, radar.frame.index);
+  const sectionOpen = section !== null;
+  // The line belongs to this visit: a later one may show another place.
+  useEffect(() => () => useRadarSectionStore.getState().close(), []);
   const orientation = useCameraOrientation(controller);
   const showReset = !isDefaultOrientation(orientation.bearing, orientation.pitch, radar.viewMode);
 
@@ -238,6 +249,24 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
     if (radar.viewMode !== s) actions.setMode(s);
   };
 
+  /** Slice through `at` (the pin, which makes room for the line), or through the middle of the map left visible. */
+  const openSection = (at: LngLat | null) => {
+    const top = topBarBottom;
+    const panel = sectionPlotHeight(winH) + SECTION_PANEL_CHROME_H;
+    const bottom = winH - bottomGap - bottomH - panel;
+    const middle = { x: winW / 2, y: (top + bottom) / 2 };
+    const center = at ?? controller.screenToLngLat(middle.x, middle.y) ?? controller.camera.getCenter();
+    useRadarSectionStore.getState().open(defaultLine(center, controller.camera.getZoom(), winW));
+    if (!at) return;
+    useRadarViewStore.getState().clearPin();
+    const p = controller.lngLatToScreen(at.lng, at.lat);
+    if (!p || p.y < top || p.y > bottom - HANDLE_ROOM) controller.jumpTo({ center: at });
+  };
+  const toggleSection = () => {
+    if (sectionOpen) useRadarSectionStore.getState().close();
+    else openSection(pin);
+  };
+
   // Web keyboard shortcuts (latest handlers through a ref).
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
@@ -268,8 +297,16 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         ui().toggleLayers();
         break;
       case 'escape':
-        if (escapeTarget(ui().layersOpen) === 'layers') ui().closeLayers();
-        else close();
+        switch (escapeTarget(ui().layersOpen, sectionOpen)) {
+          case 'layers':
+            ui().closeLayers();
+            break;
+          case 'section':
+            useRadarSectionStore.getState().close();
+            break;
+          default:
+            close();
+        }
         break;
     }
   };
@@ -303,6 +340,8 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         : undefined,
     })),
   );
+  // On a small phone the slice panel reaches the column: help makes room for the share button.
+  const columnFits = !sectionOpen || wide || columnTop + COLUMN_MAX_HEIGHT - BUTTON_SIZE <= winH - bottomGap - bottomH;
   const horizontal = wide ? { left: EDGE + 4, width: barWidth } : { left: EDGE, right: EDGE };
 
   return (
@@ -312,7 +351,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         style={StyleSheet.absoluteFill}
         topInset={topBarBottom}
         bottomInset={bottomGap + bottomH}
-        pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }) }}
+        pinActions={{ onCenter: (p) => controller.jumpTo({ center: p }), onSlice: openSection }}
         pinCardMaxWidth={pinCardMaxWidth}
         mapRef={mapRef}
       />
@@ -342,8 +381,10 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
           onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
+          sectionOpen={sectionOpen}
+          onToggleSection={toggleSection}
           canShare={!!radar.frame.timestamp}
-          onHelp={() => router.push('/help?section=map')}
+          onHelp={columnFits ? () => router.push('/help?section=map') : undefined}
           bearing={orientation.bearing}
           showReset={showReset}
           onResetOrientation={() => controller.resetOrientation()}
@@ -355,6 +396,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         onLayout={onBottomLayout}
         testID="radar-full-controls"
       >
+        {section && <RadarSectionPanel view={section} plotHeight={sectionPlotHeight(winH)} units={units} />}
         {!pin && <RadarLegendStrip product={displayProduct} />}
         <RadarTimeline
           frame={radar.frame}

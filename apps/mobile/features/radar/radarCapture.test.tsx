@@ -88,7 +88,7 @@ describe('RadarButtonColumn share button', () => {
       viewMode="composite"
       layersOpen={false}
       onToggleLayers={jest.fn()}
-      onToggle3d={jest.fn()}
+      onToggle3d={jest.fn()} sectionOpen={false} onToggleSection={jest.fn()}
       onHelp={jest.fn()}
       canShare={canShare}
       bearing={0}

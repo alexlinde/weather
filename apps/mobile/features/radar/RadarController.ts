@@ -537,6 +537,11 @@ export class RadarController {
     return this._overlayLag == null ? this.camera.project(lng, lat) : this._overlayCamera.project(lng, lat);
   }
 
+  /** `lngLatToScreen` for points that may lie outside the viewport (ends of a line); null only behind the camera. */
+  lngLatToScreenUnclipped(lng: number, lat: number): { x: number; y: number } | null {
+    return (this._overlayLag == null ? this.camera : this._overlayCamera).projectUnclipped(lng, lat);
+  }
+
   /** Raw byte of the active 2D product under a lng/lat for the frame being shown. */
   sampleAt(lng: number, lat: number): ReturnType<RadarScene['sampleAt']> {
     return this.scene.sampleAt(lng, lat);

@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+import { RadarCamera } from '../RadarCamera';
+import type { RadarController } from '../RadarController';
+import type { SectionView } from '../radarSection.api';
+import { useRadarSectionStore } from '../radarSection.store';
+import { defaultLine } from '../radarSection.utils';
+import { RadarSectionLine } from './RadarSectionLine';
+import { RadarSectionPanel } from './RadarSectionPanel';
+
+const HOME = { lng: -120.18, lat: 39.33 };
+const store = useRadarSectionStore;
+
+function view(over: Partial<SectionView> = {}): SectionView {
+  return {
+    status: 'ready',
+    // Two levels: blind / 30 dBZ below, 40 dBZ / none above.
+    texels: { data: Uint8Array.from([1, 120, 140, 0]), width: 2, height: 2, heightsM: [3000, 6000], lengthKm: 100 },
+    terrain: [1800, 2000],
+    echoTopM: 6000,
+    ...over,
+  };
+}
+
+function controller(pitch = 0): RadarController {
+  const camera = new RadarCamera();
+  camera.setViewport(400, 800, 1);
+  camera.jumpTo({ center: HOME, zoom: 8, pitch, bearing: 0 });
+  return {
+    camera,
+    onViewChange: () => () => undefined,
+    lngLatToScreen: (lng: number, lat: number) => camera.project(lng, lat),
+    lngLatToScreenUnclipped: (lng: number, lat: number) => camera.projectUnclipped(lng, lat),
+  } as unknown as RadarController;
+}
+
+beforeEach(() => store.getState().open(defaultLine(HOME, 8, 400)));
+
+describe('RadarSectionPanel', () => {
+  async function renderPanel(v = view()) {
+    await render(<RadarSectionPanel view={v} plotHeight={100} units="e" />);
+    await fireEvent(screen.getByTestId('radar-section-plot'), 'layout', { nativeEvent: { layout: { width: 200 } } });
+  }
+
+  it('names the line, reads a touched point and closes', async () => {
+    await renderPanel();
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Vertical slice');
+    expect(screen.getByTestId('radar-section-detail')).toHaveTextContent(/ mi, W to E$/);
+    // Scale 5 to 30 kft over 100 px: y 41.3 is about 6000 m.
+    const touch = (locationX: number, locationY: number) => ({ nativeEvent: { locationX, locationY } });
+    await fireEvent(screen.getByTestId('radar-section-plot'), 'responderGrant', touch(0, 41.3));
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent('40 dBZ · 19.7 kft (13.8 above ground)');
+    expect(screen.getByTestId('radar-section-detail')).toHaveTextContent('0.0 mi from A');
+    expect(screen.getByTestId('radar-section-cursor')).toBeTruthy();
+    await fireEvent(screen.getByTestId('radar-section-plot'), 'responderMove', touch(0, 85));
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent(/^Radar can't see here/);
+    await fireEvent(screen.getByTestId('radar-section-plot'), 'responderMove', touch(500, 500));
+    expect(store.getState().probe!.t).toBe(1);
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Ground · 6.6 kft');
+    await fireEvent.press(screen.getByTestId('radar-section-close'));
+    expect(store.getState().line).toBeNull();
+  });
+
+  it.each([
+    ['loading', 'Loading slice…'],
+    ['unavailable', 'No slice for this frame. Try a newer one.'],
+    ['failed', "Couldn't load the slice. Trying again…"],
+  ] as const)('says when it is %s', async (status, text) => {
+    await renderPanel(view({ status, texels: null }));
+    expect(screen.getByTestId('radar-section-message')).toHaveTextContent(text);
+  });
+});
+
+describe('RadarSectionLine', () => {
+  it('draws the ends, the move handle and the point being read', async () => {
+    await render(<RadarSectionLine controller={controller()} frameIndex={0} />);
+    for (const id of ['radar-section-end-A', 'radar-section-end-B', 'radar-section-move']) {
+      expect(screen.getByTestId(id)).toBeTruthy();
+    }
+    expect(screen.queryByTestId('radar-section-probe')).toBeNull();
+    await act(async () => store.getState().setProbe({ t: 0.25, heightM: 3000 }));
+    expect(screen.getByTestId('radar-section-probe')).toHaveStyle({ left: 140 - 7, top: 400 - 7 });
+    await act(async () => store.getState().close());
+    expect(screen.queryByTestId('radar-section-line')).toBeNull();
+  });
+
+  it('survives a tilted camera', async () => {
+    await render(<RadarSectionLine controller={controller(60)} frameIndex={0} />);
+    expect(screen.getByTestId('radar-section-line')).toBeTruthy();
+  });
+});

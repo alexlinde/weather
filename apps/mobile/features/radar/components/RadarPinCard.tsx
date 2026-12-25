@@ -16,6 +16,8 @@ interface RadarPinCardProps {
   /** Radar screen: an action row (Center, Clear) replaces the close button. */
   onCenter?: () => void;
   onMeasure?: () => void;
+  /** Vertical slice through the pin. */
+  onSlice?: () => void;
   testID?: string;
 }
 
@@ -27,6 +29,7 @@ export function RadarPinCard({
   onClear,
   onCenter,
   onMeasure,
+  onSlice,
   testID = 'radar-readout',
 }: RadarPinCardProps) {
   const styles = useThemedStyles(makeStyles);
@@ -89,6 +92,7 @@ export function RadarPinCard({
       {onClear && onCenter && (
         <View style={styles.actions} testID={`${testID}-actions`}>
           {action('center', 'crosshairs', 'Center', 'Center map on pin', onCenter)}
+          {onSlice && action('slice', 'vector-line', 'Slice', 'Vertical slice through pin', onSlice)}
           {onMeasure && action('measure', 'ruler', 'Measure', 'Measure from here', onMeasure)}
           {action('clear', 'close', 'Clear', 'Clear pin', onClear)}
         </View>

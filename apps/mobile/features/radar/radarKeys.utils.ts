@@ -5,7 +5,7 @@
  *   ← / →        previous / next frame
  *   1–6          product by registry order (1 = Reflectivity)
  *   L            Layers panel
- *   Esc          close the Layers panel, else close the radar screen
+ *   Esc          close the Layers panel, then the vertical slice, else the radar screen
  */
 export type RadarKeyAction =
   | { type: 'togglePlay' }
