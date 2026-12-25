@@ -10,13 +10,15 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { nextFrames } from './nextFrames';
 import { ShareCard, type ShareCardProps } from './ShareCard';
 import type { Caption } from './shareCaption.utils';
-import type { CaptureHeader, ViewHandle } from './shareContext';
+import type { CaptureStrip, ViewHandle } from './shareContext';
 
 export interface CaptureRequest {
   root: RefObject<ViewHandle | null>;
   caption: Caption;
   fileName: string;
-  header?: CaptureHeader;
+  header?: CaptureStrip;
+  footer?: CaptureStrip;
+  cover?: boolean;
   overlay?: ReactNode;
   /** The live view has been read: controls may show again. */
   onCaptured: () => void;
@@ -59,7 +61,7 @@ export function useModuleCapture(): ModuleCapture {
   const [card, setCard] = useState<ShareCardProps | null>(null);
   const cardRef = useRef<ViewHandle>(null);
 
-  const capture = useCallback(async ({ root, caption, fileName, header, overlay, onCaptured }: CaptureRequest): Promise<string> => {
+  const capture = useCallback(async ({ root, caption, fileName, header, footer, cover, overlay, onCaptured }: CaptureRequest): Promise<string> => {
     await nextFrames(2); // the hidden controls are committed
     if (!root.current) throw new Error('module is not mounted');
     const size = await sizeOf(root.current);
@@ -72,6 +74,8 @@ export function useModuleCapture(): ModuleCapture {
           uri: fileUri(shot),
           caption,
           header,
+          footer,
+          cover,
           overlay,
           onReady: resolve,
           onError: () => reject(new Error('captured image did not load')),

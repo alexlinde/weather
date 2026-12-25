@@ -16,7 +16,7 @@ const reno: SavedLocation = {
   lat: 39.53,
   lon: -119.81,
   stationId: null,
-  isHome: false, city: null, isCurrent: false,
+  isHome: false, isCurrent: false,
 };
 
 const renoWeather: LocationWeather = {

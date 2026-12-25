@@ -77,6 +77,8 @@ export function ShareableModule({ title, place, offsetMin, when, fill = false, c
           caption: buildCaption(hold?.place ?? m.place, hold?.when ?? m.when ?? { ms: startedAt }, m.offsetMin, hold?.credit),
           fileName: shareFileName(m.title),
           header: hold?.header,
+          footer: hold?.footer,
+          cover: hold?.cover,
           overlay: hold?.overlay,
           onCaptured: () => setCapturing(false),
         }),

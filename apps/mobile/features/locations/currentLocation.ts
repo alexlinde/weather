@@ -95,25 +95,26 @@ async function freshFix(): Promise<Fix> {
 
 /** A place lookup is in flight (one at a time). */
 let lookingUp = false;
-/** The stored point the geocoder answered without a city: not asked again this session. */
-let noCityAt: string | null = null;
+/** The stored point the geocoder has no place for: not asked again this session. */
+let noPlaceAt: string | null = null;
 
 /**
- * Look up the current location's place text and city for its stored coordinates,
- * when the city is missing (new fix, failed lookup, state from before the field).
+ * Look up the current location's place text for its stored coordinates, when it
+ * is missing (new fix, failed lookup).
  * Best effort: a failure is retried on the next fix.
  */
 function lookUpPlace(): void {
   const stored = () => useLocationsStore.getState().locations.find((l) => l.id === CURRENT_ID);
-  const { lat = null, lon = null, city = null } = stored() ?? {};
-  if (lookingUp || lat === null || lon === null || city !== null) return;
+  const { lat = null, lon = null, context = null } = stored() ?? {};
+  if (lookingUp || lat === null || lon === null || context !== null) return;
   const key = `${lat},${lon}`;
-  if (key === noCityAt) return;
+  if (key === noPlaceAt) return;
   lookingUp = true;
   reverseGeocode(lat, lon)
     .then((r) => {
-      if (!r?.city?.trim()) noCityAt = key;
-      if (r) useLocationsStore.getState().setCurrentContext(lat, lon, placeText(r), r.city ?? null);
+      const text = r ? placeText(r) : '';
+      if (text) useLocationsStore.getState().setCurrentContext(lat, lon, text);
+      else noPlaceAt = key;
     })
     .catch(() => undefined)
     .finally(() => {
@@ -128,7 +129,7 @@ function lookUpPlace(): void {
  * Apply a device fix to the current location. Written only when it has no
  * coordinates yet or moved ≥ `CURRENT_MOVE_KM` (no refetch / push churn); if it is
  * selected, its weather is then force-refetched. Either way the place is looked up
- * when its city is missing. Returns whether the coordinates changed.
+ * when its text is missing. Returns whether the coordinates changed.
  */
 export function applyCurrentFix(fix: Fix): boolean {
   const locations = useLocationsStore.getState();
@@ -158,7 +159,7 @@ let inFlight: Promise<void> | null = null;
 export function __resetCurrentLocationForTests(): void {
   inFlight = null;
   lookingUp = false;
-  noCityAt = null;
+  noPlaceAt = null;
   useCurrentLocationStore.setState({ permission: 'unknown', checked: false, locating: false, error: null });
 }
 

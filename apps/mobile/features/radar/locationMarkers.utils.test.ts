@@ -11,7 +11,7 @@ const loc = (id: string, name: string, lat: number | null, lon: number | null): 
   lon,
   stationId: null,
   isHome: id === 'home',
-  city: null, isCurrent: id === 'current',
+  isCurrent: id === 'current',
 });
 
 // Projects lon -> x, lat -> y; anything with lon > 0 is "off-screen".

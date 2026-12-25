@@ -27,8 +27,25 @@ export const MAP_CREDIT = '© MapTiler © OpenStreetMap contributors';
 export const CARD = { padTop: 12, padBottom: 12, placeLine: 18, line: 16 } as const;
 
 /** Height of the caption block, bottom padding included. */
-export function captionHeight(c: Caption): number {
+export function captionHeight(c: Caption | Pick<Caption, 'credit'>): number {
   return CARD.placeLine + CARD.line * (c.credit ? 2 : 1) + CARD.padBottom;
+}
+
+/** The part of a picture left visible (pt from its top). */
+export interface PictureWindow {
+  top: number;
+  height: number;
+}
+
+/**
+ * What shows of a picture `height` tall when the strips and the caption cover
+ * its edges, so that the image keeps its size (`CaptureHold.cover`). In a very
+ * low view at least 40 % stays, and the image grows.
+ */
+export function coveredWindow(height: number, strips: { header?: number; footer?: number }, caption: Pick<Caption, 'credit'>): PictureWindow {
+  const top = CARD.padTop + (strips.header ?? 0);
+  const free = Math.ceil(height) - top - (strips.footer ?? 0) - captionHeight(caption);
+  return { top, height: Math.max(free, Math.round(height * 0.4)) };
 }
 
 /** "UTC−5", "UTC+5:30", "UTC". */

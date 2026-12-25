@@ -43,7 +43,7 @@ beforeEach(() => {
     locations: [
       makeHomeLocation(),
       makeCurrentLocation(),
-      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, city: null, isCurrent: false },
+      { id: 'a', name: 'Brooklyn', context: 'NY', lat: 40.6, lon: -74, stationId: null, isHome: false, isCurrent: false },
     ],
   });
 });

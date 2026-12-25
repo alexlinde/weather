@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { RadarCamera } from '../RadarCamera';
 import type { RadarController } from '../RadarController';
+import { formatTimestamp } from '../RadarEngine';
 import type { SectionView } from '../radarSection.api';
 import { useRadarSectionStore } from '../radarSection.store';
 import { defaultLine } from '../radarSection.utils';
@@ -38,8 +39,9 @@ function controller(pitch = 0): RadarController {
 beforeEach(() => store.getState().open(defaultLine(HOME, 8, 400)));
 
 describe('RadarSectionPanel', () => {
+  const frame = { timestamp: new Date(Date.now() - 4 * 60_000).toISOString(), isGap: false, gapMinutes: 0 };
   async function renderPanel(v = view()) {
-    await render(<RadarSectionPanel view={v} plotHeight={100} units="e" />);
+    await render(<RadarSectionPanel view={v} frame={frame} plotHeight={100} units="e" />);
     await fireEvent(screen.getByTestId('radar-section-plot'), 'layout', { nativeEvent: { layout: { width: 200 } } });
   }
 
@@ -60,6 +62,16 @@ describe('RadarSectionPanel', () => {
     expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Ground · 6.6 kft');
     await fireEvent.press(screen.getByTestId('radar-section-close'));
     expect(store.getState().line).toBeNull();
+  });
+
+  it('shows the time of the frame, also while a point is read or the frame has no slice', async () => {
+    const time = new RegExp(`^${formatTimestamp(frame.timestamp)} · 4 min ago$`);
+    await renderPanel();
+    expect(screen.getByTestId('radar-section-time')).toHaveTextContent(time);
+    await act(async () => store.getState().setProbe({ t: 0.25, heightM: 6000 }));
+    expect(screen.getByTestId('radar-section-time')).toHaveTextContent(time);
+    await renderPanel(view({ status: 'unavailable', texels: null }));
+    expect(screen.getByTestId('radar-section-time')).toHaveTextContent(time);
   });
 
   it.each([

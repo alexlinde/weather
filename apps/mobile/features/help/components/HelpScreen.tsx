@@ -688,7 +688,8 @@ export function HelpScreen() {
             </P>
             <P muted>
               The picture also says which place and what time it shows. On the radar it includes the pin card, with its
-              coordinates, if you dropped a pin.
+              coordinates, if you dropped a pin. If a vertical slice is open, it covers the
+              bottom of the map, as on the screen.
             </P>
           </Section>
         ) : null}

@@ -59,7 +59,7 @@ describe('refreshCurrentLocation', () => {
     expect(useCurrentLocationStore.getState()).toMatchObject({ permission: 'granted', checked: true, locating: false, error: null });
     await flush();
     expect(geocode).toHaveBeenCalledWith(39.5, -119.8);
-    expect(current()).toMatchObject({ context: 'Reno, Nevada', city: 'Reno' });
+    expect(current()).toMatchObject({ context: 'Reno, Nevada' });
     // Not selected: no weather fetch.
     expect(fetchLocation).not.toHaveBeenCalled();
   });
@@ -159,39 +159,27 @@ describe('applyCurrentFix', () => {
     await flush();
     expect(geocode).toHaveBeenCalledTimes(2);
     expect(geocode).toHaveBeenLastCalledWith(39.5, -119.8);
-    expect(current().city).toBe('Reno');
+    expect(current().context).toBe('Reno, Nevada');
     // Known now: no more lookups.
     applyCurrentFix({ lat: 39.503, lon: -119.8 });
     expect(geocode).toHaveBeenCalledTimes(2);
   });
 
-  it('an install with coordinates and place text but no city gets one, without a weather refetch', async () => {
-    useLocationsStore.setState({
-      selectedId: CURRENT_ID,
-      locations: makeDefaultLocations().map((l) =>
-        l.id === CURRENT_ID ? { ...l, lat: 39.33, lon: -120.18, context: 'Church Street, California' } : l,
-      ),
-    });
+  it('does not look up a place it has, nor ask again this session where the geocoder has none', async () => {
     geocode.mockResolvedValue(null);
-    applyCurrentFix({ lat: 39.33, lon: -120.18 });
-    await flush();
-    expect(current().context).toBe('Church Street, California'); // an empty answer doesn't erase it
-    __resetCurrentLocationForTests(); // next session
-    geocode.mockResolvedValue(place('Church Street', 'Historic Truckee, California, United States', 'Truckee'));
-    applyCurrentFix({ lat: 39.33, lon: -120.18 });
-    await flush();
-    expect(current()).toMatchObject({ context: 'Church Street, Historic Truckee', city: 'Truckee' });
-    expect(fetchLocation).not.toHaveBeenCalled();
-  });
-
-  it('does not ask again this session where the geocoder has no city', async () => {
-    geocode.mockResolvedValue(place('Somewhere', 'Nevada, United States', null));
     applyCurrentFix({ lat: 39.5, lon: -119.8 });
     await flush();
-    expect(current()).toMatchObject({ context: 'Somewhere, Nevada', city: null });
     applyCurrentFix({ lat: 39.5, lon: -119.8 });
     await flush();
+    expect(current().context).toBeNull();
     expect(geocode).toHaveBeenCalledTimes(1);
+    __resetCurrentLocationForTests(); // next session
+    geocode.mockResolvedValue(place('Flushing', 'Queens, New York, United States', 'New York City'));
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    await flush();
+    expect(current().context).toBe('Flushing, Queens');
+    applyCurrentFix({ lat: 39.5, lon: -119.8 });
+    expect(geocode).toHaveBeenCalledTimes(2);
   });
 
   it('one lookup at a time; a move during one is looked up after it', async () => {
@@ -206,7 +194,7 @@ describe('applyCurrentFix', () => {
     await flush();
     expect(geocode).toHaveBeenCalledTimes(2);
     expect(geocode).toHaveBeenLastCalledWith(39.33, -120.18);
-    expect(current()).toMatchObject({ context: 'Truckee, California', city: 'Truckee' });
+    expect(current()).toMatchObject({ context: 'Truckee, California' });
   });
 });
 

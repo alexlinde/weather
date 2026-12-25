@@ -99,10 +99,11 @@ describe('ShareableModule', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it('pictures only the marked area, with the content’s place, header and overlay', async () => {
+  it('pictures only the marked area, with the content’s place, header, footer and overlay', async () => {
     const header = { height: 40, render: () => null };
+    const footer = { height: 150, render: () => null };
     function Screen() {
-      useCaptureSource(async () => ({ release: () => undefined, place: 'Map center', header, overlay: 'pin' }));
+      useCaptureSource(async () => ({ release: () => undefined, place: 'Map center', header, footer, cover: true, overlay: 'pin' }));
       return <View ref={useCaptureArea()} testID="area" />;
     }
     await render(
@@ -113,7 +114,7 @@ describe('ShareableModule', () => {
     );
     await press('Share Radar');
     const request = mockCapture.mock.calls[0]![0];
-    expect(request).toMatchObject({ header, overlay: 'pin', caption: { place: 'Map center' } });
+    expect(request).toMatchObject({ header, footer, cover: true, overlay: 'pin', caption: { place: 'Map center' } });
     expect(request.root.current).not.toBeNull();
     expect((request.root.current as unknown as { props: { testID: string } }).props.testID).toBe('area');
   });

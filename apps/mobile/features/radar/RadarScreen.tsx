@@ -55,7 +55,7 @@ import { makeRadarStep } from './radarTimeline.utils';
 import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
 import { productForUnits } from './radarLegendStrip.utils';
-import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pinOverlay } from './radarCapture';
+import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pictureWindow, pinOverlay, sectionFooter } from './radarCapture';
 import { pinInfo } from './radarPinInfo';
 import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
@@ -152,7 +152,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   }, [radar.viewMode, ui]);
 
   const pin = useRadarViewStore((s) => s.pin);
-  const section = useRadarSection(base, radar.timestamps, radar.frame.index);
+  const { view: section, exact: exactSection } = useRadarSection(base, radar.timestamps, radar.frame.index);
   const sectionOpen = section !== null;
   // The line belongs to this visit: a later one may show another place.
   useEffect(() => () => useRadarSectionStore.getState().close(), []);
@@ -324,21 +324,34 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
 
   // Sharing: the map alone is pictured (`mapRef`); what the controls over it say is drawn into the image.
   const mapRef = useCaptureArea();
+  const sectionPicture = (frameTime: string | undefined) => {
+    const { line, probe } = useRadarSectionStore.getState();
+    const view = frameTime ? exactSection(frameTime) : null;
+    if (!line || !view) return undefined; // closed, or this frame has none (yet)
+    return sectionFooter({ line, view, probe, plotHeight: sectionPlotHeight(winH), units, ownLegend: !isReflectivity });
+  };
   useCaptureSource(() =>
-    holdRadarFrame(controller, () => ({
-      place: pictureMapPlace(controller, displayName(location), locationCenter),
-      header: layerHeader(layerTitle(productLabel, radar.viewMode), displayProduct),
-      overlay: pin
-        ? pinOverlay(
-            pinInfo(controller, radar.products?.map((p) => productForUnits(p, units)), pin, {
-              units,
-              location,
-              warnings: selectVisibleWarnings(useWarningsStore.getState()),
-            }),
-            pinCardMaxWidth,
-          )
-        : undefined,
-    })),
+    holdRadarFrame(controller, (frameTime) => {
+      const header = layerHeader(layerTitle(productLabel, radar.viewMode), displayProduct);
+      const footer = sectionPicture(frameTime);
+      return {
+        // As large as the screen: header, slice and caption cover the map's edges, about where the bars are.
+        cover: true,
+        header,
+        footer,
+        place: pictureMapPlace(controller, displayName(location), locationCenter, pictureWindow(winH, header, footer), winW),
+        overlay: pin
+          ? pinOverlay(
+              pinInfo(controller, radar.products?.map((p) => productForUnits(p, units)), pin, {
+                units,
+                location,
+                warnings: selectVisibleWarnings(useWarningsStore.getState()),
+              }),
+              pinCardMaxWidth,
+            )
+          : undefined,
+      };
+    }),
   );
   // On a small phone the slice panel reaches the column: help makes room for the share button.
   const columnFits = !sectionOpen || wide || columnTop + COLUMN_MAX_HEIGHT - BUTTON_SIZE <= winH - bottomGap - bottomH;
@@ -396,7 +409,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         onLayout={onBottomLayout}
         testID="radar-full-controls"
       >
-        {section && <RadarSectionPanel view={section} plotHeight={sectionPlotHeight(winH)} units={units} />}
+        {section && <RadarSectionPanel view={section} frame={radar.frame} plotHeight={sectionPlotHeight(winH)} units={units} />}
         {!pin && <RadarLegendStrip product={displayProduct} />}
         <RadarTimeline
           frame={radar.frame}

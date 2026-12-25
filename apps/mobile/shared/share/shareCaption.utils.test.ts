@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { buildCaption, captionHeight, formatCaptionTime, shareFileName, utcOffsetLabel } from './shareCaption.utils';
+import { buildCaption, captionHeight, coveredWindow, formatCaptionTime, shareFileName, utcOffsetLabel } from './shareCaption.utils';
 
 const MS = Date.UTC(2026, 11, 24, 13, 45);
 /** An offset the test machine is not in. */
@@ -39,5 +39,16 @@ describe('share caption', () => {
       'wx-sun-moon.png',
       'wx-7-day-temperature-history.png',
     ]);
+  });
+});
+
+describe('coveredWindow', () => {
+  it('is what the strips and the caption leave of the picture', () => {
+    expect(coveredWindow(800, { header: 55, footer: 200 }, { credit: '© Map' })).toEqual({ top: 67, height: 800 - 67 - 200 - 62 });
+    expect(coveredWindow(800.4, {}, {})).toEqual({ top: 12, height: 801 - 12 - 46 });
+  });
+
+  it('keeps some of a very low view', () => {
+    expect(coveredWindow(300, { header: 55, footer: 200 }, { credit: '© Map' }).height).toBe(120);
   });
 });

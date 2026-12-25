@@ -85,6 +85,21 @@ describe('SectionLoader', () => {
     l.dispose();
   });
 
+  it('gives a picture the slice of exactly its frame and line, never a stand-in', async () => {
+    const l = new SectionLoader('', () => undefined);
+    const at = (i: number) => l.exact(frames[i].timestamp);
+    l.update({ line: line(-120), dragging: false, frames, index: 1 });
+    expect(at(1)).toBeNull();
+    await slices()[0].reply();
+    expect(at(1)).toMatchObject({ status: 'ready', echoTopM: 2000 });
+    expect(at(2)).toBeNull(); // still loading
+    expect(l.exact('2020-01-01T00:00:00Z')).toBeNull();
+    l.update({ line: line(-119), dragging: false, frames, index: 1 });
+    expect(l.view().texels).not.toBeNull(); // the panel keeps the old line's slice for a moment
+    expect(at(1)).toBeNull();
+    l.dispose();
+  });
+
   it('says so for a frame without stored levels, and never asks for it', () => {
     const l = new SectionLoader('', () => undefined);
     l.update({ line: line(-120), dragging: false, frames: [frame(0, { has_volume: false }), frame(1)], index: 0 });

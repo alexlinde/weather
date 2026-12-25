@@ -132,6 +132,15 @@ export class SectionLoader {
     return { ...base, status: this._failed.has(key) && !this._loading.has(key) ? 'failed' : 'loading' };
   }
 
+  /** The slice of the frame at `timestamp` for the line at rest; null unless exactly that one is loaded. */
+  exact(timestamp: string): SectionView | null {
+    const t = this._target;
+    const frame = t?.frames.find((f) => f.timestamp === timestamp);
+    if (!t || t.dragging || !frame || lineQuery(t.line) !== this._query) return null;
+    const texels = this._slices.get(frameKey(frame));
+    return texels ? { status: 'ready', texels, terrain: this._terrain, echoTopM: this._echoTop } : null;
+  }
+
   dispose(): void {
     this._disposed = true;
     this._abort.abort();

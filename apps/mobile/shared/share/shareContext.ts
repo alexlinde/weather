@@ -11,8 +11,8 @@ import type { CaptionWhen } from './shareCaption.utils';
 /** A mounted `View`. */
 export type ViewHandle = ComponentRef<typeof View>;
 
-/** Fixed-height content above the picture (the radar screen's layer name and color legend). */
-export interface CaptureHeader {
+/** Fixed-height content above or below the picture (the radar screen's layer name and color legend, its vertical slice). */
+export interface CaptureStrip {
   height: number;
   /** `onReady`: call it once the content is final (it may measure itself first); the image waits for it. */
   render: (onReady: () => void) => ReactNode;
@@ -26,7 +26,11 @@ export interface CaptureHold {
   when?: CaptionWhen;
   /** Attribution line of the image (map data). */
   credit?: string;
-  header?: CaptureHeader;
+  header?: CaptureStrip;
+  /** Between the picture and the caption. */
+  footer?: CaptureStrip;
+  /** The strips and the caption cover the picture's top and bottom, so the image is as large as the view. */
+  cover?: boolean;
   /** Drawn over the picture, in the image only. */
   overlay?: ReactNode;
   /** Undo the preparation. Always called, also after a failure. */

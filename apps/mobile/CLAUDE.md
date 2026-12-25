@@ -11,7 +11,7 @@ stays fully visible with 2 alert rows and a wet nowcast, or 3 rows and a dry one
 nowcast: a second row or the wet chart pushes the end of its timeline bar below the fold). The top section (observations, today / tonight, nowcast) is one card, `CurrentCard`: no title on a phone, "Current observations" with `fill` on desktop. Its content sits on shared axes, 0 / 60 / 120 from the card's content edge; spacing 4 inside a group, 8
 between groups, 8 + hairline + 8 between observed and forecast, 12 before the "Radar" title (part of the `top` slot, so a shared image has it too), 4 between that title and the map (`SectionHeader dense`). Numbers use tabular figures (`TNUM`,
 `fontVariant: ['tabular-nums']`; no monospace face anywhere); negatives use U+2212 (`formatTemp` / `formatSigned`).
-1. `LocationHeader` — the location name (`displayName`: the city for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
+1. `LocationHeader` — the location name (`displayName`: the place for the current location, with a `crosshairs-gps` icon) is the switcher (opens the `/locations` sheet), alert count pill, settings gear (opens the `/settings` sheet). The pill
    (a button from 1 alert) hides / shows the whole alert list.
 2. `AlertRows` (`features/alerts/`) — one 36 pt row per alert, all shown unless hidden: event, right-aligned until-time;
    tap opens the alert detail (`/alert?id=`). Hidden is kept per location across restarts (`hiddenAlerts.store.ts`,
@@ -125,7 +125,9 @@ null, nothing renders a button and view-shot stays out of the bundle; Android ge
   (`RadarSurface` `mapRef`: map, markers, pin), so no chrome has to be hidden or moved. What the chrome said is drawn into the
   `ShareCard` (`radarCapture.tsx`, through the `CaptureHold` fields): `header` = layer name (mode only in 3D / Volume) + `RadarLegendStrip`,
   `overlay` = `RadarPinCard` without buttons, `place` = the location, or "Map center 39.10°N, 94.58°W" when it does not project into the
-  picture. All of it is read in the same task as the draw (`holdRadarFrame`), so it matches the frame of a playing loop.
+  picture, `footer` = the vertical slice (`sectionFooter`; only when that exact frame's slice is loaded, `SectionLoader.exact`; with its
+  own reflectivity legend when the map shows another product). `cover`: header, slice and caption cover the map's top and bottom, so the
+  image is exactly as large as the screen (`coveredWindow`); `place` goes by the part left visible. All of it is read in the same task as the draw (`holdRadarFrame`), so it matches the frame of a playing loop.
 - `RadarController.freeze()` also holds gestures, camera animation and drawing until the release, which comes when the image file is
   ready (controls show again earlier, once the live view is read).
 - Failure: a 4 s "Couldn’t create the image" pill (`ShareNotice`; a `fill` module places it itself) and a Sentry event with the module name and error text only.
@@ -181,7 +183,8 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   the shown frame first, then the loop (4 at once), ground once per line, failures retried 5 s → 60 s; frames without `has_volume`
   say so. Drawing: `RadarSectionPanel` in SVG, one path per color step (2 px cells, `sectionPaths`, ~2–6 ms on a Mac, cached per slice),
   not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`; scale top 20–60 kft from the loop's
-  highest echo. Line overlay `RadarSectionLine` inside `mapRef` (in the shared image; the panel is not).
+  highest echo. Line overlay `RadarSectionLine` inside `mapRef`. The panel's header repeats the frame time (`radar-section-time`).
+  `RadarSectionPlot` (plot + axes) is shared with the picture's `footer`.
 - Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Slice, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
@@ -253,15 +256,15 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 Two built-ins, guaranteed by `repairLocations` on hydrate: home (`HOME_ID`, first) and the current location (`CURRENT_ID`,
 "Current location", second, `isCurrent`). Neither can be deleted; the current location can't be renamed or pinned either
 (`setStation` refuses; always automatic) and is ignored by `addLocation`'s dedupe. Its `lat` / `lon` are null until a device fix;
-`context` holds its reverse-geocoded place (`placeText`: "Church Street, Historic Truckee") and `city` the geocoder's city ("Truckee";
-null for every other location). The dashboard header shows `displayName(location)` (`locations.utils.ts`: the city once known, else the
-name); the Locations row, push registration, radar markers, radar screen and pin card keep "Current location".
+`context` holds its reverse-geocoded place (`placeText`: "Flushing, Queens"), the second line of its Locations row. The dashboard
+header and shared pictures show `displayName(location)` (`locations.utils.ts`): that text up to the comma ("Flushing"), so the two always
+agree (not the geocoder's `city`, which is "New York City" there); the own name until it is known. The Locations row's first line, push registration, radar markers, radar screen and pin card keep "Current location".
 - Tracking (`useCurrentLocation`, mounted once in `app/_layout.tsx`, after the locations store hydrates): a fix on start and on
   foreground without ever prompting; selecting the current location calls `refreshCurrentLocation({ prompt: true })`, which requests
   permission when undetermined. A fix = last known (≤ 10 min) then `getCurrentPositionAsync` Balanced (15 s timeout). Coordinates are
-  written only when missing or moved ≥ 1 km (`setCurrentCoordinates`, haversine `distanceKm`); a write clears `context` and `city`
+  written only when missing or moved ≥ 1 km (`setCurrentCoordinates`, haversine `distanceKm`); a write clears `context`
   and force-refetches the weather if it is selected. Every fix, written or not, looks the place up (`lookUpPlace`, best effort, for the
-  stored coordinates) while `city` is missing: one lookup at a time, a failure retries on the next fix, a point without a city is not
+  stored coordinates) while `context` is missing: one lookup at a time, a failure retries on the next fix, a point without a place is not
   asked again that session. Permission / locating / error live in the session
   store `useCurrentLocationStore` (subtitles "Locating…", "Allow location access", "Location access off").
 - A moved location (current after a fix, home set elsewhere): the weather store drops its data (or, while selected, keeps it stale

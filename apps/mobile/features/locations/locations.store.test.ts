@@ -56,7 +56,6 @@ describe('locations store', () => {
         id: 'home',
         name: 'Home',
         context: null,
-        city: null,
         lat: null,
         lon: null,
         stationId: DEFAULT_STATION_ID,
@@ -78,7 +77,6 @@ describe('locations store', () => {
         id,
         name: 'Reno',
         context: 'Nevada, United States',
-        city: null,
         lat: 39.5296,
         lon: -119.8138,
         stationId: null,
@@ -336,19 +334,6 @@ describe('locations store', () => {
       expect(repaired.locations).toEqual(makeDefaultLocations());
     });
 
-    it("keeps the current location's city, null when absent, malformed or without coordinates, and on other locations", () => {
-      const at = { lat: 39.5, lon: -119.8 };
-      const cityOf = (over: Record<string, unknown>, id: string = CURRENT_ID) =>
-        repairLocations({ locations: [{ ...makeCurrentLocation(), ...at, id, ...over }] }).locations.find((l) => l.id === id)?.city;
-      expect(cityOf({ city: 'Reno' })).toBe('Reno');
-      expect(cityOf({ city: undefined })).toBeNull(); // state from before the field
-      expect(cityOf({ city: 7 })).toBeNull();
-      expect(cityOf({ city: '  ' })).toBeNull();
-      expect(cityOf({ city: 'Reno', lat: null })).toBeNull();
-      expect(cityOf({ city: 'Reno' }, HOME_ID)).toBeNull();
-      expect(cityOf({ city: 'Reno' }, 'a')).toBeNull();
-    });
-
     it('drops malformed, duplicate and unresolvable entries and moves home first', () => {
       const home = { ...makeHomeLocation(), lat: 39.3, lon: -120.2 };
       const good = { id: 'a', name: 'A', context: null, lat: 1, lon: 2, stationId: null, isHome: false, isCurrent: false };
@@ -409,21 +394,21 @@ describe('locations store', () => {
       expect(cur()).toMatchObject({ lat: 39.51, lon: -119.8 });
     });
 
-    it('a move clears the place text and city; setCurrentContext applies only to the matching fix', () => {
+    it('a move clears the place text; setCurrentContext applies only to the matching fix', () => {
       state().setCurrentCoordinates(39.5, -119.8);
-      state().setCurrentContext(39.5, -119.8, 'Midtown, Nevada', ' Reno ');
-      expect(cur()).toMatchObject({ context: 'Midtown, Nevada', city: 'Reno' });
+      state().setCurrentContext(39.5, -119.8, ' Midtown, Nevada ');
+      expect(cur()).toMatchObject({ context: 'Midtown, Nevada' });
       const before = state().locations;
-      state().setCurrentContext(39.5, -119.8, 'Midtown, Nevada', 'Reno'); // unchanged
+      state().setCurrentContext(39.5, -119.8, 'Midtown, Nevada'); // unchanged
       expect(state().locations).toBe(before);
       state().setCurrentCoordinates(39.505, -119.8); // < 1 km: kept
-      expect(cur().city).toBe('Reno');
+      expect(cur().context).toBe('Midtown, Nevada');
       state().setCurrentCoordinates(39.33, -120.18);
-      expect(cur()).toMatchObject({ context: null, city: null });
-      state().setCurrentContext(39.5, -119.8, 'Midtown, Nevada', 'Reno'); // stale lookup
-      expect(cur()).toMatchObject({ context: null, city: null });
-      state().setCurrentContext(39.33, -120.18, 'Church Street, California', 'Truckee');
-      expect(cur()).toMatchObject({ context: 'Church Street, California', city: 'Truckee' });
+      expect(cur()).toMatchObject({ context: null });
+      state().setCurrentContext(39.5, -119.8, 'Midtown, Nevada'); // stale lookup
+      expect(cur()).toMatchObject({ context: null });
+      state().setCurrentContext(39.33, -120.18, 'Church Street, California');
+      expect(cur()).toMatchObject({ context: 'Church Street, California' });
     });
 
     it('ignores non-finite fixes', () => {

@@ -10,7 +10,7 @@ import { Icon } from '../../../shared/ui/Icon';
 import { CURRENT_LOCATION_NAME } from '../locations.store';
 
 interface LocationHeaderProps {
-  /** Shown name (`displayName`: the city for the current location). */
+  /** Shown name (`displayName`: the place for the current location). */
   name: string;
   /** The device location is selected: marked with the icon of its row in the Locations list. */
   isCurrent?: boolean;
@@ -56,7 +56,7 @@ export function LocationHeader({
   testID,
 }: LocationHeaderProps) {
   const router = useRouter();
-  // "Truckee, current location"; just the name while the city is unknown.
+  // "Truckee, current location"; just the name while the place is unknown.
   const spokenName = isCurrent && name !== CURRENT_LOCATION_NAME ? `${name}, current location` : name;
   const plural = alertCount === 1 ? '' : 's';
   return (

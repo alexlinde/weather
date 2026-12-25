@@ -371,14 +371,14 @@ describe('current location without a fix', () => {
 });
 
 describe('header name', () => {
-  const at = (city: string | null) =>
+  const at = (context: string | null) =>
     useLocationsStore.setState({
       selectedId: CURRENT_ID,
-      locations: makeDefaultLocations().map((l) => (l.id === CURRENT_ID ? { ...l, lat: 39.33, lon: -120.18, city } : l)),
+      locations: makeDefaultLocations().map((l) => (l.id === CURRENT_ID ? { ...l, lat: 39.33, lon: -120.18, context } : l)),
     });
 
-  it('is the city for the current location, on the loading screen and the dashboard', async () => {
-    at('Truckee');
+  it('is the place for the current location, on the loading screen and the dashboard', async () => {
+    at('Truckee, California');
     useWeatherStore.setState({ byLocation: {} });
     await render(<WeatherScreen />);
     expect(screen.getByTestId('weather-loading')).toBeTruthy();

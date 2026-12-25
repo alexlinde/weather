@@ -68,24 +68,51 @@ describe('native module capture', () => {
     expect(screen.queryByTestId('share-card', hidden)).toBeNull();
   });
 
-  it('waits for the header as well as the picture', async () => {
+  it('waits for the header and the footer as well as the picture, and makes room for them', async () => {
     await render(<Host />);
     let ready: () => void = () => undefined;
     const header = { height: 55, render: (onReady: () => void) => ((ready = onReady), <View testID="header" />) };
+    let footerReady: () => void = () => undefined;
+    const footer = { height: 150, render: (onReady: () => void) => ((footerReady = onReady), <View testID="footer" />) };
     let result: Promise<string>;
     await act(async () => {
-      result = api.capture({ root, caption: { place: 'Home', when: 'Thu' }, header, overlay: <View testID="pin" />, fileName: 'a.png', onCaptured });
+      result = api.capture({ root, caption: { place: 'Home', when: 'Thu' }, header, footer, overlay: <View testID="pin" />, fileName: 'a.png', onCaptured });
     });
     const hidden = { includeHiddenElements: true };
     expect(screen.getByTestId('header', hidden)).toBeTruthy();
     expect(screen.getByTestId('pin', hidden)).toBeTruthy();
+    expect(screen.getByTestId('footer', hidden)).toBeTruthy();
+    // Padding, header, picture (200.4 up), footer, caption of two lines.
+    expect(StyleSheet.flatten(screen.getByTestId('share-card', hidden).props.style).height).toBe(12 + 55 + 201 + 150 + 46);
     await fireEvent(screen.getByTestId('share-card-image', hidden), 'load');
     expect(mockCaptureRef).toHaveBeenCalledTimes(1);
     await act(async () => ready());
+    expect(mockCaptureRef).toHaveBeenCalledTimes(1);
+    await act(async () => footerReady());
     await act(async () => {
       await result;
     });
     expect(mockCaptureRef).toHaveBeenCalledTimes(2);
+  });
+
+  it('covers the picture edges instead of growing when asked to', async () => {
+    await render(<Host />);
+    const ready: (() => void)[] = [];
+    const strip = (height: number) => ({ height, render: (onReady: () => void) => (ready.push(onReady), null) });
+    let result: Promise<string>;
+    await act(async () => {
+      result = api.capture({
+        root: { current: { measure: (cb: (...n: number[]) => void) => cb(0, 0, 390, 800, 0, 0) } as unknown as ViewHandle },
+        caption: { place: 'Home', when: 'Thu', credit: '© Map' }, header: strip(55), footer: strip(200), cover: true, fileName: 'a.png', onCaptured,
+      });
+    });
+    const style = (id: string) => StyleSheet.flatten(screen.getByTestId(id, { includeHiddenElements: true }).props.style);
+    expect(style('share-card').height).toBe(800);
+    expect(style('share-card-window')).toMatchObject({ height: 800 - 12 - 55 - 200 - 62, overflow: 'hidden' });
+    expect(style('share-card-image')).toMatchObject({ height: 800, marginTop: -67 }); // the map keeps its scale and place
+    await act(async () => ready.forEach((r) => r()));
+    await fireEvent(screen.getByTestId('share-card-image', { includeHiddenElements: true }), 'load');
+    await act(async () => void (await result));
   });
 
   it('removes the card and the temp file when the picture does not load', async () => {
