@@ -529,15 +529,15 @@ describe('RadarGestureController: dashboard page mode', () => {
 });
 
 describe('RadarGestureController: drag handles', () => {
-  /** A handle at (100, 300); everything else is map. */
+  /** Handles at (100, 300) and (300, 300); everything else is map. */
   function withHandle(mode: 'map' | 'page' = 'map') {
     const log: string[] = [];
     const h = harness({
       mode,
       handles: {
-        grab: (x, y) => Math.hypot(x - 100, y - 300) < 26,
-        drag: (x, y) => log.push(`drag ${x},${y}`),
-        drop: () => log.push('drop'),
+        grab: (_id, x, y) => Math.hypot(x - 100, y - 300) < 26 || Math.hypot(x - 300, y - 300) < 26,
+        drag: (touches) => log.push(`drag ${touches.map((p) => `${p.id}:${p.x},${p.y}`).join(' ')}`),
+        drop: (id) => log.push(`drop ${id}`),
       },
     });
     return { h, log };
@@ -553,7 +553,7 @@ describe('RadarGestureController: drag handles', () => {
     h.move({ 1: [150, 340] });
     h.up(1);
     h.advance(DOUBLE_TAP_MS + 50);
-    expect(log).toEqual(['drag 150,340', 'drop']);
+    expect(log).toEqual(['drag 1:150,340', 'drop 1']);
     expect(h.snapshot()).toEqual(before);
     expect(h.log.pins).toEqual([]);
     expect(h.log.claims).toBe(1);
@@ -576,13 +576,58 @@ describe('RadarGestureController: drag handles', () => {
     h.down(2, 240, 300);
     const g = h.ground(190, 300);
     h.move({ 1: [120, 300], 2: [260, 300] });
-    expect(log).toEqual(['drag 140,300', 'drop']);
+    expect(log).toEqual(['drag 1:140,300', 'drop 1']);
     expectNear(h.screen(g), { x: 190, y: 300 });
     expect(h.snapshot().zoom).toBeGreaterThan(7);
     h.up(2);
     h.move({ 1: [150, 330] }); // the finger left over pans
     h.up(1);
-    expect(log).toEqual(['drag 140,300', 'drop']);
+    expect(log).toEqual(['drag 1:140,300', 'drop 1']);
+  });
+
+  it('two fingers drag two handles, together or in the same event, and the map stays still', () => {
+    const { h, log } = withHandle();
+    const before = h.snapshot();
+    h.down(1, 100, 300);
+    h.down(2, 300, 300);
+    h.move({ 1: [80, 250], 2: [330, 350] });
+    h.up(1);
+    h.move({ 2: [340, 360] }); // the finger left over keeps its handle
+    h.down(3, 105, 300); // and the other handle can be taken again
+    h.move({ 2: [350, 360], 3: [120, 300] });
+    h.up(3);
+    h.up(2);
+    h.advance(DOUBLE_TAP_MS + 50);
+    expect(log).toEqual([
+      'drag 1:80,250 2:330,350',
+      'drop 1',
+      'drag 2:340,360',
+      'drag 2:350,360 3:120,300',
+      'drop 3',
+      'drop 2',
+    ]);
+    expect(h.snapshot()).toEqual(before);
+    expect(h.log.zooms).toEqual([]);
+    expect(h.log.pins).toEqual([]);
+  });
+
+  it('both fingers landing in one event take both handles; a two-finger tap on them does not zoom', () => {
+    const { h, log } = withHandle();
+    const touches = [{ id: 1, x: 100, y: 300 }, { id: 2, x: 300, y: 300 }];
+    h.gc.down(touches, 0);
+    h.gc.up([1, 2], [], 50);
+    expect(log).toEqual(['drop 1', 'drop 2']);
+    expect(h.log.zooms).toEqual([]);
+  });
+
+  it('a third finger, or one off the handles, goes back to moving the map', () => {
+    const { h, log } = withHandle();
+    h.down(1, 100, 300);
+    h.down(2, 300, 300);
+    h.down(3, 200, 600);
+    expect(log).toEqual(['drop 1', 'drop 2']);
+    h.move({ 1: [90, 300], 2: [310, 300] });
+    expect(h.snapshot().zoom).toBeGreaterThan(7);
   });
 
   it('a tap on a handle still drops a pin, and a cancel lets go', () => {
@@ -592,10 +637,10 @@ describe('RadarGestureController: drag handles', () => {
     h.up(1);
     h.advance(DOUBLE_TAP_MS + 50);
     expect(h.log.pins).toHaveLength(1);
-    expect(log).toEqual(['drop']);
+    expect(log).toEqual(['drop 1']);
     h.down(1, 100, 300);
     h.move({ 1: [150, 300] });
     h.cancel();
-    expect(log).toEqual(['drop', 'drag 150,300', 'drop']);
+    expect(log).toEqual(['drop 1', 'drag 1:150,300', 'drop 1']);
   });
 });

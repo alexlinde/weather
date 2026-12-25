@@ -176,7 +176,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - Vertical slice (reflectivity above a line, whatever product the map shows). State `radarSection.store.ts` (session, closed on
   leaving the screen): line, dragging, probe. Opens level, 60 % of the screen wide, through the pin (which is cleared to make room) or the
   middle of the visible map. Dragging: `DragHandles` in `RadarGestureController` (grab on finger down within 26 px of A, B
-  or the middle handle; one `drag` per flush; a second finger drops it), implemented by `radarSectionHandles.ts`; 5–299 km.
+  or the middle handle; one `drag` per flush; a second finger on the other end drags both, anywhere else it drops the handle and moves the map), implemented by `radarSectionHandles.ts`; 5–299 km.
   Data: `SectionLoader` (`radarSection.api.ts`): while dragging one request at a time for the shown frame and newest line; at rest
   the shown frame first, then the loop (4 at once), ground once per line, failures retried 5 s → 60 s; frames without `has_volume`
   say so. Drawing: `RadarSectionPanel` in SVG, one path per color step (2 px cells, `sectionPaths`, ~2–6 ms on a Mac, cached per slice),

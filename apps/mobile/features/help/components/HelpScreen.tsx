@@ -519,7 +519,7 @@ export function HelpScreen() {
             goes up in thousands of feet (kft) above sea level.
           </P>
           <Bullet label="Move the line">
-            Drag A or B to change it, or drag the middle handle to move all of it. It can be up to about 185 mi (300 km)
+            Drag A or B to change it, or both at once with two fingers. Drag the middle handle to move all of it. It can be up to about 185 mi (300 km)
             long.
           </Bullet>
           <Bullet label="Read a spot">

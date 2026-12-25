@@ -1,12 +1,13 @@
 /**
  * Dragging the slice line: which handle a finger landed on (an end, or the
- * middle one that moves the whole line) and where it takes it. Fed by
+ * middle one that moves the whole line) and where it takes it. Two fingers can
+ * hold both ends at once. Fed by
  * `RadarGestureController` through `DragHandles`.
  */
 import type { LngLat } from './mercator';
 import type { DragHandles } from './RadarGestureController';
 import { useRadarSectionStore } from './radarSection.store';
-import { limitEnd, lineMiddle, MIN_SECTION_KM, moveLine, sectionLengthKm } from './radarSection.utils';
+import { limitEnd, limitLine, lineMiddle, MIN_SECTION_KM, moveLine, sectionLengthKm, type SectionLine } from './radarSection.utils';
 
 /** A finger this close (px) to a handle takes it. */
 export const HANDLE_HIT_PX = 26;
@@ -20,43 +21,51 @@ export interface HandleProjection {
 }
 
 export function createSectionHandles(view: HandleProjection): DragHandles {
-  let held: { handle: Handle; dx: number; dy: number } | null = null;
+  /** Finger id -> its handle, and the handle's offset from the finger (so it doesn't jump under it). */
+  const held = new Map<number, { handle: Handle; dx: number; dy: number }>();
   const store = useRadarSectionStore;
   return {
-    grab(x, y) {
-      held = null;
+    grab(id, x, y) {
       const { line } = store.getState();
       if (!line) return false;
-      let best = HANDLE_HIT_PX;
+      const taken = [...held.values()].map((h) => h.handle);
+      if (taken.includes('mid')) return false;
       // The ends come first: on a short line they win over the middle.
-      const handles: [Handle, LngLat][] = [['a', line.a], ['b', line.b], ['mid', lineMiddle(line)]];
+      const handles: [Handle, LngLat][] = [['a', line.a], ['b', line.b]];
+      if (taken.length === 0) handles.push(['mid', lineMiddle(line)]);
+      let best = HANDLE_HIT_PX;
       for (const [handle, ll] of handles) {
-        const p = view.project(ll.lng, ll.lat);
+        const p = taken.includes(handle) ? null : view.project(ll.lng, ll.lat);
         if (!p) continue;
         const d = Math.hypot(p.x - x, p.y - y);
         if (d < best) {
           best = d;
-          held = { handle, dx: p.x - x, dy: p.y - y };
+          held.set(id, { handle, dx: p.x - x, dy: p.y - y });
         }
       }
-      return held !== null;
+      return held.has(id);
     },
-    drag(x, y) {
+    drag(touches) {
       const { line, setLine, setDragging } = store.getState();
-      if (!held || !line) return;
-      // Keep the finger's offset from the handle, so it doesn't jump under the finger.
-      const to = view.unproject(x + held.dx, y + held.dy);
-      if (!to) return;
+      if (!line) return;
+      const to: Partial<Record<Handle, LngLat>> = {};
+      for (const t of touches) {
+        const h = held.get(t.id);
+        const at = h && view.unproject(t.x + h.dx, t.y + h.dy);
+        if (at) to[h.handle] = at;
+      }
+      if (!to.a && !to.b && !to.mid) return;
       setDragging(true);
-      if (held.handle === 'mid') return setLine(moveLine(line, to));
-      const fixed = held.handle === 'a' ? line.b : line.a;
-      const end = limitEnd(fixed, to);
-      if (sectionLengthKm({ a: fixed, b: end }) < MIN_SECTION_KM) return;
-      setLine(held.handle === 'a' ? { a: end, b: fixed } : { a: fixed, b: end });
+      if (to.mid) return setLine(moveLine(line, to.mid));
+      let next: SectionLine;
+      if (to.a && to.b) next = limitLine({ a: to.a, b: to.b });
+      else if (to.a) next = { a: limitEnd(line.b, to.a), b: line.b };
+      else next = { a: line.a, b: limitEnd(line.a, to.b!) };
+      if (sectionLengthKm(next) >= MIN_SECTION_KM) setLine(next);
     },
-    drop() {
-      held = null;
-      store.getState().setDragging(false);
+    drop(id) {
+      held.delete(id);
+      if (held.size === 0) store.getState().setDragging(false);
     },
   };
 }

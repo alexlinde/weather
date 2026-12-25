@@ -1,6 +1,6 @@
 # Plan: vertical cross-section (and what the 33-level volume changes)
 
-**Status (2026-12-25):** Phase 1 (backend, terrain included) deployed. Phase 2 (app) implemented, not yet tried on a phone. The knock-on changes
+**Status (2026-12-25):** Phase 1 (backend, terrain included) deployed. Phase 2 (app) released as iOS 1.5.0. The knock-on changes
 below are proposals. Expands `docs/GR2Analyst.md` item 4; `docs/MRMS.md` is the source of truth for what is built.
 
 Draw a line on the radar map and see reflectivity on the vertical plane above it: storm tops, overhang, weak-echo regions.
@@ -41,8 +41,6 @@ How it works: apps/mobile/CLAUDE.md (Vertical slice). Changed from the plan:
 - **The line appears ready to drag** instead of asking for two taps: one step less, and taps keep dropping the pin.
 - The shared image has the line, not the panel.
 
-**Try on a phone before release:** dragging A, B and the middle against panning and pinching, playback with the slice open, light and dark.
-
 ## Phase 3: later
 
 Slice curtain in the 3D view, freezing / -20 °C lines.
@@ -60,6 +58,14 @@ Measured on one winter frame; repeat on a deep convective day before choosing nu
    | best of two other sets of 8 | 3.2 dB | 6 % | 7 % |
    | 12 | 2.2 dB | 5 % | 5 % |
    | 16 | 1.2 dB | 4 % | 3 % |
+
+   On live winter storms (2026-12-25, 17:20Z; W–E slices every 0.2°, linear blend between levels):
+
+   | | Echo columns | 8 now: error, missed | 12 | 16 |
+   |---|---|---|---|---|
+   | Sierra | 195 | 7.1 dB, 37 % | 2.5 dB, 11 % | 2.0 dB, 8 % |
+   | Oregon / Washington | 3104 | 4.2 dB, 20 % | 2.5 dB, 11 % | 2.0 dB, 8 % |
+   | Maine | 4697 | 3.6 dB, 14 % | 1.9 dB, 8 % | 1.1 dB, 4 % |
 
    Another set of 8 hardly helps; 16 does, but doubles an atlas tile to 1 MB. Desktop first; phones need a GPU memory check.
 2. **The 8 display grids can go.** Reading 8 levels' chunks from the volume takes ~5 ms for a z4-sized area against ~27 ms to

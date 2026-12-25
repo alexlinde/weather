@@ -62,17 +62,34 @@ export function sectionPoint({ a, b }: SectionLine, t: number): LngLat {
 
 /** `end`, pulled in along the line from `fixed` when the line would be too long. */
 export function limitEnd(fixed: LngLat, end: LngLat): LngLat {
-  const f = lngLatToMercator(fixed.lng, fixed.lat);
   let out = end;
   // Length is not exactly linear in Mercator distance (it varies with latitude): converge.
   for (let i = 0; i < 6; i++) {
     const len = sectionLengthKm({ a: fixed, b: out });
     if (len <= MAX_SECTION_KM) return out;
-    const e = lngLatToMercator(out.lng, out.lat);
-    const k = (MAX_SECTION_KM - 0.5) / len;
-    out = mercatorToLngLat(f.x + (e.x - f.x) * k, f.y + (e.y - f.y) * k);
+    out = toward(fixed, out, (MAX_SECTION_KM - 0.5) / len);
   }
   return out;
+}
+
+/** The line itself, or shortened evenly about its middle when it would be too long. */
+export function limitLine(line: SectionLine): SectionLine {
+  const m = lineMiddle(line);
+  let out = line;
+  for (let i = 0; i < 6; i++) {
+    const len = sectionLengthKm(out);
+    if (len <= MAX_SECTION_KM) return out;
+    const k = (MAX_SECTION_KM - 0.5) / len;
+    out = { a: toward(m, out.a, k), b: toward(m, out.b, k) };
+  }
+  return out;
+}
+
+/** The point at fraction `k` of the way from `from` to `to` on the map. */
+function toward(from: LngLat, to: LngLat, k: number): LngLat {
+  const f = lngLatToMercator(from.lng, from.lat);
+  const t = lngLatToMercator(to.lng, to.lat);
+  return mercatorToLngLat(f.x + (t.x - f.x) * k, f.y + (t.y - f.y) * k);
 }
 
 /** The line moved so that its middle (on the map) is at `mid`, keeping its shape on the map. */
