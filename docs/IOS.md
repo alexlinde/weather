@@ -72,11 +72,17 @@ backend) and crash reporting is off for everyone on the update. Check before tru
 with the running update on the line below ("Update 01a2870d · Dec 17, 3:31 PM", or "Built-in", then the channel, "Production", on its own line
 for the bundle inside the binary). Settings → Check for update fetches a published update and offers "Restart to apply".
 
-A JS / asset-only change ships this way, no review, applied on the next app launch (downloaded in the
-background, shown on the following start). A **new build is required** when you:
+**This is the default way to ship, new features included**: any JS / asset-only change, no review, applied on the next app
+launch (downloaded in the background, shown on the following start). The version stays the same; Settings' footer shows which
+update is running. The free Expo plan has 15 iOS builds a month (reset on the 1st; no builds beyond that, no charge), so
+keep them for native changes. A **new build is required** when you:
 - add or upgrade a native module (any dependency with native code, an Expo SDK bump);
 - change native config in `app.json` (plugins, `infoPlist`, bundle id, icon / splash, permissions);
-- bump the runtime version (change `version` in `app.json`): old builds then stop receiving updates, by design.
+- changed `version` in `app.json` (the runtime version): older builds stop receiving updates, by design.
+
+Bump the version (`pnpm version:minor`) in the same commit as the native change, never for a JS-only one, then run
+`pnpm release:ios`. Until that build is installed, updates published from `main` reach nobody, so batch native changes.
+A new build is also needed before the installed one expires (90 days after upload).
 
 If an update uses a native API the installed build lacks it will crash: when in doubt, bump `version` and rebuild.
 
@@ -119,10 +125,11 @@ uses. Optional: connect Sentry in the Expo dashboard (Account settings → Conne
 
 ## Forcing an update
 
-Old builds are not supported (no backward compatibility). Bump `expo.version` in `apps/mobile/app.json` for every TestFlight release.
+Old builds are not supported (no backward compatibility). Every build has its own `expo.version` (`pnpm release:ios` sees to it).
 To force testers onto a build, set `MIN_APP_VERSION=<version>` (dotted numeric, e.g. `1.2.0`) in `/opt/weather/.env` on the VM and restart
 the backend; `/api/config` then returns `minAppVersion` and older native builds show a blocking "Update required" screen on launch / foreground
 (web is never gated). Unset or empty turns it off; a malformed value is logged and ignored.
+It can't tell over-the-air updates of one version apart: publish the app update before deploying a backend change that breaks the previous one.
 
 ## Push alerts
 

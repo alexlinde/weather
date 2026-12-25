@@ -7,8 +7,10 @@
  *
  * Versioning (expo.version in app.json; runtimeVersion policy appVersion, so every
  * version is its own OTA runtime):
- * - A user-visible feature bumps the minor version in the commit that adds it
- *   (`pnpm version:minor`); the first release of it ships that version as is.
+ * - Only a change that needs a new build (native module, Expo SDK, native config)
+ *   bumps the minor version, in the commit that makes it (`pnpm version:minor`);
+ *   its first release ships that version as is. Everything else, features
+ *   included, goes out with `eas update` and keeps the version (docs/IOS.md).
  * - Releasing a version that already shipped (git tag ios-v<version> exists) bumps
  *   the patch first: 1.2.0 → 1.2.1.
  * The build number is separate and auto-incremented by EAS (eas.json autoIncrement).
@@ -43,7 +45,7 @@ function setVersion(version) {
 
 const current = JSON.parse(readFileSync(appJsonPath, 'utf8')).expo.version;
 
-// `pnpm version:minor` etc.: just bump app.json (commit it with the feature).
+// `pnpm version:minor` etc.: just bump app.json (commit it with the native change).
 if (bumpOnly) {
   const next = bump(current, bumpOnly);
   setVersion(next);

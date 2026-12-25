@@ -201,11 +201,14 @@ first. Setup: `eas init`, `eas device:create`, `eas build --profile development-
 App name "Wx", bundle id `com.somefamilies.weather`, scheme `wx`, `expo-updates` (runtimeVersion policy `appVersion`,
 channels in `eas.json`), placeholder icon. TestFlight / OTA / device setup: `docs/IOS.md`. Agents may run release commands (`pnpm release:ios`, `eas update`) when asked to release; account/credential setup (`eas init`, `eas device:create`, credentials) stays with the owner.
 
-Versioning: **a commit that adds a user-visible feature bumps the minor version** (`pnpm version:minor`, edits
-`app.json` `expo.version`; commit it with the feature). Releases go through `pnpm release:ios`: if the
-current version already shipped (git tag `ios-v<version>`) it bumps the patch and commits, then `eas build --auto-submit`
-and tags. The build number auto-increments in EAS. Every version is its own OTA runtime, so an OTA reaches only builds of
-that exact version.
+Versioning: **features ship as over-the-air updates; the version changes only when the app needs a new build**, i.e. the
+commit adds or upgrades a native module, the Expo SDK or native config in `app.json` (plugins, permissions, icon). That
+commit bumps the minor version (`pnpm version:minor`, edits `app.json` `expo.version`), so updates from `main` can't reach
+builds without the native code. Everything else, new features included, keeps the version and goes out with `eas update`
+(docs/IOS.md). Why: every version is its own OTA runtime (an update reaches only builds of that exact version), and the free
+Expo plan has 15 iOS builds a month. After a bump, updates from `main` reach nobody until that build is installed.
+Builds go through `pnpm release:ios`: if the current version already shipped (git tag `ios-v<version>`) it bumps the patch
+and commits, then `eas build --auto-submit` and tags. The build number auto-increments in EAS.
 
 ## Run and test
 
