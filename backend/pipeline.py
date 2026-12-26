@@ -16,7 +16,7 @@ A frame is only built once all 33 levels are in the bucket, or once
 the frame is rebuilt with a new ``rev`` (tile URLs carry the rev, so immutable
 HTTP caches never serve a superseded frame).
 
-MRMS products (MESH, VIL, echo tops, rotation, QPE; ``products.py``) are
+MRMS products (MESH, VIL, echo tops, rotation, QPE, precip type; ``products.py``) are
 attached to published frames afterwards by :func:`sync_products`, which never
 runs inside the frame build lock, so products never delay a frame.
 """
@@ -776,6 +776,8 @@ def _decode_product(
                 logger.warning("%s: grid %sx%s N%s W%s does not match the frame grid",
                                key, md.get("Nj"), md.get("Ni"), md.get("north"), md.get("west"))
                 return None
+            if product.categories:
+                grid = grid.astype(np.uint8)  # codes: 5 bytes per cell instead of 8
             csr = sp.csr_matrix(grid)
             del grid
         return csr

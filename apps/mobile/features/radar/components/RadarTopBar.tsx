@@ -1,13 +1,14 @@
 /**
  * Radar screen top bar (scrim, below the safe area): location, active product
- * and mode, frame time and age, close; then the product chips — all six in one
+ * and mode, frame time and age, close; then the product chips — all seven in one
  * row with no horizontal scrolling (short labels when narrow). Products are 2D
- * only: in 3D / volume the non-reflectivity chips carry a "2D" tag and picking
- * one returns to composite (`useRadarController`).
+ * only: in 3D / volume the non-reflectivity chips carry a "2D" tag under the
+ * label (beside it seven chips would not fit a phone) and picking one returns to composite (`useRadarController`).
  */
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { DenseText } from '../../../shared/ui/DenseText';
 
+import { useDenseFontScale } from '../../../shared/theme/fontScale';
 import { Icon } from '../../../shared/ui/Icon';
 import type { Palette } from '../../../shared/theme/theme';
 import { MONO, typeStyle, useThemedStyles } from './radarChrome';
@@ -25,6 +26,7 @@ const SHORT_LABELS: Record<ProductId, string> = {
   echotop18: 'Tops',
   rotation60: 'Rot',
   qpe1h: 'Rain',
+  preciptype: 'Type',
 };
 
 /** Bar width from which the chips use their full labels. */
@@ -51,6 +53,7 @@ export function RadarTopBar(props: RadarTopBarProps) {
   const { frame, viewMode, products, product } = props;
   const { styles } = useThemedStyles(makeStyles);
   const now = useNow();
+  const chipHeight = Math.round(CHIP_HEIGHT * useDenseFontScale());
   const in3d = viewMode !== 'composite';
   const full = props.width >= FULL_LABEL_WIDTH;
 
@@ -94,7 +97,7 @@ export function RadarTopBar(props: RadarTopBarProps) {
             return (
               <TouchableOpacity
                 key={p.id}
-                style={[styles.chip, active && styles.chipActive]}
+                style={[styles.chip, { height: chipHeight }, full && styles.chipFull, active && styles.chipActive]}
                 onPress={() => props.onSelectProduct(p.id)}
                 hitSlop={CHIP_HIT}
                 accessibilityRole="button"
@@ -105,14 +108,19 @@ export function RadarTopBar(props: RadarTopBarProps) {
                 accessibilityState={{ selected: active }}
                 testID={`radar-product-${p.id}`}
               >
-                <DenseText style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                <DenseText
+                  style={[styles.chipText, tag2d && styles.chipTextTagged, active && styles.chipTextActive]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                >
                   {full ? productChipLabel(p) : productShortLabel(p)}
-                  {tag2d && props.width >= TAG_MIN_WIDTH && (
-                    <DenseText style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
-                      {' 2D'}
-                    </DenseText>
-                  )}
                 </DenseText>
+                {tag2d && (
+                  <DenseText style={[styles.tag2d, active && styles.chipTextActive]} testID={`radar-product-${p.id}-2d`}>
+                    2D
+                  </DenseText>
+                )}
               </TouchableOpacity>
             );
           })}
@@ -122,8 +130,8 @@ export function RadarTopBar(props: RadarTopBarProps) {
   );
 }
 
-/** Bar width below which the short labels leave no room for the 2D tag. */
-const TAG_MIN_WIDTH = 330;
+/** Holds a label with the 2D tag under it (16 + 12 pt lines); grows with the text size. */
+const CHIP_HEIGHT = 32;
 const CHIP_HIT = { top: 6, bottom: 6, left: 0, right: 0 } as const;
 
 function makeStyles(c: Palette) {
@@ -137,9 +145,11 @@ function makeStyles(c: Palette) {
     close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -6 },
     chips: { flexDirection: 'row', gap: 4, marginTop: 4 },
     chip: {
-      flex: 1,
+      // Longhands: `flex: 1` would override chipFull's basis on native.
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 0,
       minWidth: 0,
-      height: 32,
       borderRadius: 8,
       alignItems: 'center',
       justifyContent: 'center',
@@ -147,10 +157,13 @@ function makeStyles(c: Palette) {
       borderWidth: 1,
       borderColor: c.border,
     },
+    // Full labels differ too much in length for equal widths: as wide as the label, plus an equal share of the rest.
+    chipFull: { flexBasis: 'auto', paddingHorizontal: 4 },
     chipActive: { backgroundColor: c.accent, borderColor: c.accent },
     chipText: { color: c['text-2'], ...typeStyle('label'), fontWeight: '600' },
+    chipTextTagged: { lineHeight: 16 },
     chipTextActive: { color: c['on-accent'] },
-    tag2d: { color: c['text-3'], ...typeStyle('caption'), fontWeight: '700' },
+    tag2d: { color: c['text-3'], ...typeStyle('caption'), lineHeight: 12, fontWeight: '700' },
   });
   return { styles };
 }

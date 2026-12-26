@@ -26,6 +26,8 @@ import {
   sectionScale,
   yToHeight,
   type SectionTexels,
+  levelLabelAt,
+  levelPath,
 } from './radarSection.utils';
 
 const TRUCKEE = { lng: -120.18, lat: 39.33 };
@@ -158,5 +160,23 @@ describe('slice drawing', () => {
     expect(p.echo.every((e) => e.d.startsWith('M10 '))).toBe(true);
     expect(p.seen).not.toBe('');
     expect(new Set(SECTION_BANDS.map((b) => b.color)).size).toBe(SECTION_BANDS.length);
+  });
+});
+
+describe('freezing level', () => {
+  const scale = { ...sectionScale(9000, [1800, 1800, 1800]), bottomKft: 0, topKft: 30 };
+  const m = (kft: number) => kft * 304.8;
+
+  it('is a line across the plot, broken where the level is unknown', () => {
+    expect(levelPath([m(15), m(15), m(30)], 200, 100, scale)).toBe('M0.0 50.0L100.0 50.0L200.0 0.0');
+    expect(levelPath([m(15), null, m(15)], 200, 100, scale)).toBe('M0.0 50.0M200.0 50.0');
+    expect(levelPath(new Array(601).fill(m(15)), 200, 100, scale).split('L')).toHaveLength(61);
+  });
+
+  it('is named at its point nearest to B above the ground', () => {
+    expect(levelLabelAt([2500, 2500, 2500], [1800, 1800, 1800], scale)).toEqual({ t: 1, heightM: 2500 });
+    expect(levelLabelAt([2500, 2500, 2500], [1800, 1800, 3000], scale)).toEqual({ t: 0.5, heightM: 2500 });
+    expect(levelLabelAt([300, 300, 300], [1800, 1800, 1800], scale)).toBeNull();
+    expect(levelLabelAt([null, null, null], null, scale)).toBeNull();
   });
 });

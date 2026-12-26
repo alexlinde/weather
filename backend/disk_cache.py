@@ -83,7 +83,8 @@ def put(s3_key: str, data: bytes) -> None:
     """Write raw gzipped bytes to disk cache."""
     path = RAW_DIR / _key_to_path(s3_key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    # Own temp name per writer: the nowcast and the product sync may fetch the same file at once.
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     tmp.write_bytes(data)
     os.replace(tmp, path)
 

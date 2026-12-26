@@ -11,6 +11,7 @@ weather/
     main.py                # endpoints, startup seeding/refresh, static web export mount
     pipeline.py, mrms.py, cache.py, disk_cache.py, tiles.py, motion.py, render.py
     volume.py, terrain.py  # vertical slice: all 33 levels per frame (/api/radar/cross-section) + ground height (/api/radar/terrain)
+    coverage.py, freezing.py # air no radar sees above a point (/api/radar/coverage, also in the nowcast) + freezing level (/api/radar/freezing-level)
     alerts.py              # NWS alerts proxy (/api/alerts/*)
     nowcast.py             # rain-in-N-minutes radar extrapolation (/api/radar/nowcast)
     push.py, push_rules.py # push alerts: device registry, poller, Expo sender; filter/escalation rules
@@ -120,11 +121,12 @@ one (`fallbackFrom`, red icon on the hero station line). The station line and Se
   `levels-raw` (20 of the levels, `LEVEL_HEIGHTS_M` = `LEVELS_3D` in `tiles.py`, cut from the frame's `volume.bin`; only up to the tile's
   highest echo, so 0-1.25 MB; `atlas-raw` with 8 levels is for app builds before 1.6). The 33 MRMS levels are altitudes in km MSL, not tilt angles.
   Data format, levels, endpoints: see `docs/MRMS.md`, not here.
-- Products: MESH, VIL, EchoTop_18, RotationTrack60min, RadarOnly_QPE_01H are 2D layers
+- Products: MESH, VIL, EchoTop_18, RotationTrack60min, RadarOnly_QPE_01H, PrecipFlag (rain / snow) are 2D layers
   (`/api/radar/products`, `product-raw/{product}/...`, `overview-raw?product=`, `products: {id: rev}`
   in timestamps). `backend/products.py` is the single source of truth for codecs, ramps (AWIPS II
   colormaps) and legends; the client builds a LUT from it (`radarProducts.utils.ts`) and renders
-  non-reflectivity bytes through the composite shader's `u_productMode` path. 2D only: picking a
+  non-reflectivity bytes through the composite shader's `u_productMode` path. PrecipFlag (`preciptype`) is categorical
+  (`categories` in the registry: codes, label, color): codes are never blended or max-pooled (nearest filtering, overview = prevailing category). 2D only: picking a
   product in 3D/volume switches to composite, entering 3D/volume resets to reflectivity.
 - Vertical slice (radar screen, Slice button or pin card): line A–B on the map, panel over the bottom bar; `radarSection*.ts`,
   `components/RadarSectionPanel.tsx` / `RadarSectionLine.tsx`; in 3D it also stands on the map (`SectionWall.ts`). Always reflectivity. See apps/mobile/CLAUDE.md.
@@ -162,7 +164,8 @@ probability, dBZ and precip type (`PrecipFlag_00.00`). Motion is recomputed with
 `motion.compute_motion_field` from frames ~10/20/30 min back (the stored 2-min fields are
 too coarse to extrapolate with), built once per frame under a pipeline decode slot. UI:
 `features/nowcast/` `NowcastCard` below the hero. Snow thresholds are not yet verified against
-observations. Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
+observations. When dry where radar can't see the low air (`coverage.may_miss_precip`) the line says so instead
+(`nowcastSummary`). Algorithm, parameters and hindcast: `docs/MRMS.md` (Nowcast).
 
 ## NWS hourly + forecast log
 

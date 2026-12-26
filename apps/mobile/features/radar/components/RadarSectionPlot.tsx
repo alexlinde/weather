@@ -13,7 +13,7 @@ import Svg, { Line, Path } from 'react-native-svg';
 import { DenseText } from '../../../shared/ui/DenseText';
 import type { Palette } from '../../../shared/theme/theme';
 import { useSchemeStore } from '../../../shared/theme/scheme.store';
-import { distanceUnit, formatDistance, type Units } from '../../weather/weather.utils';
+import { distanceUnit, formatDistance, imperialMeasures, type Units } from '../../weather/weather.utils';
 import type { SectionStatus, SectionView } from '../radarSection.api';
 import type { SectionProbe } from '../radarSection.store';
 import {
@@ -21,6 +21,8 @@ import {
   distanceTicks,
   groundAt,
   hatchPath,
+  levelLabelAt,
+  levelPath,
   heightToY,
   M_PER_KFT,
   sampleSection,
@@ -81,8 +83,9 @@ export function RadarSectionPlot({ line, view, probe, height, units, onRead, onR
   useEffect(() => {
     if (width > 0) ready.current?.();
   }, [width]);
-  const { texels, terrain } = view;
+  const { texels, terrain, freezing } = view;
   const scale = useMemo(() => sectionScale(view.echoTopM, terrain), [view.echoTopM, terrain]);
+  const freezingAt = useMemo(() => (freezing ? levelLabelAt(freezing, terrain, scale) : null), [freezing, terrain, scale]);
   const message = view.status === 'ready' ? null : MESSAGE[view.status];
 
   const readAt = (e: GestureResponderEvent) => {
@@ -125,7 +128,16 @@ export function RadarSectionPlot({ line, view, probe, height, units, onRead, onR
           accessibilityValue={{ text: message ?? sectionReading(line, view, probe, units).value ?? '' }}
           testID={testID}
         >
-          {width > 0 && texels && <SliceSvg texels={texels} terrain={terrain} scale={scale} width={width} height={height} />}
+          {width > 0 && texels && <SliceSvg texels={texels} terrain={terrain} freezing={freezing} scale={scale} width={width} height={height} />}
+          {width > 0 && texels && freezingAt && (
+            <DenseText
+              allowFontScaling={false}
+              style={[styles.level, levelLabelPlace(freezingAt.t * width, heightToY(freezingAt.heightM, scale, height), width)]}
+              testID="radar-section-freezing"
+            >
+              {imperialMeasures(units) ? '32°F' : '0°C'}
+            </DenseText>
+          )}
           {width > 0 && probe && texels && (
             <View
               pointerEvents="none"
@@ -162,6 +174,11 @@ export function RadarSectionPlot({ line, view, probe, height, units, onRead, onR
   );
 }
 
+/** The name of a level sits on its line, or below it at the very top; its right end at `x`. */
+function levelLabelPlace(x: number, y: number, width: number) {
+  return { right: Math.max(4, width - x + 4), top: y < 20 ? y + 3 : y - 19 };
+}
+
 /** Paths per slice, kept while its frame is in the loop: playback draws each one again and again. */
 const pathCache = new WeakMap<SectionTexels, { key: string; paths: SectionPaths }>();
 
@@ -177,16 +194,18 @@ function cachedPaths(texels: SectionTexels, width: number, height: number, scale
 interface SliceSvgProps {
   texels: SectionTexels;
   terrain: number[] | null;
+  freezing: (number | null)[] | null;
   scale: SectionScale;
   width: number;
   height: number;
 }
 
-const SliceSvg = memo(function SliceSvg({ texels, terrain, scale, width, height }: SliceSvgProps) {
+const SliceSvg = memo(function SliceSvg({ texels, terrain, freezing, scale, width, height }: SliceSvgProps) {
   const scheme = useSchemeStore((s) => s.scheme);
   const c = useThemedStyles((palette) => palette);
   const paths = cachedPaths(texels, width, height, scale);
   const ground = useMemo(() => (terrain ? terrainPath(terrain, width, height, scale) : ''), [terrain, width, height, scale]);
+  const zero = useMemo(() => (freezing ? levelPath(freezing, width, height, scale) : ''), [freezing, width, height, scale]);
   const hatch = useMemo(() => hatchPath(width, height), [width, height]);
   return (
     <Svg width={width} height={height} pointerEvents="none">
@@ -199,6 +218,12 @@ const SliceSvg = memo(function SliceSvg({ texels, terrain, scale, width, height 
       {paths.echo.map((e) => (
         <Path key={e.color} d={e.d} fill={e.color} />
       ))}
+      {zero !== '' && (
+        <>
+          <Path d={zero} stroke={c.bg} strokeWidth={4} strokeOpacity={0.6} fill="none" />
+          <Path d={zero} stroke={c['text-1']} strokeWidth={1.5} strokeDasharray="6,4" fill="none" />
+        </>
+      )}
       {ground !== '' && <Path d={ground} fill={SECTION_GROUND[scheme]} />}
     </Svg>
   );
@@ -222,6 +247,16 @@ function makeStyles(c: Palette) {
       borderWidth: 2,
       borderColor: c['text-1'],
       backgroundColor: c.scrim,
+    },
+    level: {
+      position: 'absolute',
+      color: c['text-1'],
+      ...typeStyle('caption'),
+      lineHeight: 16,
+      backgroundColor: c.scrim,
+      borderRadius: 4,
+      overflow: 'hidden',
+      paddingHorizontal: 4,
     },
     message: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
     messageText: {

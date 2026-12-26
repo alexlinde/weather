@@ -15,7 +15,7 @@ interface RadarLegendProps {
 /**
  * Legend for the active product. Reflectivity keeps its NWS dBZ band legend
  * (colors.ts); other products list the registry's legend ticks (display
- * units) with the ramp color at each tick.
+ * units) with the ramp color at each tick, or its categories.
  */
 export function RadarLegend({ product, testID }: RadarLegendProps) {
   const generic = product && product.id !== REFLECTIVITY;
@@ -25,7 +25,7 @@ export function RadarLegend({ product, testID }: RadarLegendProps) {
     <View style={styles.container} testID={testID}>
       {generic && (
         <DenseText style={styles.title} testID={testID ? `${testID}-title` : undefined}>
-          {`${product.label} (${product.display_units})`}
+          {product.display_units ? `${product.label} (${product.display_units})` : product.label}
         </DenseText>
       )}
       {rows.map((b) => (

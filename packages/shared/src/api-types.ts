@@ -363,7 +363,8 @@ export interface paths {
          * @description Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).
          *
          *     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon grid of
-         *     *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°).
+         *     *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°);
+         *     a categorical product takes the block's prevailing category instead.
          *     Same encoding as the product's tiles. Dimensions are in
          *     ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
          *     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
@@ -421,6 +422,46 @@ export interface paths {
          *     Means over ~1 km cells: narrow peaks and valleys are smoothed.
          */
         get: operations["radar_terrain_api_radar_terrain_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/freezing-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Freezing Level
+         * @description Freezing level along a cross-section line (same parameters and limits), from the newest hourly analysis.
+         */
+        get: operations["radar_freezing_level_api_radar_freezing_level_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Coverage
+         * @description How much of the air above a point no radar sees (newest frame).
+         */
+        get: operations["radar_coverage_api_radar_coverage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -971,6 +1012,8 @@ export interface components {
             precip_type: ("rain" | "snow" | "hail" | "mix") | null;
             /** Summary */
             summary: string;
+            /** @description What radar can't see here: a dry forecast covers only the air it sees; null = unknown */
+            coverage?: components["schemas"]["RadarCoverage"] | null;
         };
         /** NowcastStep */
         NowcastStep: {
@@ -1072,6 +1115,22 @@ export interface components {
              */
             stale: boolean;
         };
+        /** ProductCategory */
+        ProductCategory: {
+            /**
+             * Codes
+             * @description Codec values (codes) in this category
+             */
+            codes: number[];
+            /** Label */
+            label: string;
+            /** R */
+            r: number;
+            /** G */
+            g: number;
+            /** B */
+            b: number;
+        };
         /** ProductCodec */
         ProductCodec: {
             /**
@@ -1139,6 +1198,47 @@ export interface components {
             /** West */
             west?: number | null;
         };
+        /** RadarCoverage */
+        RadarCoverage: {
+            /**
+             * Ground M
+             * @description Ground height, metres above sea level
+             */
+            ground_m: number;
+            /**
+             * Lowest M
+             * @description Lowest height a radar covers, metres above sea level; null = none does
+             */
+            lowest_m: number | null;
+            /**
+             * Gap M
+             * @description Depth of the layer above the ground no radar covers, metres; null = all of it
+             */
+            gap_m: number | null;
+            /**
+             * Freezing M
+             * @description Freezing level, metres above sea level; null = unknown
+             */
+            freezing_m: number | null;
+            /**
+             * May Miss Precip
+             * @description Precipitation could fall here without showing on radar
+             */
+            may_miss_precip: boolean;
+        };
+        /** RadarFreezingLevelResponse */
+        RadarFreezingLevelResponse: {
+            /**
+             * Valid
+             * @description Time of the model analysis (ISO UTC), 1.5 to 2.5 h ago when all is well
+             */
+            valid: string;
+            /**
+             * Heights M
+             * @description Freezing level (0 °C), metres above sea level, at the same points as the columns of cross-section for the same line; null = unknown
+             */
+            heights_m: (number | null)[];
+        };
         /** RadarGapInfo */
         RadarGapInfo: {
             /** Expected Cadence S */
@@ -1196,6 +1296,11 @@ export interface components {
             legend: components["schemas"]["ProductLegendTick"][];
             /** Ramp Source */
             ramp_source: string;
+            /**
+             * Categories
+             * @description Categorical product: values are codes to look up here, never to average or interpolate; ramp and legend are empty. null: the values are a quantity.
+             */
+            categories: components["schemas"]["ProductCategory"][] | null;
         };
         /** RadarProductsResponse */
         RadarProductsResponse: {
@@ -2061,6 +2166,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RadarTerrainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_freezing_level_api_radar_freezing_level_get: {
+        parameters: {
+            query: {
+                lat1: number;
+                lon1: number;
+                lat2: number;
+                lon2: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarFreezingLevelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_coverage_api_radar_coverage_get: {
+        parameters: {
+            query: {
+                lat: number;
+                lon: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarCoverage"];
                 };
             };
             /** @description Validation Error */

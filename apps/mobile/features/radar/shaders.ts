@@ -95,7 +95,9 @@ export const RADAR_FRAG = `
 
   // Generic 2D product path (composite mode, non-reflectivity products):
   // u_productMode > 0.5 colors the sampled byte through a 256×1 RGBA LUT built
-  // from the product registry (codec + ramp). Reflectivity keeps colorize().
+  // from the product registry (codec + ramp, or category colors). Reflectivity keeps
+  // colorize(). Categorical products sample frame A only (interpolate "none") from
+  // nearest-filtered textures, so the byte is always an exact code.
   uniform float u_productMode;
   uniform sampler2D u_productLut;
 

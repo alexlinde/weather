@@ -7,8 +7,10 @@ import {
   decodeByte,
   displayValue,
   formatProductValue,
+  isCategorical,
   legendColor,
   productChipLabel,
+  productEmptyText,
   productLegendRows,
   rampColorAt,
   REFLECTIVITY_FALLBACK,
@@ -81,7 +83,7 @@ describe('buildProductLut', () => {
   });
 
   it('every product builds a 256-entry LUT with opaque colors above its first stop', () => {
-    for (const p of registry) {
+    for (const p of registry.filter((r) => !isCategorical(r))) {
       const lut = buildProductLut(p);
       const firstByte = Array.from({ length: 255 }, (_, i) => i + 1).find(
         (b) => (decodeByte(p.codec, b) ?? -Infinity) >= p.ramp[0].value,
@@ -89,6 +91,44 @@ describe('buildProductLut', () => {
       expect(firstByte).toBeDefined();
       expect(lut[firstByte! * 4 + 3]).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('categorical product (precipitation type)', () => {
+  const type = byId('preciptype');
+
+  it('is the only one, and its bytes are the codes', () => {
+    expect(registry.filter(isCategorical).map((p) => p.id)).toEqual(['preciptype']);
+    expect(isCategorical(null)).toBe(false);
+    for (const code of [1, 3, 6, 7, 10, 91, 96]) expect(decodeByte(type.codec, code)).toBe(code);
+  });
+
+  it('colors every code with its category, opaque, and nothing else', () => {
+    const lut = buildProductLut(type);
+    const colored = Array.from({ length: 256 }, (_, b) => b).filter((b) => lut[b * 4 + 3] > 0);
+    expect(colored).toEqual([1, 3, 6, 7, 10, 91, 96]);
+    const rgba = (b: number) => Array.from(lut.subarray(b * 4, b * 4 + 4));
+    expect(rgba(10)).toEqual(rgba(1));
+    expect(rgba(96)).toEqual(rgba(6));
+    expect(new Set([1, 3, 6, 7].map((b) => rgba(b).join())).size).toBe(4);
+    const snow = type.categories!.find((c) => c.label === 'Snow')!;
+    expect(rgba(3)).toEqual([snow.r, snow.g, snow.b, 255]);
+  });
+
+  it('reads out the name of the type', () => {
+    const text = (b: number | null) => formatProductValue(type, b);
+    expect([1, 10, 91].map(text)).toEqual(['Rain', 'Rain', 'Rain']);
+    expect([6, 96].map(text)).toEqual(['Convective rain', 'Convective rain']);
+    expect(text(3)).toBe('Snow');
+    expect(text(7)).toBe('Rain and hail');
+    expect(text(0)).toBe('None');
+    expect(text(null)).toBe('—');
+    expect(text(42)).toBe('Unknown type');
+  });
+
+  it('has a legend row per category and its own empty note', () => {
+    expect(productLegendRows(type).map((r) => r.label)).toEqual(['Rain', 'Convective rain', 'Snow', 'Rain and hail']);
+    expect(productEmptyText(type)).toBe('No precipitation in view');
   });
 });
 
@@ -144,6 +184,7 @@ describe('formatProductValue', () => {
       'Echo tops',
       'Rotation',
       'Rain 1h',
+      'Rain / snow',
     ]);
     expect(productChipLabel({ id: 'posh', label: 'POSH' })).toBe('POSH');
   });

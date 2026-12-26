@@ -11,7 +11,7 @@
  *  - vertical slice (when open): `RadarSectionPanel` on top of the bottom bar, its line on the map
  *  - Layers panel: bottom sheet on a phone, popover beside the column when wide
  * On wide screens (≥ 768 px) the bars keep a max width, anchored left.
- * Web keyboard: Space, ←/→, 1–6, L, Esc (`radarKeys.utils.ts`).
+ * Web keyboard: Space, ←/→, 1–7, L, Esc (`radarKeys.utils.ts`).
  *
  * Close returns to the dashboard (history back when there is one, so the web
  * Back button and this button behave the same; a bookmarked `/radar` replaces
@@ -56,6 +56,7 @@ import { useRadarViewStore } from './radarView.store';
 import { useRadarProductStore } from './radarProduct.store';
 import { productForUnits } from './radarLegendStrip.utils';
 import { holdRadarFrame, layerHeader, layerTitle, pictureMapPlace, pictureWindow, pinOverlay, sectionFooter } from './radarCapture';
+import { selectCoverage, useRadarCoverageStore } from './radarCoverage.store';
 import { pinInfo } from './radarPinInfo';
 import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
@@ -366,6 +367,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
                 units,
                 location,
                 warnings: selectVisibleWarnings(useWarningsStore.getState()),
+                coverage: selectCoverage(pin)(useRadarCoverageStore.getState()),
               }),
               pinCardMaxWidth,
             )

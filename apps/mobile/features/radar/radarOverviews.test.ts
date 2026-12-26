@@ -1,6 +1,8 @@
 /** RadarScene's overview loading: newest at once, the rest after the visible tiles, at most 3 at a time. */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { LinearFilter, NearestFilter } from 'three';
+
 import { RadarCamera } from './RadarCamera';
 import type { RadarProduct } from './radarProducts.utils';
 import type { TimestampEntry } from './types';
@@ -44,6 +46,9 @@ jest.mock('./decode', () => ({
 const { RadarScene, OVERVIEW_REST_MAX_WAIT_MS } = require('./RadarScene') as typeof import('./RadarScene');
 
 const MESH = { id: 'MESH', ramp: [], interpolate: 'none' } as unknown as RadarProduct;
+const TYPE = {
+  id: 'preciptype', ramp: [], interpolate: 'none', categories: [{ codes: [3], label: 'Snow', r: 0, g: 0, b: 255 }],
+} as unknown as RadarProduct;
 jest.mock('./radarProducts.utils', () => ({
   ...(jest.requireActual('./radarProducts.utils') as object),
   buildProductLut: () => new Uint8Array(256 * 4),
@@ -53,7 +58,7 @@ const time = (i: number) => `2026-12-12T00:${String(i).padStart(2, '0')}:00Z`;
 const frames = (from: number, to: number): TimestampEntry[] =>
   Array.from({ length: to - from + 1 }, (_, i) => ({
     timestamp: time(from + i),
-    products: { MESH: 1 },
+    products: { MESH: 1, preciptype: 1 },
   })) as unknown as TimestampEntry[];
 
 /** Let settled loads propagate (fake timers leave promises alone). */
@@ -205,6 +210,38 @@ describe('overviews no longer needed', () => {
     await finishTiles();
     expect(requested('MESH')).toHaveLength(4);
     expect(requested()).toEqual([time(9)]);
+  });
+
+  it('a categorical product gets nearest-filtered tiles and overviews, the others linear', async () => {
+    const made: { kind: string; filter: number }[] = [];
+    const record = (kind: string) => () => {
+      const holder = scene as unknown as Record<string, { _textures: Map<string, { t: { magFilter: number; minFilter: number } }> }>;
+      for (const e of holder[kind]._textures.values()) {
+        expect(e.t.minFilter).toBe(e.t.magFilter);
+        made.push({ kind, filter: e.t.magFilter });
+      }
+    };
+    const filtersFor = async (product: RadarProduct | null) => {
+      made.length = 0;
+      mockTiles.length = 0;
+      mockOverviews.length = 0;
+      scene.setProduct(product);
+      void scene.ensureTextures(9, 0);
+      await flush();
+      await finishTiles();
+      await finishOverviews();
+      record('_compositeCache')();
+      record('_overviewCache')();
+      expect(new Set(made.map((m) => m.kind)).size).toBe(2);
+      return [...new Set(made.map((m) => m.filter))];
+    };
+    scene.setTimestamps(frames(0, 9));
+    scene.updateVisibleTiles();
+    scene.setAnimation(9, 0, 0);
+    expect(await filtersFor(TYPE)).toEqual([NearestFilter]);
+    expect(await filtersFor(MESH)).toEqual([LinearFilter]);
+    expect(await filtersFor(TYPE)).toEqual([NearestFilter]);
+    expect(await filtersFor(null)).toEqual([LinearFilter]);
   });
 
   it('switching back at once loads again (an aborted prefetch is not done)', async () => {

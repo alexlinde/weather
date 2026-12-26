@@ -34,6 +34,13 @@ export async function loadTerrain(apiBase: string, query: string, signal?: Abort
   return Array.isArray(body.heights_m) ? (body.heights_m as number[]) : null;
 }
 
+export async function loadFreezing(apiBase: string, query: string, signal?: AbortSignal): Promise<(number | null)[] | null> {
+  const res = await fetch(`${apiBase}/api/radar/freezing-level?${query}`, { signal });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { heights_m?: unknown };
+  return Array.isArray(body.heights_m) ? (body.heights_m as (number | null)[]) : null;
+}
+
 export type SectionStatus = 'ready' | 'loading' | 'unavailable' | 'failed';
 
 export interface SectionView {
@@ -41,6 +48,8 @@ export interface SectionView {
   /** Slice to draw; while the line moves, the latest one that arrived (a moment behind the finger). */
   texels: SectionTexels | null;
   terrain: number[] | null;
+  /** Freezing level at the terrain's points (newest hourly analysis, whatever the frame); null while unknown. */
+  freezing: (number | null)[] | null;
   /** Highest echo in the loop's loaded frames, so the height scale holds still while it plays. */
   echoTopM: number;
 }
@@ -58,7 +67,7 @@ const LOOP_REQUESTS = 4;
 export const RETRY_MS = 5000;
 const RETRY_MAX_MS = 60_000;
 
-const EMPTY: SectionView = { status: 'loading', texels: null, terrain: null, echoTopM: 0 };
+const EMPTY: SectionView = { status: 'loading', texels: null, terrain: null, freezing: null, echoTopM: 0 };
 
 /**
  * Keeps the slices of one line. While the line is being dragged only the shown
@@ -74,9 +83,10 @@ export class SectionLoader {
   private _retryTimer: ReturnType<typeof setTimeout> | null = null;
   private _retryMs = RETRY_MS;
   private _terrain: number[] | null = null;
+  private _freezing: (number | null)[] | null = null;
   private _echoTop = 0;
   /** Drawn while the first slice of a changed line loads. */
-  private _last: Pick<SectionView, 'texels' | 'terrain' | 'echoTopM'> | null = null;
+  private _last: Omit<SectionView, 'status'> | null = null;
   private _abort = new AbortController();
   private _limiter = new RequestLimiter(LOOP_REQUESTS);
   private _dragBusy = false;
@@ -91,7 +101,7 @@ export class SectionLoader {
     if (this._disposed) return;
     // What is on screen now stays there until the changed line's first slice arrives.
     const shown = this.view();
-    if (shown.texels) this._last = { texels: shown.texels, terrain: shown.terrain, echoTopM: shown.echoTopM };
+    if (shown.texels) this._last = shown;
     this._target = target;
     if (!target) {
       this._reset('');
@@ -118,6 +128,7 @@ export class SectionLoader {
           texels: null,
           // The old line's ground only bridges the load: never keep it when this line's failed.
           terrain: this._terrain ?? (this._failed.has('terrain') ? null : (this._last?.terrain ?? null)),
+          freezing: this._freezing ?? (this._failed.has('freezing') ? null : (this._last?.freezing ?? null)),
           echoTopM: this._echoTop || (this._last?.echoTopM ?? 0),
         }
       : (this._last ?? EMPTY);
@@ -138,7 +149,7 @@ export class SectionLoader {
     const frame = t?.frames.find((f) => f.timestamp === timestamp);
     if (!t || t.dragging || !frame || lineQuery(t.line) !== this._query) return null;
     const texels = this._slices.get(frameKey(frame));
-    return texels ? { status: 'ready', texels, terrain: this._terrain, echoTopM: this._echoTop } : null;
+    return texels ? { status: 'ready', texels, terrain: this._terrain, freezing: this._freezing, echoTopM: this._echoTop } : null;
   }
 
   dispose(): void {
@@ -157,6 +168,7 @@ export class SectionLoader {
     this._clearRetry();
     this._retryMs = RETRY_MS;
     this._terrain = null;
+    this._freezing = null;
     this._echoTop = 0;
   }
 
@@ -165,6 +177,9 @@ export class SectionLoader {
     const query = this._query;
     if (!this._terrain) this._start('terrain', signal, true, () => loadTerrain(this._apiBase, query, signal), (h) => {
       this._terrain = h;
+    });
+    if (!this._freezing) this._start('freezing', signal, false, () => loadFreezing(this._apiBase, query, signal), (h) => {
+      this._freezing = h;
     });
     const newestFirst = target.frames.map((_, i) => target.frames.length - 1 - i);
     for (const i of [target.index, ...newestFirst]) {
@@ -232,12 +247,13 @@ export class SectionLoader {
         const want = `${query}|${frame ? frameKey(frame) : ''}`;
         if (want === loaded || !frame?.has_volume) return;
         loaded = want;
-        const [tex, terrain] = await Promise.all([
+        const [tex, terrain, freezing] = await Promise.all([
           loadSection(this._apiBase, frame, query).catch(() => null),
           loadTerrain(this._apiBase, query).catch(() => null),
+          loadFreezing(this._apiBase, query).catch(() => null),
         ]);
         if (tex && terrain && !this._disposed && this._target?.dragging) {
-          this._last = { texels: tex, terrain, echoTopM: Math.max(this._last?.echoTopM ?? 0, echoTopM(tex)) };
+          this._last = { texels: tex, terrain, freezing, echoTopM: Math.max(this._last?.echoTopM ?? 0, echoTopM(tex)) };
           this._onChange();
         }
       }

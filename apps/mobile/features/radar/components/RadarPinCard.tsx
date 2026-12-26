@@ -105,6 +105,11 @@ export function RadarPinCard({
           {info.distance}
         </DenseText>
       )}
+      {info.blind && (
+        <DenseText style={styles.sub} testID={`${testID}-blind`}>
+          {info.blind}
+        </DenseText>
+      )}
       {info.warnings.map((w, i) => (
         <View key={w.id} style={styles.warning} testID={`${testID}-warning-${i}`}>
           <View style={styles.warningRow}>

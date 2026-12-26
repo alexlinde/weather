@@ -126,7 +126,7 @@ Seed, warm and refresh are serialized by `_build_lock`, and refresh skips while 
 
 **ConusTiltCache (`cache.py`):**
 - Thread-safe LRU; key: timestamp → `{"grids": 8 sparse CSR | None, "composite": CSR, "meta", "products": {id: CSR}, "product_revs": {id: rev}}`
-- RAM per frame scales with the echo (CSR = 8 bytes per non-zero cell). Measured on an active day (2026-12-14, composite nnz ~3.4 M): **~145 MB per frame**: display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE 12, VIL 11, echo tops 7, rotation 0.8, MESH ~0). A quiet frame is ~19 MB.
+- RAM per frame scales with the echo (CSR = 8 bytes per non-zero cell). Measured on an active day (2026-12-14, composite nnz ~3.4 M): **~145 MB per frame**: display levels ~86 MB, composite ~26 MB, products ~33–45 MB (QPE 12, VIL 11, echo tops 7, rotation 0.8, MESH ~0; before `preciptype`, see *Products: Cost*). A quiet frame is ~19 MB.
 - Bounded by bytes (`TILT_CACHE_MB`, default 3072) and entries (`TILT_CACHE_SIZE`, default 30). The display levels are only read by the `atlas-raw` tiles of older app builds, so they are **lazy**: a freshly built frame is cached without them, a miss loads the composite and products only, and the atlas endpoint asks for `get(ts, with_grids=True)`. Over the byte budget, the display grids of the least recently used entries are dropped first, then whole entries; the entry being served is never evicted. So the 2D data of the animation window stays in memory (all 30 frames at the default budget, even at the ~87 MB per 2D frame of 2026-12-24).
 - `put` replaces the entry when a frame is rebuilt (a rebuilt frame keeps its products); `set_product` attaches or replaces one product; misses fall back to disk
 
@@ -147,7 +147,7 @@ MRMS data is extremely sparse: 95-99.3% of grid cells are NaN/sentinel after mas
 
 ## Products (`products.py`, `pipeline.sync_products`)
 
-Besides reflectivity, five MRMS products are served as 2D layers. They are 2D only: there is no 3D/volume representation.
+Besides reflectivity, six MRMS products are served as 2D layers. They are 2D only: there is no 3D/volume representation.
 
 | id | label | S3 product | align | native units (codec) | display | interpolation |
 |---|---|---|---|---|---|---|
@@ -157,6 +157,7 @@ Besides reflectivity, five MRMS products are served as 2D layers. They are 2D on
 | `echotop18` | Echo tops | `CONUS/EchoTop_18_00.50` | exact | km, 0–25.4 (scale 0.1) | kft | advect |
 | `rotation60` | Rotation (60 min) | `CONUS/RotationTrack60min_00.50` | nearest | 0.001 s⁻¹, 0.5–64 (scale 0.25) | 0.001 s⁻¹ | none |
 | `qpe1h` | Rain (1 h) | `CONUS/RadarOnly_QPE_01H_00.00` | nearest | mm, 0–127 (scale 0.5) | in | none |
+| `preciptype` | Rain / snow | `CONUS/PrecipFlag_00.00` | nearest | code (byte = code, *Categorical products*) | name | none |
 
 Rotation is the 60-minute track of max 0–2 km AGL azimuthal shear, an MRMS proxy for rotation; it is not velocity.
 
@@ -164,21 +165,42 @@ Rotation is the 60-minute track of max 0–2 km AGL azimuthal shear, an MRMS pro
 
 `backend/products.py` is the **single source of truth**: id, label, S3 product, alignment, native/display units and scale, readout decimals, `Codec`, interpolation mode, color-ramp stops (in native units) and legend ticks. `GET /api/radar/products` serves it (`public_registry()`, minus the internal S3, alignment and no-data fields) and the client builds everything from it: no ramp or codec is duplicated in the app, except the historical reflectivity path (`colors.ts`, kept bit-identical).
 
-- **Codec**: `byte 0` = no data, `byte 1..255` → `value = offset + (byte − 1) × scale`; encode is `clip(round((v − offset) / scale) + 1, 1, 255)`. Zero/NaN encode to 0. Reflectivity keeps its original encoder (`encode_dbz`, same bytes as before products existed), which the same formula decodes with offset −29.5 / scale 0.5. Every codec is monotonic, so max-pooled overviews of encoded bytes equal the encoding of the max value.
+- **Codec**: `byte 0` = no data, `byte 1..255` → `value = offset + (byte − 1) × scale`; encode is `clip(round((v − offset) / scale) + 1, 1, 255)`. Zero/NaN encode to 0. Reflectivity keeps its original encoder (`encode_dbz`, same bytes as before products existed), which the same formula decodes with offset −29.5 / scale 0.5. Every codec is monotonic, so max-pooled overviews of encoded bytes equal the encoding of the max value (categorical products are not max-pooled, see below).
 - **Ramps**: stops come from the AWIPS II colormaps (Unidata `awips2` mirror, `colormaps/mrms/*.cmap`, branch `unidata_23.4.3`) converted from the style rules' display-unit ranges back to native units; each product's `ramp_source` names its file. 256-entry maps are subsampled to band endpoints plus a few interior points. Colors interpolate linearly between stops, below the first stop is transparent, above the last clamps; band breaks are stop pairs a fraction of a unit apart.
+
+### Categorical products
+
+`preciptype` holds codes, not a quantity. A product with `categories` (codes, label, color; public in the registry, `null` for the others) is categorical: `ramp` and `legend` are empty, colors, legend swatches and readout names come from the categories.
+
+| category | codes (`PrecipFlag`) |
+|---|---|
+| Rain | 1 warm stratiform, 10 cool stratiform, 91 tropical / stratiform |
+| Convective rain | 6 convective, 96 tropical / convective |
+| Snow | 3 |
+| Rain and hail | 7 rain mixed with hail |
+
+`-3` (no coverage) and `0` (no precipitation) are both stored as nothing and read "None". NOAA derives the type from the radar and model temperatures; it has no class for sleet or freezing rain. The codec (offset 1, scale 1) makes byte = code. The grid is kept as uint8 codes, not floats.
+
+Codes must never be averaged or max-pooled into other codes (halfway between rain 1 and convective 6 is not snow 3):
+
+- **Tiles** sample the nearest grid cell, as for every product, so they only hold codes of the file.
+- **Overview** (`overview_from_codes`): a pixel is wet if any of its cells is, like the max-pooled overviews, so small showers stay visible. Its category is the **prevailing one among its wet cells**, and its byte the most common code of that category in the block. The maximum would have been an existing code too, but it favors whichever type has the higher number (one tropical cell, 96, would turn a block of snow, 3, into rain). Codes vote by category because rain has three of them and would otherwise lose to snow while covering more cells. A tie goes to the later category in the registry's order (rain, convective rain, snow, rain and hail). The cost of the majority rule: a hail core smaller than half its block shows as rain until the tiles load.
+- **Client**: nearest texture filtering for tiles and overviews (`dataFilter` in `RadarScene.ts`), and `interpolate: "none"`.
+
+The colors are our own: green rain, orange convective rain, blue snow, magenta rain and hail. They were picked by the smallest OKLab distance between any two and to dark and light map tones at 80 % opacity, for normal, protan, deutan and tritan vision (Machado); the green is dark because a lighter one comes too close to the blue and the orange for color-blind users.
 
 ### Stamp alignment
 
 Products are published as their own S3 files, not with the reflectivity volume, so each product's key is matched to a reflectivity frame stamp (`match_key`):
 
 - `exact` (MESH, VIL, echo tops carry the volume stamp): within ±15 s.
-- `nearest` (rotation, QPE are on their own even-minute cadence): the nearest key within ±60 s.
+- `nearest` (rotation, QPE, precipitation type are on their own even-minute cadence): the nearest key within ±60 s.
 
 The closest key wins (ties go to the earlier key); none in range means the product is not available for that frame yet. Each listing reaches back 2 min further than the lookback window so edge frames still find their key.
 
 ### Grids, sentinels, pooling
 
-All products end up as sparse CSR matrices on the reflectivity grid (0.01°, 3500×7000), **sparse zero = no data**. Products use `-3` (no coverage) and `-1` (no data) sentinels, so the reflectivity mask (`< -30`) is not used: each product has its own rule (`mask_nodata`: `<= -0.5` for MESH, `< 0` for VIL and echo tops and QPE, `< 0.5` for rotation) that sets those cells to 0. A real zero (no hail, no rain) is therefore stored as nothing and reads as "None".
+All products end up as sparse CSR matrices on the reflectivity grid (0.01°, 3500×7000), **sparse zero = no data**. Products use `-3` (no coverage) and `-1` (no data) sentinels, so the reflectivity mask (`< -30`) is not used: each product has its own rule (`mask_nodata`: `<= -0.5` for MESH, `< 0` for VIL and echo tops and QPE, `< 0.5` for rotation, `<= 0` for precipitation type) that sets those cells to 0. A real zero (no hail, no rain) is therefore stored as nothing and reads as "None".
 
 `RotationTrack60min` is published on a **0.005°** grid (7000×14000). It shares the outer edge (N 55.0 / W −130.0) with the 0.01° grid, so `pool_to_grid` takes the **2×2 max-pool** (fine rows/cols 2i, 2i+1 → coarse i; worst rotation in the cell) after masking. Any other mismatched grid is rejected (`same_grid`) and the product is not attached.
 
@@ -186,7 +208,7 @@ All products end up as sparse CSR matrices on the reflectivity grid (0.01°, 350
 
 `sync_products(lookback_s, offline, blocking, timestamps)` runs after frames are published, never inside `_build_lock`, so products never delay a frame:
 
-1. List each product's keys since the lookback (5 listings, concurrent; offline: the raw product cache).
+1. List each product's keys since the lookback (6 listings, concurrent; offline: the raw product cache).
 2. For each published frame (newest first) and product, `match_key` picks a candidate and `decide_product_action(state, candidate, age_s)` returns `fetch` (new key, or a different key than the attached one), `skip`, `wait` (no key yet, frame younger than `COMPLETE_TIMEOUT_S`) or `fail`.
 3. Fetch jobs run on 6 workers (`PRODUCT_WORKERS`). A decode takes one slot of the shared decode semaphore (`DECODE_CONCURRENCY = 3`); the 0.005° rotation decode takes **all** slots (`_all_decode_slots`, serialised by its own lock so two exclusive decoders cannot deadlock) because its dense decode peaks at ~1.5 GB, and releases them after pooling.
 4. `_attach_product` writes `products/{id}.npz` atomically, then `meta.json`, bumps only **that product's rev** (`max(now_ms, previous + 1)`), updates the frame in the LRU (`set_product`) and drops only that product's tile and overview entries. Frame rev, other products and reflectivity tiles are untouched.
@@ -202,7 +224,7 @@ All products end up as sparse CSR matrices on the reflectivity grid (0.01°, 350
 
 ### Storage
 
-- `data/tilt_grids/{ts}/products/{id}.npz`: the product CSR in native units (float), one per attached product; removed with the frame.
+- `data/tilt_grids/{ts}/products/{id}.npz`: the product CSR in native units (float; uint8 codes for a categorical product), one per attached product; removed with the frame.
 - `meta.json` → `products`: `{id: {"key": s3_key | null, "rev": ms_epoch, "failed": [s3_keys]}}`. `key: null` means never appeared (given up); `failed` lists keys that did not decode. A rebuild of the frame keeps this field.
 - Raw files: `data/raw/{S3 product name}/` (see *On-disk*).
 
@@ -214,6 +236,8 @@ Measured on a local 10-frame seed (2026-12-09, active weather):
 - Peak RSS 1.74 GB while building frames, **2.22 GB while attaching products**: the rotation decode is the peak (~1.5 GB for the decoder alone, while holding every decode slot).
 - RAM ~22 MB per cached frame for the products (VIL 8.7, QPE 8.6, echo tops 4.6, rotation 0.5, MESH ~0).
 - Disk: +2.0 MB per frame for `products/*.npz`, ~2.3 MB per frame of raw product files.
+
+These figures are for the five products without `preciptype`, which adds (M-series laptop, files of 2026-01-08, 05-20 and 12-26, 0.7–1.0 M wet cells): ~0.15 s decode and ~0.03 s to write, 3.4–5.2 MB RAM, 0.17–0.25 MB `.npz`, 0.16–0.26 MB raw file (shared with the nowcast, which fetches the same one). Its overviews take 21–29 ms (factor 4) and 9–13 ms (factor 8) with gzip, 15–28 KB and 5–10 KB. It takes one decode slot like the other 0.01° products and doesn't raise the peak.
 
 ## Tile Rendering (`tiles.py`)
 
@@ -228,8 +252,10 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
 | `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | radar screen's vertical slice |
-| `/api/radar/terrain?lat1=&lon1=&lat2=&lon2=` | JSON: ground height along the same line | not used by the app yet |
-| `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks | client LUTs, legend, readout |
+| `/api/radar/terrain?lat1=&lon1=&lat2=&lon2=` | JSON: ground height along the same line | slice |
+| `/api/radar/freezing-level?lat1=&lon1=&lat2=&lon2=` | JSON: 0 °C height along the same line | slice |
+| `/api/radar/coverage?lat=&lon=` | JSON: the layer above a point no radar sees | pin card (the nowcast carries the same object) |
+| `/api/radar/products` | product registry: codec, units, ramp stops, legend ticks, categories | client LUTs, legend, readout |
 
 `product-raw` and `overview-raw` return 404 for an unknown product or a frame without it. `/api/radar/timestamps` lists, per frame, the attached products as `products: {id: rev}`; the client appends `?v={rev}` with that product's rev (the frame rev for reflectivity). A missing id means the product is not available for that frame.
 
@@ -239,7 +265,7 @@ Render cost: composite ~5 ms per z4 tile (~1 ms at z5+); atlas ~30 ms per z4 til
 
 ### Overview (low-resolution full-CONUS composite)
 
-`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~20 ms at 4 M cells). It uses the same uint8 encoding as the tiles (the product's codec for `?product=`) and is cached per `(ts, product, rev, factor)`.
+`overview_from_composite()` block-reduces the frame's 3500×7000 composite with **max pooling** (not mean, so cores keep their peak dBZ at low zoom), working directly on the CSR non-zeros (~20 ms at 4 M cells). A categorical product takes the prevailing category instead (*Categorical products*). It uses the same uint8 encoding as the tiles (the product's codec for `?product=`) and is cached per `(ts, product, rev, factor)`.
 
 The client requests the whole loop's overviews (~29) at once on open, so the reflectivity ones are pre-rendered (both factors, ~10 MB for 30 frames; other products on demand). They are stored gzipped (level 6) and sent as is with `Content-Encoding: gzip`, or decompressed for a client that doesn't accept gzip. Concurrent identical misses render once (`overview_lock`).
 
@@ -269,6 +295,10 @@ Cost (storm complex of 2026-12-08, M-series laptop): 20–50 ms per tile from z3
 
 **Terrain** (`terrain.py`). `GET /api/radar/terrain?lat1=&lon1=&lat2=&lon2=` returns `heights_m`, the ground height above sea level at the same points as the slice's columns (one request per line: it doesn't change with the frame). `backend/terrain_conus.png` (4.4 MB, ~25 MB in RAM once used) holds the mean height of each 0.01° cell in 20 m steps, so peaks and valleys narrower than ~1 km are smoothed. Built once by `scripts/build_terrain.py` from the zoom-8 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS. Alignment check against MRMS: of the cells more than 300 m underground at 1–3 km, at most 0.06 % are marked as covered by radar; with the terrain shifted by 0.15° it is 1–10 % at 2–3 km. Attribution (to be shown in the app's help with the slice): 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1 courtesy of NOAA; contains information licensed under the Open Government Licence – Canada; INEGI, Continental relief, 2016.
 
+**Freezing level** (`freezing.py`). `GET /api/radar/freezing-level`, same line parameters, returns `valid` and `heights_m` (metres MSL, null = unknown) at the slice's columns, from MRMS `Model_0degC_Height_00.50`: hourly, published ~85 min after its valid time (~390 KB). Every 5th cell is kept (~2 MB). It is looked for every 10 min, after a frame and on use, in the background; older than 6 h counts as none (503; the slice is then drawn without it). It can lie below the ground.
+
+**What radar can't see** (`coverage.py`). `GET /api/radar/coverage?lat=&lon=` gives `ground_m`, `lowest_m` (lowest level a radar covers in the newest frame with a volume), `gap_m` between them, `freezing_m` and `may_miss_precip`; the nowcast has the same object as `coverage` (null when unknown). On a winter frame the median gap over land is ~740 m (2,400 ft), ~1,260 m west of 105° W; 2 % of land has no coverage at all. So a gap alone is no reason to doubt a dry forecast. `may_miss_precip` is true when nothing covers the point, when the gap is ≥ 2 km, or when it is ≥ 600 m and the lowest covered level is above the freezing level: radar then sees only snow-cloud air, and shallow snow can stay under it. Thresholds are judgement, not verified against observations. App: the pin card names the gap from 600 m where reflectivity or rain / snow has nothing; the nowcast line says "Radar blind in lowest 3,100 ft, no echo above" when it is dry and `may_miss_precip`. The nowcast's numbers are unchanged.
+
 App side: apps/mobile/CLAUDE.md (Vertical slice). Other uses of the volume: `docs/PLAN-cross-section.md`.
 
 ## Frontend Texture Management
@@ -285,15 +315,15 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 ### Product rendering
 
 - **Registry and selection**: `radarProduct.store.ts` loads `/api/radar/products` once (session only) and persists only the selected product id (`weather.radar.product`); an id the server no longer offers falls back to reflectivity. `radarProducts.utils.ts` holds the pure helpers (codec decode, ramp colors, legend rows, readout formatting).
-- **LUT path**: reflectivity keeps its original `colorize()` shader path. Any other product is colored by `u_productMode`: `buildProductLut` makes a 256×1 RGBA table (entry b = ramp color at the codec value of byte b; byte 0 transparent) uploaded as a nearest-filtered texture, and the composite shader looks up the nearest byte, so hard ramp steps stay hard. Alpha = LUT alpha × the opacity slider.
-- **Interpolation**: products with `interpolate: "advect"` (MESH, VIL, echo tops) use the same motion-advected blend between frames as reflectivity; `"none"` (rotation, QPE) shows frame A only, with no advection or blend.
-- **2D only**: picking a product while in 3D/volume switches to composite; switching to 3D/volume resets the product to reflectivity. The echo filter presets (Layers panel) apply to reflectivity only; the legend lists the registry's ticks for other products and keeps the NWS dBZ bands for reflectivity.
+- **LUT path**: reflectivity keeps its original `colorize()` shader path. Any other product is colored by `u_productMode`: `buildProductLut` makes a 256×1 RGBA table (entry b = ramp color at the codec value of byte b, or its category's color; byte 0 transparent) uploaded as a nearest-filtered texture, and the composite shader looks up the nearest byte, so hard ramp steps stay hard. Alpha = LUT alpha × the opacity slider.
+- **Interpolation**: products with `interpolate: "advect"` (MESH, VIL, echo tops) use the same motion-advected blend between frames as reflectivity; `"none"` (rotation, QPE, precipitation type) shows frame A only, with no advection or blend.
+- **2D only**: picking a product while in 3D/volume switches to composite; switching to 3D/volume resets the product to reflectivity. The echo filter presets (Layers panel) apply to reflectivity only; the legend lists the registry's ticks (or a labeled swatch per category) for other products and keeps the NWS dBZ bands for reflectivity.
 
 ### Tap readout
 
 A tap drops a pin and a 350 ms long-press followed by a drag moves it (`RadarGestureController.ts`, fed by one RNGH manual gesture in `useRadarGestures.ts`; on the radar screen a single tap waits 350 ms for a double tap); on web a hover bar follows the pointer. On the radar screen the pin card adds Center and Clear actions. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
 
-The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. In 3D / volume, where no composite tile is loaded, it is the strongest of the 20 levels of the 3D tile there (`TileTextureCache.sampleAt`): the same quantity, though an echo peaking between two of those levels can read lower than in 2D.
+The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in", or the category's name ("Snow"); byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. In 3D / volume, where no composite tile is loaded, it is the strongest of the 20 levels of the 3D tile there (`TileTextureCache.sampleAt`): the same quantity, though an echo peaking between two of those levels can read lower than in 2D.
 
 ### Tile cache sizing (`tileCacheTarget` in `radar.utils.ts`)
 
@@ -501,7 +531,7 @@ The `/timestamps` API exposes per frame: `native_levels` / `total_levels` (e.g. 
 1. **Motion.** `motion.compute_motion_field` (the same function as the animation fields) is rerun from frames ~10, 20 and 30 min before the newest frame (older frame accepted within +/-3 min) to the newest one. Each field is converted to px/min using its own interval, then combined with confidence-weighted Gaussian smoothing (sigma 1 block); blocks with no echo are filled from neighbours (sigma 4), then a wide-area mean. Built once per frame, under a pipeline decode slot (four dense CONUS composites, ~400 MB transient).
 2. **Trajectory.** From the point, trace upstream through the motion field in 1-minute midpoint steps, resampling the field each step so curved flow bends the path.
 3. **Neighbourhood.** Sample a disc around the upstream point of radius 2 + 0.3 * t km (max 20 km); representative dBZ = 75th percentile of the disc (no echo counts as dry); probability = fraction of the disc at or above 20 dBZ (15 dBZ for snow).
-4. **Precip type.** `PrecipFlag_00.00` is fetched in `nowcast.py` (own one-entry cache, not in the product registry) and sampled along the trajectory (5 km radius, near-term leads only).
+4. **Precip type.** `PrecipFlag_00.00` is fetched in `nowcast.py` (own one-entry cache, apart from the `preciptype` layer; they share the raw file) and sampled along the trajectory (5 km radius, near-term leads only).
 
 **Warm-up.** `warm()` builds the model and fetches PrecipFlag in a background thread as soon as a seed or refresh has built frames, so requests find both ready. Until the new frame is ready (a few seconds), requests get the previous frame's nowcast (`_ready`, at most `HANDOVER_MAX_S` = 5 min older); with no previous one (after a start) or after a failed warm-up they compute on the same locks themselves. If PrecipFlag isn't published yet it looks again every `FLAG_RETRY_S` (60 s), up to 3 tries, while the frame is the newest.
 

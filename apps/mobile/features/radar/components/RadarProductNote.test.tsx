@@ -24,6 +24,12 @@ describe('RadarProductNote', () => {
     expect(screen.queryByTestId('radar-product-note')).toBeNull();
   });
 
+  it('names precipitation for the type layer', async () => {
+    const type = products.find((p) => p.id === 'preciptype')!;
+    await render(<RadarProductNote controller={ctl('empty')} frameIndex={0} product={type} />);
+    expect(screen.getByTestId('radar-product-note').props.children).toBe('No precipitation in view');
+  });
+
   it('never shows for reflectivity', async () => {
     await render(<RadarProductNote controller={ctl('empty')} frameIndex={0} product={refl} />);
     expect(screen.queryByTestId('radar-product-note')).toBeNull();

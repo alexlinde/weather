@@ -61,7 +61,7 @@ import {
   type TileKind,
 } from './radar.utils';
 import type { RadarCamera } from './RadarCamera';
-import { buildProductLut, REFLECTIVITY, type ProductId, type RadarProduct } from './radarProducts.utils';
+import { buildProductLut, isCategorical, REFLECTIVITY, type ProductId, type RadarProduct } from './radarProducts.utils';
 import { RADAR_FRAG, RADAR_VERT, VOLUME_FRAG, VOLUME_VERT } from './shaders';
 import type { TileCoord, TimestampEntry, ViewMode } from './types';
 import { RequestLimiter } from './requestLimiter';
@@ -185,6 +185,11 @@ function arrayHasData(data: ArrayLike<number>): boolean {
   return any;
 }
 
+/** Codes must not blend into other codes: nearest texel for a categorical product, else linear. */
+function dataFilter(categorical: boolean): THREE.MagnificationTextureFilter {
+  return categorical ? THREE.NearestFilter : THREE.LinearFilter;
+}
+
 export class TileTextureCache {
   private _textures = new Map<string, TileEntry>();
   private _loading = new Map<string, Promise<THREE.DataTexture | null>>();
@@ -194,6 +199,7 @@ export class TileTextureCache {
   private _bytes = 0;
   /** 2D product the composite-kind cache holds (atlas: always reflectivity). */
   private _product: ProductId = REFLECTIVITY;
+  private _filter: THREE.MagnificationTextureFilter = THREE.LinearFilter;
 
   constructor(
     private _opts: {
@@ -265,10 +271,11 @@ export class TileTextureCache {
     return this._product;
   }
 
-  /** Switch the product this cache holds; drops the previous product's tiles. */
-  setProduct(product: ProductId): void {
+  /** Switch the product this cache holds; drops the previous product's tiles. `categorical`: its bytes are codes. */
+  setProduct(product: ProductId, categorical = false): void {
     if (this._opts.kind !== 'composite' || product === this._product) return;
     this._product = product;
+    this._filter = dataFilter(categorical);
     this.clear();
   }
 
@@ -397,8 +404,8 @@ export class TileTextureCache {
         ? { data, width: ATLAS_WIDTH, height: COMPOSITE_HEIGHT }
         : atlasLayout(data, this._opts.maxTextureSize?.() ?? Infinity);
     const tex = new THREE.DataTexture(layout.data, layout.width, layout.height, THREE.RedFormat, THREE.UnsignedByteType);
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = this._filter;
+    tex.minFilter = this._filter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.generateMipmaps = false;
@@ -558,6 +565,7 @@ class OverviewTextureCache {
   /** Queued and in-flight loads. */
   private _loading = new Map<string, OverviewLoad>();
   private _product: ProductId = REFLECTIVITY;
+  private _filter: THREE.MagnificationTextureFilter = THREE.LinearFilter;
   private _limiter = new RequestLimiter(MAX_OVERVIEW_REQUESTS);
 
   constructor(
@@ -573,10 +581,11 @@ class OverviewTextureCache {
     }
   }
 
-  /** Switch product; drops the previous product's overviews. */
-  setProduct(product: ProductId): void {
+  /** Switch product; drops the previous product's overviews. `categorical`: its bytes are codes. */
+  setProduct(product: ProductId, categorical = false): void {
     if (product === this._product) return;
     this._product = product;
+    this._filter = dataFilter(categorical);
     this.clear();
   }
 
@@ -655,8 +664,8 @@ class OverviewTextureCache {
     // Aborted: product switch, frame out of the loop, disposed.
     if (!o || signal.aborted) return null;
     const tex = new THREE.DataTexture(o.data, o.width, o.height, THREE.RedFormat, THREE.UnsignedByteType);
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = this._filter;
+    tex.minFilter = this._filter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.generateMipmaps = false;
@@ -998,9 +1007,10 @@ export class RadarScene {
     this._product = next;
     this._productLutTex?.dispose();
     this._productLutTex = next ? this._buildProductLutTexture(next) : null;
-    this._compositeCache.setProduct(this.productId);
+    const categorical = isCategorical(next);
+    this._compositeCache.setProduct(this.productId, categorical);
     this._cancelOverviewPrefetch();
-    this._overviewCache.setProduct(this.productId);
+    this._overviewCache.setProduct(this.productId, categorical);
     // Fresh meshes: the old ones still reference the previous product's tiles.
     this._clearMeshes();
     this._rebuildMeshes();

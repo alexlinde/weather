@@ -21,6 +21,7 @@ from backend.tiles import (
     TileCache,
     composite_tile_cache,
     overview_cache,
+    overview_from_codes,
     overview_from_composite,
     render_composite_raw,
     render_product_raw,
@@ -43,7 +44,7 @@ def _pkey(product: P.Product, stamp: str) -> str:
 
 def test_registry_ids_and_public_shape():
     ids = [p["id"] for p in P.public_registry()]
-    assert ids == ["reflectivity", "mesh", "vil", "echotop18", "rotation60", "qpe1h"]
+    assert ids == ["reflectivity", "mesh", "vil", "echotop18", "rotation60", "qpe1h", "preciptype"]
     for entry in P.public_registry():
         assert "s3_product" not in entry and "align" not in entry and "nodata_value" not in entry
         vals = [s["value"] for s in entry["ramp"]]
@@ -53,6 +54,30 @@ def test_registry_ids_and_public_shape():
     assert P.PRODUCTS["qpe1h"].interpolate == "none"
     assert P.PRODUCTS["rotation60"].resolution_deg == 0.005
 
+
+KNOWN_CODES = {1, 3, 6, 7, 10, 91, 96}
+
+
+def test_categorical_registry_entry():
+    public = {p["id"]: p for p in P.public_registry()}
+    assert [pid for pid, p in public.items() if p["categories"]] == ["preciptype"]
+    assert public["mesh"]["categories"] is None
+    entry = public["preciptype"]
+    assert entry["interpolate"] == "none" and entry["ramp"] == entry["legend"] == []
+    by_label = {c["label"]: c["codes"] for c in entry["categories"]}
+    assert by_label == {"Rain": [1, 10, 91], "Convective rain": [6, 96], "Snow": [3], "Rain and hail": [7]}
+    snow = next(c for c in entry["categories"] if c["label"] == "Snow")
+    assert snow["b"] > snow["r"] and snow["b"] > snow["g"]
+
+
+def test_preciptype_bytes_are_the_codes():
+    p = P.PRODUCTS["preciptype"]
+    assert {c for cat in p.categories for c in cat.codes} == KNOWN_CODES
+    grid = np.array([[-3.0, 0.0, 1.0, 3.0, 6.0, 7.0, 10.0, 91.0, 96.0]], np.float32)
+    p.mask_nodata(grid)
+    expected = [0, 0, 1, 3, 6, 7, 10, 91, 96]
+    assert p.codec.encode(grid)[0].tolist() == expected
+    assert p.codec.encode(grid.astype(np.uint8))[0].tolist() == expected
 
 def _js_round(x: float) -> int:
     return math.floor(x + 0.5)  # JavaScript Math.round
@@ -475,6 +500,17 @@ def test_decode_product_pools_rotation_and_holds_all_slots(monkeypatch):
     assert pipeline._decode_product(P.PRODUCTS["mesh"], "k", REFL_MD) is None
 
 
+def test_decode_product_stores_codes_as_bytes(monkeypatch):
+    raw = np.array([[-3, 0, 1, 3, 6, 7], [10, 91, 96, 0, -3, 1], [0] * 6, [3] * 6], np.float32)
+    monkeypatch.setattr(pipeline, "fetch_raw", lambda k, allow_download=True: b"x")
+    monkeypatch.setattr(pipeline.gzip, "decompress", lambda b: b)
+    monkeypatch.setattr(pipeline, "decode_grib2", lambda b: (dict(REFL_MD), raw.copy()))
+    out = pipeline._decode_product(P.PRODUCTS["preciptype"], "k", REFL_MD)
+    assert out.dtype == np.uint8
+    np.testing.assert_array_equal(out.toarray(), np.maximum(raw, 0))
+    assert pipeline._decode_product(P.PRODUCTS["vil"], "k", REFL_MD).dtype == np.float32
+
+
 # ── Empty-body retry ─────────────────────────────────────────────────────────
 
 
@@ -511,6 +547,19 @@ def test_fetch_raw_retries_empty_body_and_never_caches_it(tmp_path, monkeypatch)
     disk_cache.put(key2, b"")       # an empty cached file is treated as a miss
     bodies[:] = [b"ok"]
     assert mrms.fetch_raw(key2) == b"ok"
+
+
+def test_concurrent_puts_of_one_raw_file(tmp_path, monkeypatch):
+    # The nowcast and the preciptype layer download the same PrecipFlag file, often at once.
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(disk_cache, "RAW_DIR", tmp_path / "raw")
+    key = _pkey(P.PRODUCTS["preciptype"], "20261225-120000")
+    body = b"x" * 200_000
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: disk_cache.put(key, body), range(64)))
+    assert disk_cache.get(key) == body
+    assert len(list((tmp_path / "raw").rglob("*.*"))) == 2  # the product folder and the file: no temp left
 
 
 # ── Tiles and endpoints ──────────────────────────────────────────────────────
@@ -594,6 +643,25 @@ def test_overview_per_product(monkeypatch):
     assert default == overview_from_composite(entry["composite"], 8).tobytes()
     assert c.get("/api/radar/overview-raw/t.bin?product=vil").status_code == 404
     assert c.get("/api/radar/overview-raw/t.bin?product=nope").status_code == 404
+
+
+def test_categorical_product_endpoints_return_only_codes(monkeypatch):
+    entry = _entry_with_products()
+    rng = np.random.default_rng(3)
+    codes = rng.choice([0, *sorted(KNOWN_CODES)], size=(350, 700)).astype(np.uint8)
+    entry["products"] = {"preciptype": sp.csr_matrix(codes)}
+    entry["product_revs"] = {"preciptype": 9}
+    c = _client(monkeypatch, entry)
+    tile = np.frombuffer(c.get("/api/radar/product-raw/preciptype/t/4/3/6.bin").content, np.uint8)
+    assert set(tile.tolist()) == {0} | KNOWN_CODES
+    r = c.get("/api/radar/overview-raw/t.bin?factor=4&product=preciptype")
+    np.testing.assert_array_equal(
+        np.frombuffer(r.content, np.uint8).reshape(int(r.headers["x-height"]), -1),
+        overview_from_codes(entry["products"]["preciptype"], 4, P.PRECIPTYPE.codec, P.PRECIPTYPE.categories),
+    )
+    prods = c.get("/api/radar/products").json()["products"]
+    assert prods[-1]["categories"][2] == {"codes": [3], "label": "Snow", "r": 56, "g": 114, "b": 250}
+    assert prods[0]["categories"] is None
 
 
 def test_timestamps_include_products(frames_dir, monkeypatch):

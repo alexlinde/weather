@@ -9,6 +9,7 @@ import {
   barOpacity,
   hasPrecip,
   intensityColor,
+  nowcastSummary,
   precipTypeSuffix,
   tickLabel,
   tickMinutes,
@@ -184,7 +185,7 @@ export function NowcastCard({ locationId, lat, lon, units = 'e', fill = false, t
         </View>
         {data ? (
           <DenseText className="flex-1 text-label text-text-1" numberOfLines={1} testID="nowcast-summary">
-            {data.summary}
+            {nowcastSummary(data, units)}
             {typeLabel ? (
               <DenseText className="text-precip" testID="nowcast-precip-type">{` · ${typeLabel}`}</DenseText>
             ) : null}

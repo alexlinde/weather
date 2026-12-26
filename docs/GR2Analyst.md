@@ -17,10 +17,10 @@ Data sources checked live that day (public buckets, no key).
 | **Single-radar data: velocity, storm-relative velocity, dual-pol (CC, ZDR, KDP), lowest tilt at full resolution** | Level III `unidata-nexrad-level3` (`RGX_N0G_…` velocity 33 KB, `RGX_N0B_…` reflectivity 91 KB, ~3 min old); Level II `unidata-nexrad-level2` (~4 MB a volume) | L | The defining gap: rotation, wind, debris. Needs a radar-site picker, a polar renderer and a new decoder. Level III first: small files, already dealiased. |
 | **SPC outlooks, watches, discussions; storm reports; storm cells with tracks and arrival times** | NOAA only | L, in phases | Fully designed, nothing built: `PLAN-storm-features.md`. Little to test against before spring. |
 | **Lightning** | GOES GLM, `noaa-goes19` `GLM-L2-LCFA` (a ~340 KB NetCDF every 20 s); MRMS `LightningProbabilityNext30min` / `60min` | M | GLM locates flashes to ~10 km, not strike points. |
-| **Low-level radar and blind spots** | our `volume.bin` + terrain; MRMS `SeamlessHSR` | S–M | `PLAN-cross-section.md`, items 3 and 4. |
-| **Freezing level on the slice** | MRMS `Model_0degC_Height` | S | -20 °C needs a model sounding. |
+| **Low-level radar** (what falls near the ground) | our `volume.bin` + terrain; MRMS `SeamlessHSR` | M | `PLAN-cross-section.md`, item 4. Blind spots are marked (pin card, nowcast, slice). |
+| **-20 °C level on the slice** (hail growth) | a model sounding | S–M | The freezing level is there. |
 | **Past events** | `noaa-mrms-pds`, NEXRAD buckets | M–L | We keep about an hour. |
-| **Ruler, range rings, county lines, precipitation-type layer** | client; county shapes; `PrecipFlag` (already fetched for the nowcast) | S each | The slice line already shows length and direction. |
+| **Ruler, range rings, county lines** | client; county shapes | S each | The slice line already shows length and direction. |
 
 ## Recommended features, in priority order
 
@@ -38,7 +38,7 @@ GR2Analyst's readout bar is always visible at the bottom of the screen, showing 
 
 ### 2. Derived products: VIL and Echo Tops — IMPLEMENTED (as MRMS products)
 
-**Implemented without any GPU computation:** MRMS publishes `VIL`, `EchoTop_18`, `MESH`, `RotationTrack60min` and `RadarOnly_QPE_01H` itself, so they are fetched and served as 2D layers (see `MRMS.md` → *Products*), not derived from our 33 levels. Rotation tracks are an MRMS proxy for rotation (max 0–2 km azimuthal shear); true velocity still needs NEXRAD Level II/III. The GPU/backend-derived designs below were not used and are kept for reference only.
+**Implemented without any GPU computation:** MRMS publishes `VIL`, `EchoTop_18`, `MESH`, `RotationTrack60min`, `RadarOnly_QPE_01H` and `PrecipFlag` (rain / snow type) itself, so they are fetched and served as 2D layers (see `MRMS.md` → *Products*), not derived from our 33 levels. Rotation tracks are an MRMS proxy for rotation (max 0–2 km azimuthal shear); true velocity still needs NEXRAD Level II/III. The GPU/backend-derived designs below were not used and are kept for reference only.
 
 GR2Analyst displays VIL (Vertically Integrated Liquid) and Echo Tops alongside reflectivity. These are the primary tools for assessing storm severity without dual-pol data:
 

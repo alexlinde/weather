@@ -1,17 +1,20 @@
 /** What the pin card says about its point, read from the frame being shown. */
 import { alertColor, formatUntil, warningDetails, warningsAtPoint, type WarningPolygon } from '../alerts/alerts.utils';
 import type { SavedLocation } from '../locations/locations.store';
-import { formatDistance, type Units } from '../weather/weather.utils';
+import type { RadarCoverage } from '@weather-cloud/shared';
+import { formatDistance, formatHeight, type Units } from '../weather/weather.utils';
 import type { LngLat } from './mercator';
 import { compassLabel, formatCoord, haversineMi, initialBearingDeg } from './radar.utils';
 import type { RadarController } from './RadarController';
-import { formatProductValue, REFLECTIVITY, REFLECTIVITY_FALLBACK, type RadarProduct } from './radarProducts.utils';
+import { formatProductValue, REFLECTIVITY, type ProductId, REFLECTIVITY_FALLBACK, type RadarProduct } from './radarProducts.utils';
 
 export interface PinInfo {
   value: string;
   coords: string;
   /** "12.3 mi NE of Home"; null without a located place. */
   distance: string | null;
+  /** Where reflectivity or rain / snow has nothing: the layer radar can't see, "Radar can't see the lowest 3,100 ft"; null when it sees nearly all. */
+  blind: string | null;
   warnings: { id: string; color: string; title: string; details: string }[];
 }
 
@@ -33,11 +36,28 @@ export function valueText(
   return formatProductValue(product, s.byte);
 }
 
+/** A thinner blind layer is not worth a line. */
+const BLIND_NOTE_M = 600;
+/** Layers whose empty places read as "nothing is falling here". */
+const BLIND_NOTE_PRODUCTS: readonly ProductId[] = [REFLECTIVITY, 'preciptype'];
+
+/** The note about radar's blind layer at a point. */
+export function blindNote(coverage: RadarCoverage | null | undefined, units: Units): string | null {
+  if (!coverage) return null;
+  if (coverage.gap_m === null) return 'No radar covers this spot';
+  return coverage.gap_m >= BLIND_NOTE_M ? `Radar can't see the lowest ${formatHeight(coverage.gap_m, units)}` : null;
+}
+
 export function pinInfo(
   controller: RadarController,
   products: RadarProduct[] | null | undefined,
   pin: LngLat,
-  ctx: { units: Units; location: SavedLocation | undefined; warnings: readonly WarningPolygon[] },
+  ctx: {
+    units: Units;
+    location: SavedLocation | undefined;
+    warnings: readonly WarningPolygon[];
+    coverage?: RadarCoverage | null;
+  },
 ): PinInfo {
   const { units, location } = ctx;
   let distance: string | null = null;
@@ -46,8 +66,11 @@ export function pinInfo(
     const bearing = compassLabel(initialBearingDeg(location.lat, location.lon, pin.lat, pin.lng));
     distance = `${formatDistance(miles, units)} ${bearing} of ${location.name}`;
   }
+  const sample = controller.sampleAt(pin.lng, pin.lat);
+  const nothingFalls = sample?.byte === 0 && BLIND_NOTE_PRODUCTS.includes(sample.product);
   return {
     value: valueText(controller, products, pin.lng, pin.lat),
+    blind: nothingFalls ? blindNote(ctx.coverage, units) : null,
     coords: formatCoord(pin.lat, pin.lng, controller.camera.zoom),
     distance,
     warnings: warningsAtPoint(ctx.warnings, pin.lng, pin.lat).map((w) => {

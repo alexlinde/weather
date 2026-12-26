@@ -1,4 +1,4 @@
-"""Low-resolution overview: max pooling, bounds, endpoint."""
+"""Low-resolution overview: max pooling, prevailing category, bounds, endpoint."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pytest
 import scipy.sparse as sp
 from fastapi.testclient import TestClient
 
-from backend.tiles import _dbz_to_uint8, overview_bounds, overview_from_composite
+from backend.tiles import _dbz_to_uint8, overview_bounds, overview_from_codes, overview_from_composite
 
 
 def _reference(dense: np.ndarray, f: int) -> np.ndarray:
@@ -109,6 +109,48 @@ def test_flat_max_pool_is_byte_identical_to_the_original(f, product):
     wide = grid.copy()                            # 64-bit CSR indices
     wide.indices, wide.indptr = wide.indices.astype(np.int64), wide.indptr.astype(np.int64)
     assert overview_from_composite(wide, f, codec).tobytes() == out.tobytes()
+
+
+# ── Categorical products ─────────────────────────────────────────────────────
+
+
+def _codes_overview(block: np.ndarray, f: int = 4) -> np.ndarray:
+    from backend.products import PRECIPTYPE as p
+
+    return overview_from_codes(sp.csr_matrix(np.asarray(block, np.uint8)), f, p.codec, p.categories)
+
+
+def _block(*counts: tuple[int, int]) -> np.ndarray:
+    """A 4 × 4 block with *n* cells of each code, the rest dry."""
+    cells = [code for code, n in counts for _ in range(n)]
+    return np.array(cells + [0] * (16 - len(cells))).reshape(4, 4)
+
+
+@pytest.mark.parametrize("counts, expected", [
+    ([(3, 9), (96, 7)], 3),                 # the majority, not the highest code
+    ([(1, 9), (3, 7)], 1),
+    ([(1, 3), (10, 4), (3, 6)], 10),        # rain codes vote together; the pixel is the commoner one
+    ([(1, 1)], 1),                          # one wet cell makes the pixel wet
+    ([(1, 5), (3, 5)], 3),                  # tie: the later category
+    ([(3, 5), (7, 5), (6, 5)], 7),
+    ([(1, 16)], 1),
+    ([], 0),
+    ([(5, 9), (1, 2)], 1),                  # a code outside every category doesn't vote
+])
+def test_prevailing_category(counts, expected):
+    assert _codes_overview(_block(*counts)).tolist() == [[expected]]
+
+
+@pytest.mark.parametrize("f", [4, 8])
+def test_category_overview_returns_codes_of_its_block(f):
+    rng = np.random.default_rng(4)
+    dense = rng.choice([0, 0, 0, 0, 1, 3, 6, 7, 10, 91, 96], size=(37, 53))  # non-multiple dims
+    dense[8:16] = 0
+    out = _codes_overview(dense, f)
+    assert out.shape == (-(-37 // f), -(-53 // f)) and out.dtype == np.uint8
+    for (i, j), v in np.ndenumerate(out):
+        cells = dense[i * f:(i + 1) * f, j * f:(j + 1) * f]
+        assert (v in cells[cells > 0]) if cells.any() else v == 0
 
 
 # ── Cached / pre-rendered overviews ──────────────────────────────────────────

@@ -417,6 +417,40 @@ export function terrainPath(terrain: readonly number[], plotW: number, plotH: nu
   return `${d}L${plotW} ${y(terrain[n - 1])}L${plotW} ${plotH}z`;
 }
 
+/** A level given at evenly spaced points (freezing level) as a line, broken where it is unknown. */
+export function levelPath(levels: readonly (number | null)[], plotW: number, plotH: number, scale: SectionScale): string {
+  const n = levels.length;
+  const step = Math.max(1, Math.floor((n - 1) / 60));
+  let d = '';
+  let pen = false;
+  for (let i = 0; i < n; i = i < n - 1 ? Math.min(n - 1, i + step) : n) {
+    const h = levels[i];
+    if (h == null) {
+      pen = false;
+      continue;
+    }
+    d += `${pen ? 'L' : 'M'}${(n > 1 ? (i / (n - 1)) * plotW : 0).toFixed(1)} ${heightToY(h, scale, plotH).toFixed(1)}`;
+    pen = true;
+  }
+  return d;
+}
+
+/** Where to name a level: its point nearest to B that is above the ground and inside the plot; null = nowhere. */
+export function levelLabelAt(
+  levels: readonly (number | null)[],
+  terrain: readonly number[] | null,
+  scale: SectionScale,
+): { t: number; heightM: number } | null {
+  const n = levels.length;
+  for (let i = n - 1; i >= (n - 1) * 0.2; i--) {
+    const heightM = levels[i];
+    if (heightM == null || heightM > scale.topKft * M_PER_KFT || heightM < scale.bottomKft * M_PER_KFT) continue;
+    const t = n > 1 ? i / (n - 1) : 1;
+    if (heightM > (groundAt(terrain, t) ?? -Infinity)) return { t, heightM };
+  }
+  return null;
+}
+
 /** Diagonal lines over the whole plot; what radar can see is painted over them. */
 export function hatchPath(plotW: number, plotH: number, gap = 7): string {
   let d = '';

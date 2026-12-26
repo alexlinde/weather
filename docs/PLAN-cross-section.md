@@ -43,7 +43,7 @@ How it works: apps/mobile/CLAUDE.md (Vertical slice). Changed from the plan:
 
 ## Phase 3: later
 
-The slice standing in the 3D view is built (`SectionWall.ts`). Left: freezing / -20 °C lines, raised terrain in 3D.
+The slice standing in the 3D view is built (`SectionWall.ts`). So is the freezing level (`freezing.py`, dashed on the panel). Left: the -20 °C line, both on the 3D wall, raised terrain in 3D.
 
 ## What else the volume changes
 
@@ -78,6 +78,8 @@ Measured on one winter frame; repeat on a deep convective day before choosing nu
    it says "No radar coverage here" only off the grid. Winter storms over the Sierra can stay below the beam. Return the lowest
    covered level at the point, above ground (terrain is there now; Truckee: lowest covered level 2.75 km MSL, about 1 km
    above ground), and say so in the pin card and nowcast.
+   **Built (2026-12-25):** `coverage.py`; rule and numbers in MRMS.md, *What radar can't see*. The same evening the home station
+   measured 0.02 in in an hour under a Winter Storm Warning with nothing on radar.
 4. **The map can show rain that may not reach the ground.** The composite is the strongest echo at any height. Of the cells at
    20 dBZ or more, 10.6 % have under 5 dBZ at the lowest level radar sees there. The nowcast treats composite ≥ 20 dBZ as
    precipitation at the ground. Candidate: a lowest-altitude reflectivity layer, then a nowcast hindcast against it.

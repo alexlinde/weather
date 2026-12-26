@@ -58,6 +58,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from scipy.ndimage import gaussian_filter, map_coordinates
 
+from .coverage import RadarCoverage, coverage_at
+
 logger = logging.getLogger(__name__)
 
 # ── Parameters (tuned by hindcast; see module docstring) ─────────────────────
@@ -727,7 +729,13 @@ def start_warm() -> threading.Thread:
 
     Lock order is ``_model_lock`` / ``_flag_lock`` → ``_decode_sem``, one slot
     at a time; nothing holding a decode slot takes the nowcast locks."""
-    t = threading.Thread(target=warm, daemon=True, name="nowcast-warm")
+    def run() -> None:
+        from . import freezing
+
+        warm()
+        freezing.latest(wait=True)  # never raises; looks for a newer file every 10 min
+
+    t = threading.Thread(target=run, daemon=True, name="nowcast-warm")
     t.start()
     return t
 
@@ -754,6 +762,8 @@ class NowcastResponse(BaseModel):
         description="From MRMS PrecipFlag near the point (next ~30 min); null = unknown/none",
     )
     summary: str
+    coverage: RadarCoverage | None = Field(
+        None, description="What radar can't see here: a dry forecast covers only the air it sees; null = unknown")
 
 
 router = APIRouter(prefix="/api/radar", tags=["radar"])
@@ -769,6 +779,14 @@ def _resolve_tz(tz: str | None) -> ZoneInfo | None:
     try:
         return ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def _coverage(lat: float, lon: float) -> RadarCoverage | None:
+    try:
+        return coverage_at(lat, lon)
+    except Exception:  # an extra: never fails the forecast
+        logger.warning("Radar coverage unavailable", exc_info=True)
         return None
 
 
@@ -810,6 +828,7 @@ def build_nowcast(lat: float, lon: float, tz: str | None = None) -> dict:
         # Frames are 2-4 min old live; much older (DEV data) is not "now".
         "summary": summarize(fc.steps, fc.precip_type, frame_dt, _resolve_tz(tz),
                              age_min if age_min < 15 else 0.0),
+        "coverage": _coverage(rlat, rlon),
     }
 
 

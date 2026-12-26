@@ -8,6 +8,7 @@ import type { ApiComponents } from '@weather-cloud/shared';
 export type RadarProduct = ApiComponents['schemas']['RadarProduct'];
 export type RadarProductsResponse = ApiComponents['schemas']['RadarProductsResponse'];
 export type ProductCodec = ApiComponents['schemas']['ProductCodec'];
+export type ProductCategory = ApiComponents['schemas']['ProductCategory'];
 export type ProductRampStop = ApiComponents['schemas']['ProductRampStop'];
 
 export type ProductId = string;
@@ -20,6 +21,23 @@ export function decodeByte(codec: ProductCodec, byte: number): number | null {
   if (!(byte > 0)) return null;
   return codec.offset + (byte - 1) * codec.scale;
 }
+
+/**
+ * Whether the product's values are codes (precipitation type) rather than a
+ * quantity: colors and names come from its categories, and its bytes must
+ * never be blended, so its textures use nearest filtering.
+ */
+export function isCategorical(product: Pick<RadarProduct, 'categories'> | null | undefined): boolean {
+  return !!product?.categories?.length;
+}
+
+/** The category of a tile byte; undefined for byte 0, an unknown code or a product without categories. */
+export function categoryAt(product: Pick<RadarProduct, 'codec' | 'categories'>, byte: number): ProductCategory | undefined {
+  const code = decodeByte(product.codec, byte);
+  return code == null ? undefined : product.categories?.find((c) => c.codes.includes(code));
+}
+
+const rgbCss = (c: ProductCategory) => `rgb(${c.r},${c.g},${c.b})`;
 
 /**
  * RGBA (0–255 each, rounded) of a ramp at a physical value: linear between
@@ -49,10 +67,21 @@ export function rampColorAt(
 
 /**
  * 256×1 RGBA lookup table indexed by tile byte: entry b is the ramp color at
- * the codec value of byte b. Byte 0 (no data) is always transparent.
+ * the codec value of byte b, or its category's color. Byte 0 (no data) and
+ * codes without a category are always transparent.
  */
-export function buildProductLut(product: Pick<RadarProduct, 'codec' | 'ramp'>): Uint8Array<ArrayBuffer> {
+export function buildProductLut(
+  product: Pick<RadarProduct, 'codec' | 'ramp'> & Partial<Pick<RadarProduct, 'categories'>>,
+): Uint8Array<ArrayBuffer> {
   const lut = new Uint8Array(256 * 4);
+  const { codec, categories } = product;
+  if (categories?.length) {
+    for (let b = 1; b < 256; b++) {
+      const c = categoryAt({ codec, categories }, b);
+      if (c) lut.set([c.r, c.g, c.b, 255], b * 4);
+    }
+    return lut;
+  }
   for (let b = 1; b < 256; b++) {
     const v = decodeByte(product.codec, b);
     if (v == null) continue;
@@ -74,8 +103,11 @@ export interface ProductLegendRow {
   color: string;
 }
 
-/** Legend rows for a product: each registry tick with its ramp color. */
-export function productLegendRows(product: Pick<RadarProduct, 'ramp' | 'legend'>): ProductLegendRow[] {
+/** Legend rows for a product: each registry tick with its ramp color, or each category. */
+export function productLegendRows(
+  product: Pick<RadarProduct, 'ramp' | 'legend'> & Partial<Pick<RadarProduct, 'categories'>>,
+): ProductLegendRow[] {
+  if (product.categories?.length) return product.categories.map((c) => ({ label: c.label, color: rgbCss(c) }));
   return product.legend.map((t) => ({ label: t.label, color: legendColor(product, t.value) }));
 }
 
@@ -94,13 +126,14 @@ export function displayValue(product: RadarProduct, byte: number): number | null
 }
 
 /**
- * Readout text for a sampled byte: "1.25 in" / "None" (byte 0, the frame has
- * the product) / an em dash when nothing is sampled (not loaded, unavailable).
+ * Readout text for a sampled byte: "1.25 in" / "Snow" (a categorical product)
+ * / "None" (byte 0, the frame has the product) / an em dash when nothing is sampled (not loaded, unavailable).
  */
 export function formatProductValue(product: RadarProduct | null, byte: number | null): string {
   if (byte == null || !product) return '—';
   const d = displayValue(product, byte);
   if (d == null) return NO_DATA_TEXT[product.id] ?? 'None';
+  if (isCategorical(product)) return categoryAt(product, byte)?.label ?? 'Unknown type';
   const decimals = READOUT_DECIMALS[product.id] ?? product.decimals;
   return `${d.toFixed(decimals)} ${product.display_units}`;
 }
@@ -137,6 +170,7 @@ export const REFLECTIVITY_FALLBACK: RadarProduct = {
   ramp: [],
   legend: [],
   ramp_source: '',
+  categories: null,
 };
 
 /** Note shown when the selected product has nothing in view for the frame. */
@@ -146,6 +180,7 @@ const EMPTY_TEXT: Record<ProductId, string> = {
   echotop18: 'No echo tops in view',
   rotation60: 'No rotation tracks in view',
   qpe1h: 'No rain accumulation in view',
+  preciptype: 'No precipitation in view',
 };
 
 export function productEmptyText(product: Pick<RadarProduct, 'id' | 'label'>): string {

@@ -6,6 +6,7 @@ import {
   hasPrecip,
   intensityColor,
   legendBands,
+  nowcastSummary,
   precipTypeLabel,
   tickLabel,
   tickMinutes,
@@ -66,6 +67,18 @@ describe('nowcast utils', () => {
     expect(precipTypeSuffix('Precipitation starting in ~10 min', 'snow')).toBe('Snow');
     expect(precipTypeSuffix('Rain likely in ~30 min', 'mix')).toBe('Rain/snow');
     expect(precipTypeSuffix('Rain starting in ~15 min', null)).toBeNull();
+  });
+
+  it('says when a dry radar cannot see the air near the ground', () => {
+    const coverage = { ground_m: 1805, lowest_m: 2750, gap_m: 945, freezing_m: 2032, may_miss_precip: true };
+    const dry = makeNowcast({ steps: [{ minutes: 0, dbz: null, probability: 0, intensity: 'none' }], summary: 'No precipitation expected in the next hour', coverage });
+    expect(nowcastSummary(dry, 'e')).toBe('Radar blind in lowest 3,100 ft, no echo above');
+    expect(nowcastSummary(dry, 'm')).toBe('Radar blind in lowest 950 m, no echo above');
+    expect(nowcastSummary({ ...dry, coverage: { ...coverage, lowest_m: null, gap_m: null } }, 'e')).toBe('No radar coverage here');
+    for (const c of [{ ...coverage, may_miss_precip: false }, null, undefined]) {
+      expect(nowcastSummary({ ...dry, coverage: c }, 'e')).toBe('No precipitation expected in the next hour');
+    }
+    expect(nowcastSummary(makeNowcast({ coverage }), 'e')).toBe('Rain starting in ~13 min');
   });
 
   it('explains the classes: dBZ limits per type, approximate rates for rain in the chosen unit', () => {

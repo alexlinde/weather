@@ -1055,7 +1055,7 @@
     "/api/radar/overview-raw/{timestamp}.bin": {
       "get": {
         "summary": "Radar Overview Raw",
-        "description": "Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon grid of\n*product* (default reflectivity = the composite; 4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0).\nSame encoding as the product's tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
+        "description": "Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).\n\nMax-pooled ``factor``\u00d7``factor`` blocks of the 0.01\u00b0 lat/lon grid of\n*product* (default reflectivity = the composite; 4 \u2192 0.04\u00b0, 8 \u2192 0.08\u00b0);\na categorical product takes the block's prevailing category instead.\nSame encoding as the product's tiles. Dimensions are in\n``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in\n``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.",
         "operationId": "radar_overview_raw_api_radar_overview_raw__timestamp__bin_get",
         "parameters": [
           {
@@ -1250,6 +1250,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RadarTerrainResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/freezing-level": {
+      "get": {
+        "summary": "Radar Freezing Level",
+        "description": "Freezing level along a cross-section line (same parameters and limits), from the newest hourly analysis.",
+        "operationId": "radar_freezing_level_api_radar_freezing_level_get",
+        "parameters": [
+          {
+            "name": "lat1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat1"
+            }
+          },
+          {
+            "name": "lon1",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon1"
+            }
+          },
+          {
+            "name": "lat2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat2"
+            }
+          },
+          {
+            "name": "lon2",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon2"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarFreezingLevelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/coverage": {
+      "get": {
+        "summary": "Radar Coverage",
+        "description": "How much of the air above a point no radar sees (newest frame).",
+        "operationId": "radar_coverage_api_radar_coverage_get",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat"
+            }
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lon"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarCoverage"
                 }
               }
             }
@@ -2860,6 +2988,17 @@
           "summary": {
             "type": "string",
             "title": "Summary"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RadarCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What radar can't see here: a dry forecast covers only the air it sees; null = unknown"
           }
         },
         "type": "object",
@@ -3206,6 +3345,43 @@
         ],
         "title": "PointAlertsResponse"
       },
+      "ProductCategory": {
+        "properties": {
+          "codes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Codes",
+            "description": "Codec values (codes) in this category"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "r": {
+            "type": "integer",
+            "title": "R"
+          },
+          "g": {
+            "type": "integer",
+            "title": "G"
+          },
+          "b": {
+            "type": "integer",
+            "title": "B"
+          }
+        },
+        "type": "object",
+        "required": [
+          "codes",
+          "label",
+          "r",
+          "g",
+          "b"
+        ],
+        "title": "ProductCategory"
+      },
       "ProductCodec": {
         "properties": {
           "offset": {
@@ -3367,6 +3543,95 @@
         "type": "object",
         "title": "RadarBounds"
       },
+      "RadarCoverage": {
+        "properties": {
+          "ground_m": {
+            "type": "integer",
+            "title": "Ground M",
+            "description": "Ground height, metres above sea level"
+          },
+          "lowest_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest M",
+            "description": "Lowest height a radar covers, metres above sea level; null = none does"
+          },
+          "gap_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap M",
+            "description": "Depth of the layer above the ground no radar covers, metres; null = all of it"
+          },
+          "freezing_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freezing M",
+            "description": "Freezing level, metres above sea level; null = unknown"
+          },
+          "may_miss_precip": {
+            "type": "boolean",
+            "title": "May Miss Precip",
+            "description": "Precipitation could fall here without showing on radar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ground_m",
+          "lowest_m",
+          "gap_m",
+          "freezing_m",
+          "may_miss_precip"
+        ],
+        "title": "RadarCoverage"
+      },
+      "RadarFreezingLevelResponse": {
+        "properties": {
+          "valid": {
+            "type": "string",
+            "title": "Valid",
+            "description": "Time of the model analysis (ISO UTC), 1.5 to 2.5 h ago when all is well"
+          },
+          "heights_m": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Heights M",
+            "description": "Freezing level (0 \u00b0C), metres above sea level, at the same points as the columns of cross-section for the same line; null = unknown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "heights_m"
+        ],
+        "title": "RadarFreezingLevelResponse"
+      },
       "RadarGapInfo": {
         "properties": {
           "expected_cadence_s": {
@@ -3470,6 +3735,21 @@
           "ramp_source": {
             "type": "string",
             "title": "Ramp Source"
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProductCategory"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories",
+            "description": "Categorical product: values are codes to look up here, never to average or interpolate; ramp and legend are empty. null: the values are a quantity."
           }
         },
         "type": "object",
@@ -3486,7 +3766,8 @@
           "interpolate",
           "ramp",
           "legend",
-          "ramp_source"
+          "ramp_source",
+          "categories"
         ],
         "title": "RadarProduct"
       },

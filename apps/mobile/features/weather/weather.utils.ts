@@ -253,6 +253,12 @@ export function formatDistance(miles: number, u: Units): string {
   return `${v < 10 ? v.toFixed(1) : String(Math.round(v))} ${distanceUnit(u)}`;
 }
 
+/** A height above the ground (given in meters), rounded: "3,100 ft", "950 m". */
+export function formatHeight(meters: number, u: Units): string {
+  const [v, step, unit] = imperialMeasures(u) ? [meters * 3.28084, 100, 'ft'] : [meters, 50, 'm'];
+  return `${(Math.round(v / step) * step).toLocaleString('en-US')} ${unit}`;
+}
+
 /** Spoken (screen reader) unit names. */
 export const spokenTempUnit = (u: Units): string => (imperialMeasures(u) ? 'degrees Fahrenheit' : 'degrees Celsius');
 export const spokenSpeedUnit = (u: Units): string => (imperialSpeed(u) ? 'miles per hour' : 'kilometers per hour');

@@ -130,6 +130,14 @@ const PRODUCTS: {
     scale: 'Inches (millimeters if Metric or British). Gray is under a quarter inch, cyan and green are a quarter inch to about an inch, purple and blue are 1 to 2 inches, and yellow, orange and red are 2½ inches or more.',
     use: 'Good for judging flooding risk: a lot of rain in an hour on the same spot is what causes flash floods. A real rain gauge beats the radar when you have one, and the estimate is weaker for snow and hail.',
   },
+  {
+    id: 'preciptype',
+    chip: 'Type',
+    title: 'Rain / snow (type)',
+    what: 'What is falling, not how hard. NOAA (the US weather agency) works it out from the radar together with temperatures from a weather model.',
+    scale: 'Four kinds, no numbers. Green is steady rain, orange is convective rain (the bursts that come from showers and thunderstorms), blue is snow, and magenta is rain mixed with hail.',
+    use: 'Good for seeing where rain turns to snow, for example along a mountain road. It is an estimate, so expect it to be off near the line between the two. Sleet and freezing rain are not shown separately: they appear as rain or snow, so do not use this layer to rule out ice.',
+  },
 ];
 
 const HelpLayout = createContext<(id: string, y: number) => void>(() => {});
@@ -422,7 +430,7 @@ export function HelpScreen() {
           <P>The Opacity slider in Layers makes the radar more see-through so you can read the map underneath.</P>
         </Section>
 
-        <Section id="products" title="The other layers: Hail, VIL, Tops, Rot, Rain">
+        <Section id="products" title="The other layers: Hail, VIL, Tops, Rot, Rain, Type">
           <P>
             The chips along the top switch between views of the same storms. Each one answers a different question.
             Tap a chip to switch; tap Refl to go back. The color bar at the bottom of the radar screen always shows
@@ -482,7 +490,8 @@ export function HelpScreen() {
 
         <Section id="pin" title="The pin card">
           <P>Tap anywhere on the map to drop a pin. A card appears with:</P>
-          <Bullet>The value under the pin for the layer you are viewing, such as "42 dBZ" or "1.25 in". It says "No echo" or "None" where there is nothing. For reflectivity, in 2D and 3D, it is the strongest echo at any height above the pin.</Bullet>
+          <Bullet>The value under the pin for the layer you are viewing, such as "42 dBZ", "1.25 in" or "Snow". It says "No echo" or "None" where there is nothing. For reflectivity, in 2D and 3D, it is the strongest echo at any height above the pin.</Bullet>
+          <Bullet>Where there is nothing, for Reflectivity and Rain / snow: how much of the air radar cannot see there, such as "Radar can't see the lowest 3,100 ft". The beam rises with distance and mountains block it, so low clouds can rain or snow without showing up.</Bullet>
           <Bullet>The latitude and longitude, and how far away it is and in which direction from your selected location, for example "12 mi NE of Home" (kilometers when Units is Metric).</Bullet>
           <Bullet>Any warnings that cover that spot.</Bullet>
           <P>
@@ -541,6 +550,10 @@ export function HelpScreen() {
           <Bullet label="Brown">
             The ground. It is averaged over about half a mile, so narrow peaks look lower than they are.
           </Bullet>
+          <Bullet label="Dashed line">
+            The freezing level (32°F / 0°C): snow above it, melting below. It comes from a weather model, once an hour, and is
+            one to three hours old.
+          </Bullet>
           <Bullet label="Hatched">
             No coverage: radar cannot see there (below the beam or behind mountains). That is not the same as dry.
           </Bullet>
@@ -580,7 +593,7 @@ export function HelpScreen() {
           </Card>
           <P muted>
             On a computer: scroll or pinch to zoom, drag to move, right-drag to rotate and tilt in 3D. Keys: Space plays
-            or pauses, the arrow keys step, 1 to 6 pick a layer, L opens Layers, Esc closes.
+            or pauses, the arrow keys step, 1 to 7 pick a layer, L opens Layers, Esc closes.
           </P>
           <Text className="mt-1 text-label font-semibold text-text-1">Buttons on the right</Text>
           <Bullet label="Crosshair">Center on your location.</Bullet>

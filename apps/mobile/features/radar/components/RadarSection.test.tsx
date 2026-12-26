@@ -19,6 +19,7 @@ function view(over: Partial<SectionView> = {}): SectionView {
     // Two levels: blind / 30 dBZ below, 40 dBZ / none above.
     texels: { data: Uint8Array.from([1, 120, 140, 0]), width: 2, height: 2, heightsM: [3000, 6000], lengthKm: 100 },
     terrain: [1800, 2000],
+    freezing: null,
     echoTopM: 6000,
     ...over,
   };
@@ -62,6 +63,21 @@ describe('RadarSectionPanel', () => {
     expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Ground · 6.6 kft');
     await fireEvent.press(screen.getByTestId('radar-section-close'));
     expect(store.getState().line).toBeNull();
+  });
+
+  it('names the freezing level in the chosen unit, where it is above the ground', async () => {
+    const measured = async (over: Partial<SectionView>, units: 'e' | 'm') => {
+      await render(<RadarSectionPanel view={view(over)} frame={frame} plotHeight={100} units={units} />);
+      await fireEvent(screen.getByTestId('radar-section-plot'), 'layout', { nativeEvent: { layout: { width: 300, height: 100 } } });
+    };
+    await measured({ freezing: [2500, 2600] }, 'e');
+    expect(screen.getByTestId('radar-section-freezing')).toHaveTextContent('32°F');
+    await screen.unmount();
+    await measured({ freezing: [2500, 2600] }, 'm');
+    expect(screen.getByTestId('radar-section-freezing')).toHaveTextContent('0°C');
+    await screen.unmount();
+    await measured({ freezing: [500, 600] }, 'e');
+    expect(screen.queryByTestId('radar-section-freezing')).toBeNull();
   });
 
   it('says what it shows when the map shows another product', async () => {

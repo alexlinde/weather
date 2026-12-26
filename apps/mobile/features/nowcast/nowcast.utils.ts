@@ -1,6 +1,6 @@
 import type { NowcastIntensity, NowcastPrecipType, NowcastResponse, NowcastStep } from '@weather-cloud/shared';
 
-import { rainUnit, type Units } from '../weather/weather.utils';
+import { formatHeight, rainUnit, type Units } from '../weather/weather.utils';
 
 /** dBZ mapped to the chart's full bar height (and the floor of the scale). */
 export const DBZ_FLOOR = 10;
@@ -77,6 +77,16 @@ export function precipTypeSuffix(summary: string, type: NowcastPrecipType | null
   const s = summary.toLowerCase();
   const named = type === 'mix' ? s.includes('rain') && s.includes('snow') : s.includes(type);
   return named ? null : label;
+}
+
+/**
+ * The line of the card. A dry radar is no promise where it can't see the air the
+ * precipitation would fall from (`may_miss_precip`): the line then says so.
+ */
+export function nowcastSummary(data: NowcastResponse, units: Units): string {
+  const c = data.coverage;
+  if (!c?.may_miss_precip || hasPrecip(data)) return data.summary;
+  return c.gap_m === null ? 'No radar coverage here' : `Radar blind in lowest ${formatHeight(c.gap_m, units)}, no echo above`;
 }
 
 type WetIntensity = Exclude<NowcastIntensity, 'none'>;

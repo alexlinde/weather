@@ -69,7 +69,7 @@ describe('radar image content', () => {
   });
 
   it('the pin card has no controls', async () => {
-    const info = { value: '42.5 dBZ', coords: '39.10, -94.58', distance: null, warnings: [] };
+    const info = { value: '42.5 dBZ', coords: '39.10, -94.58', distance: null, blind: null, warnings: [] };
     await render(pinOverlay(info, 374));
     expect(screen.getByText('42.5 dBZ')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
@@ -83,6 +83,7 @@ describe('radar image content', () => {
           status: 'ready',
           texels: { data: Uint8Array.from([1, 120, 140, 0]), width: 2, height: 2, heightsM: [3000, 6000], lengthKm: 100 },
           terrain: [1800, 2000],
+          freezing: null,
           echoTopM: 6000,
         },
         probe,

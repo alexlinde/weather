@@ -6,7 +6,7 @@ Endpoints:
     GET /api/radar/levels-raw/{timestamp}/{z}/{x}/{y}.bin    — up to 20 levels for 3D (k×256×256 uint8)
     GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8; older app builds)
     GET /api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin — 2D product (256×256 uint8)
-    GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8&product= — low-res CONUS (max-pooled)
+    GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8&product= — low-res CONUS (max-pooled; categorical: prevailing category)
     GET /api/radar/products                                  — product registry (codec, ramp, legend)
     GET /api/radar/motion-raw/{timestamp}.bin                — motion field (raw RGB)
     GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
@@ -215,6 +215,7 @@ app.add_middleware(
 from .weather import weather_router  # noqa: E402
 
 app.include_router(weather_router)
+from .coverage import RadarCoverage  # noqa: E402
 from .nowcast import router as nowcast_router  # noqa: E402  GET /api/radar/nowcast
 
 app.include_router(nowcast_router)
@@ -438,7 +439,8 @@ def radar_overview_raw(
     """Serve a low-resolution full-CONUS product raster as raw uint8 (row-major, north-first).
 
     Max-pooled ``factor``×``factor`` blocks of the 0.01° lat/lon grid of
-    *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°).
+    *product* (default reflectivity = the composite; 4 → 0.04°, 8 → 0.08°);
+    a categorical product takes the block's prevailing category instead.
     Same encoding as the product's tiles. Dimensions are in
     ``X-Width`` / ``X-Height`` and the raster's outer edges (degrees) in
     ``X-North`` / ``X-South`` / ``X-West`` / ``X-East``.
@@ -466,7 +468,7 @@ def radar_overview_raw(
                 cache_key = (timestamp, prod.id, rev, factor)
                 overview = overview_cache.get(cache_key)
                 if overview is None:
-                    overview = render_overview(grid, entry["meta"], prod.codec, factor)
+                    overview = render_overview(grid, entry["meta"], prod.codec, factor, prod.categories)
                     overview_cache.put(cache_key, overview)
 
     headers = {**_TILE_HEADERS, **overview.headers}
@@ -559,6 +561,46 @@ def radar_terrain(response: Response, line: tuple = Depends(_section_line)):
     lats, lons, length_km = line
     response.headers["Cache-Control"] = "public, max-age=86400"
     return {"length_km": length_km, "heights_m": heights_m(lats, lons).round().astype(int).tolist()}
+
+
+class RadarFreezingLevelResponse(BaseModel):
+    valid: str = Field(description="Time of the model analysis (ISO UTC), 1.5 to 2.5 h ago when all is well")
+    heights_m: list[int | None] = Field(
+        description="Freezing level (0 °C), metres above sea level, at the same points as the columns of "
+                    "cross-section for the same line; null = unknown",
+    )
+
+
+@app.get("/api/radar/freezing-level", response_model=RadarFreezingLevelResponse)
+def radar_freezing_level(response: Response, line: tuple = Depends(_section_line)):
+    """Freezing level along a cross-section line (same parameters and limits), from the newest hourly analysis."""
+    from . import freezing
+
+    level = freezing.latest(wait=True)
+    if level is None:
+        raise HTTPException(status_code=503, detail="Freezing level not available")
+    lats, lons, _ = line
+    response.headers["Cache-Control"] = "public, max-age=600"
+    return {
+        "valid": level.valid.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "heights_m": [None if h != h else round(h) for h in level.heights_m(lats, lons).tolist()],
+    }
+
+
+@app.get("/api/radar/coverage", response_model=RadarCoverage)
+def radar_coverage(
+    response: Response,
+    lat: float = Query(ge=-90, le=90),
+    lon: float = Query(ge=-180, le=180),
+):
+    """How much of the air above a point no radar sees (newest frame)."""
+    from .coverage import coverage_at
+
+    c = coverage_at(lat, lon)
+    if c is None:
+        raise HTTPException(status_code=503, detail="No radar frame with all levels yet")
+    response.headers["Cache-Control"] = "public, max-age=600"
+    return c
 
 
 # ── Motion vector tiles ──────────────────────────────────────────────────────
@@ -747,6 +789,14 @@ class ProductLegendTick(BaseModel):
     label: str = Field(description="Label in display units")
 
 
+class ProductCategory(BaseModel):
+    codes: list[int] = Field(description="Codec values (codes) in this category")
+    label: str
+    r: int
+    g: int
+    b: int
+
+
 class RadarProduct(BaseModel):
     id: str
     label: str
@@ -766,6 +816,10 @@ class RadarProduct(BaseModel):
     )
     legend: list[ProductLegendTick]
     ramp_source: str
+    categories: list[ProductCategory] | None = Field(
+        description="Categorical product: values are codes to look up here, never to average or "
+                    "interpolate; ramp and legend are empty. null: the values are a quantity.",
+    )
 
 
 class RadarProductsResponse(BaseModel):

@@ -285,7 +285,7 @@ def test_endpoint_shape_and_cache(client, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"issued", "frame_timestamp", "lat", "lon", "step_min", "horizon_min",
-                         "steps", "precip_type", "summary"}
+                         "steps", "precip_type", "summary", "coverage"}
     assert body["frame_timestamp"] == "2026-12-09T20:14:36Z"
     assert body["step_min"] == 5 and body["horizon_min"] == 60 and len(body["steps"]) == 13
     assert set(body["steps"][0]) == {"minutes", "dbz", "probability", "intensity"}

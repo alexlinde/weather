@@ -110,6 +110,14 @@ describe('legend strip', () => {
     expect(s.blocks.every((b) => b.startsWith('rgb('))).toBe(true);
   });
 
+  it('a categorical product has swatches and no scale', () => {
+    const s = legendStrip(productForUnits(byId('preciptype'), 'm'));
+    expect(s.blocks).toEqual([]);
+    expect(s.ticks).toEqual([]);
+    expect(s.swatches?.map((r) => r.label)).toEqual(['Rain', 'Convective rain', 'Snow', 'Rain and hail']);
+    expect(legendStrip(byId('vil')).swatches).toBeUndefined();
+  });
+
   it('rotation keeps the registry units', () => {
     const p = byId('rotation60');
     expect(legendStrip(p).units).toBe(p.display_units);
@@ -139,13 +147,15 @@ describe('keyboard shortcuts', () => {
     expect(radarKeyAction({ key: 'ArrowRight' })).toEqual({ type: 'step', delta: 1 });
     expect(radarKeyAction({ key: '1' })).toEqual({ type: 'product', index: 0 });
     expect(radarKeyAction({ key: '6' })).toEqual({ type: 'product', index: 5 });
+    expect(radarKeyAction({ key: '7' })).toEqual({ type: 'product', index: 6 });
+    expect(products).toHaveLength(7);
     expect(radarKeyAction({ key: 'l' })).toEqual({ type: 'toggleLayers' });
     expect(radarKeyAction({ key: 'L' })).toEqual({ type: 'toggleLayers' });
     expect(radarKeyAction({ key: 'Escape' })).toEqual({ type: 'escape' });
   });
 
   it('ignores other keys, modifiers and typing', () => {
-    expect(radarKeyAction({ key: '7' })).toBeNull();
+    expect(radarKeyAction({ key: '8' })).toBeNull();
     expect(radarKeyAction({ key: 'x' })).toBeNull();
     expect(radarKeyAction({ key: 'l', metaKey: true })).toBeNull();
     expect(radarKeyAction({ key: 'ArrowLeft', ctrlKey: true })).toBeNull();

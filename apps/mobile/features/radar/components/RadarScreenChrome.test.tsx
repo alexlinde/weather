@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { palette } from '../../../shared/theme/theme';
@@ -44,7 +44,7 @@ async function renderTopBar(viewMode: ViewMode = 'composite', width = 374, onSel
 }
 
 describe('RadarTopBar', () => {
-  it('shows location, product · mode, time and age, and all six chips in one row', async () => {
+  it('shows location, product · mode, time and age, and all seven chips in one row', async () => {
     await renderTopBar();
     expect(screen.getByTestId('radar-top-location').props.children).toBe('Truckee');
     expect(screen.getByTestId('radar-top-product').props.children).toBe('Reflectivity · 2D');
@@ -74,6 +74,20 @@ describe('RadarTopBar', () => {
     expect(screen.getByTestId('radar-top-product').props.children).toBe('Reflectivity · 3D');
     expect(screen.getByTestId('radar-product-mesh-2d')).toBeTruthy();
     expect(screen.queryByTestId('radar-product-reflectivity-2d')).toBeNull();
+  });
+
+  it.each([304, 359, 377])('keeps the short label and the 2D tag of all seven chips on a %s pt bar', async (width) => {
+    await renderTopBar('3d', width);
+    expect(products).toHaveLength(7);
+    expect(screen.getByText('Type')).toBeTruthy();
+    // The tag is its own line under the label: beside it, seven chips would not fit.
+    for (const p of products.slice(1)) {
+      const lines = within(screen.getByTestId(`radar-product-${p.id}`)).getAllByText(/./);
+      expect(lines.map((l) => l.props.children)).toEqual([expect.not.stringContaining('2D'), '2D']);
+      const heights = lines.map((l) => StyleSheet.flatten(l.props.style).lineHeight as number);
+      const chip = StyleSheet.flatten(screen.getByTestId(`radar-product-${p.id}`).props.style);
+      expect(heights[0] + heights[1]).toBeLessThanOrEqual((chip.height as number) - 2);
+    }
   });
 
   it.each(['dark', 'light'] as const)('selected chip uses the %s accent', async (scheme) => {
@@ -289,5 +303,21 @@ describe('RadarLegendStrip', () => {
   it('shows the units of the active product', async () => {
     await render(<RadarLegendStrip product={products.find((p) => p.id === 'echotop18')} />);
     expect(screen.getByTestId('radar-legend-strip-units').props.children).toBe('kft');
+  });
+
+  it('shows labelled swatches for a categorical product, and reports ready', async () => {
+    const onReady = jest.fn();
+    const type = products.find((p) => p.id === 'preciptype')!;
+    await render(<RadarLegendStrip product={type} onReady={onReady} />);
+    for (const c of type.categories!) {
+      const swatch = screen.getByText(c.label).parent!.children[0];
+      expect(typeof swatch === 'string' ? null : StyleSheet.flatten(swatch.props.style).backgroundColor).toBe(
+        `rgb(${c.r},${c.g},${c.b})`,
+      );
+    }
+    expect(screen.queryByTestId('radar-legend-strip-units')).toBeNull();
+    expect(onReady).not.toHaveBeenCalled();
+    await fireEvent(screen.getByTestId('radar-legend-strip'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 286, height: 25 } } });
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 });

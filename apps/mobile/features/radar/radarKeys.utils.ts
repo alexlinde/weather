@@ -3,7 +3,7 @@
  * installs the listener):
  *   Space        play / pause
  *   ← / →        previous / next frame
- *   1–6          product by registry order (1 = Reflectivity)
+ *   1–7          product by registry order (1 = Reflectivity)
  *   L            Layers panel
  *   Esc          close the Layers panel, then the vertical slice, else the radar screen
  */
@@ -44,7 +44,7 @@ export function radarKeyAction(e: RadarKeyEvent): RadarKeyAction | null {
     case 'Esc':
       return { type: 'escape' };
     default:
-      if (/^[1-6]$/.test(e.key)) return { type: 'product', index: Number(e.key) - 1 };
+      if (/^[1-7]$/.test(e.key)) return { type: 'product', index: Number(e.key) - 1 };
       return null;
   }
 }

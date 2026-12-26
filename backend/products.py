@@ -16,6 +16,12 @@ clipped to 0..255), which decodes with the same formula using
 offset −29.5 / scale 0.5 (byte b → b/2 − 30). Its encoder is the original one,
 so reflectivity bytes are bit-identical to before products existed.
 
+A product with ``categories`` is categorical: its values are codes, not a
+quantity. The codec maps code n to byte n, colors and names come from the
+categories (``ramp`` and ``legend`` are empty), and codes are never averaged or
+max-pooled: the overview takes the prevailing category (``tiles.py``) and the
+client samples with nearest filtering.
+
 Products are attached to reflectivity frames (see ``pipeline.sync_products``):
 ``exact`` products carry the reflectivity volume stamp (matched within ±15 s),
 ``nearest`` products are on their own even-minute cadence (nearest within 60 s).
@@ -103,6 +109,17 @@ class LegendTick:
 
 
 @dataclass(frozen=True)
+class Category:
+    """One class of a categorical product: the codes it groups, name and color."""
+
+    codes: tuple[int, ...]
+    label: str
+    r: int
+    g: int
+    b: int
+
+
+@dataclass(frozen=True)
 class Product:
     id: ProductId
     label: str
@@ -117,6 +134,7 @@ class Product:
     decimals: int = 0             # readout precision in display units
     description: str = ""
     ramp_source: str = ""
+    categories: tuple[Category, ...] = ()  # set = categorical (see the module docstring)
     # Internal (not served):
     s3_product: str | None = None          # e.g. "CONUS/MESH_00.50"; None = reflectivity
     align: Align | None = None
@@ -327,7 +345,32 @@ QPE1H = Product(
     nodata_value=0.0,
 )
 
-PRODUCT_LIST: list[Product] = [REFLECTIVITY, MESH, VIL, ECHOTOP18, ROTATION60, QPE1H]
+PRECIPTYPE = Product(
+    id="preciptype",
+    label="Rain / snow",
+    description="Precipitation type at the ground, from radar and model temperature",
+    units="",
+    display_units="",
+    codec=Codec(offset=1.0, scale=1.0),       # byte = code
+    interpolate="none",
+    ramp=(),
+    legend=(),
+    # Colors: our own (not AWIPS), picked to stay apart from each other and from
+    # both basemaps at the default opacity, also with protan, deutan and tritan vision.
+    # In order of precedence when an overview pixel is tied: the later one wins.
+    categories=(
+        Category((1, 10, 91), "Rain", 28, 112, 52),   # warm / cool stratiform, tropical stratiform
+        Category((6, 96), "Convective rain", 249, 160, 6),   # convective, tropical convective
+        Category((3,), "Snow", 56, 114, 250),
+        Category((7,), "Rain and hail", 212, 17, 147),
+    ),
+    s3_product="CONUS/PrecipFlag_00.00",
+    align="nearest",
+    nodata_op="le",                           # -3 no coverage, 0 no precipitation
+    nodata_value=0.0,
+)
+
+PRODUCT_LIST: list[Product] = [REFLECTIVITY, MESH, VIL, ECHOTOP18, ROTATION60, QPE1H, PRECIPTYPE]
 PRODUCTS: dict[ProductId, Product] = {p.id: p for p in PRODUCT_LIST}
 assert len(PRODUCTS) == len(PRODUCT_LIST)
 
@@ -432,6 +475,10 @@ def public_registry() -> list[dict]:
             ],
             "legend": [{"value": t.value, "label": t.label} for t in p.legend],
             "ramp_source": p.ramp_source,
+            "categories": [
+                {"codes": list(c.codes), "label": c.label, "r": c.r, "g": c.g, "b": c.b}
+                for c in p.categories
+            ] or None,
         })
     return out
 

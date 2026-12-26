@@ -8,6 +8,7 @@ import { formatCoord } from '../radar.utils';
 import { useWeatherStore } from '../../weather/weather.store';
 import type { RadarProduct } from '../radarProducts.utils';
 import { pinInfo, valueText } from '../radarPinInfo';
+import { useRadarCoverage } from '../radarCoverage.store';
 import { useRadarReadoutStore } from '../radarReadout.store';
 import { useRadarViewTick } from '../useRadarViewTick';
 import type { Palette } from '../../../shared/theme/theme';
@@ -61,6 +62,7 @@ export function RadarReadout({
   const units = useWeatherStore((s) => s.units);
   const location = useLocationsStore(selectSelectedLocation);
   const warnings = useWarningsStore(selectVisibleWarnings);
+  const coverage = useRadarCoverage(pin);
   useRadarViewTick(controller, frameIndex);
   const styles = useThemedStyles(makeStyles);
 
@@ -77,7 +79,7 @@ export function RadarReadout({
 
       {pin && (
         <RadarPinCard
-          info={pinInfo(controller, products, pin, { units, location, warnings })}
+          info={pinInfo(controller, products, pin, { units, location, warnings, coverage })}
           bottom={8 + bottomInset}
           maxWidth={cardMaxWidth}
           compact={compactCard}

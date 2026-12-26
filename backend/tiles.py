@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 import scipy.sparse as sp
 
-from .products import REFLECTIVITY, Codec, encode_dbz
+from .products import REFLECTIVITY, Category, Codec, encode_dbz
 from .volume import MIN_ECHO, VolumeReader
 
 MIN_ZOOM = 3
@@ -394,11 +394,18 @@ composite_tile_cache = TileCache(
 #
 # One small lat/lon raster per frame, shown by the client wherever a detailed
 # composite tile isn't loaded yet. Max pooling (not mean) so storm cores keep
-# their peak dBZ at low zoom. Two resolutions:
+# their peak dBZ at low zoom; categorical products take the prevailing category
+# (overview_from_codes). Two resolutions:
 #   factor 8 → 0.08° (~6–9 km), 438×875 = 383 KB R8 (mobile: 30 frames ≈ 11.5 MB)
 #   factor 4 → 0.04° (~3–4.5 km), 875×1750 = 1.5 MB R8 (desktop, matches z5)
 
 OVERVIEW_FACTORS = (4, 8)
+
+
+def _overview_cells(csr: sp.csr_matrix, factor: int, width: int) -> np.ndarray:
+    """Flat overview pixel of every stored cell (one 1-D index array: ufunc.at has a fast path for it)."""
+    row_start = np.arange(csr.shape[0], dtype=np.int32) // factor * width
+    return np.repeat(row_start, np.diff(csr.indptr)) + csr.indices // factor
 
 
 def overview_from_composite(
@@ -416,12 +423,44 @@ def overview_from_composite(
     csr = composite.tocsr()
     if csr.nnz == 0:
         return out
-    # Flat indices: ufunc.at has a fast path for one 1-D index array.
-    row_start = np.arange(nj, dtype=np.int32) // factor * out.shape[1]
-    idx = np.repeat(row_start, np.diff(csr.indptr)) + csr.indices // factor
+    idx = _overview_cells(csr, factor, out.shape[1])
     data = csr.data
     keep = data != 0
     np.maximum.at(out.reshape(-1), idx[keep], codec.encode(data[keep]))
+    return out
+
+
+def overview_from_codes(
+    grid: sp.csr_matrix, factor: int, codec: Codec, categories: tuple[Category, ...],
+) -> np.ndarray:
+    """Reduce a categorical grid to a ``ceil(Nj/f) × ceil(Ni/f)`` uint8 grid of existing codes.
+
+    A pixel is wet if any of its cells is, like the max-pooled overviews. Its
+    category is the one most of its wet cells have (codes vote together with the
+    others of their category; tie: the later category), its byte the most common
+    code of that category in the block. Codes outside every category don't vote.
+    """
+    nj, ni = grid.shape
+    out = np.zeros((-(-nj // factor), -(-ni // factor)), dtype=np.uint8)
+    csr = grid.tocsr()
+    if csr.nnz == 0:
+        return out
+    idx = _overview_cells(csr, factor, out.shape[1])
+    enc = codec.encode(csr.data)
+    flat = out.reshape(-1)
+    best = np.zeros(flat.size, dtype=np.uint8)      # cells of the leading category (≤ 8 × 8)
+    for cat in categories:
+        total = np.zeros(flat.size, dtype=np.uint8)
+        top = np.zeros(flat.size, dtype=np.uint8)   # count of the category's most common code
+        code = np.zeros(flat.size, dtype=np.uint8)
+        for byte in codec.encode(np.array(cat.codes, dtype=np.float32)):
+            n = np.bincount(idx[enc == byte], minlength=flat.size).astype(np.uint8)
+            total += n
+            code[n > top] = byte
+            np.maximum(top, n, out=top)
+        wins = (total > 0) & (total >= best)
+        flat[wins] = code[wins]
+        best[wins] = total[wins]
     return out
 
 
@@ -460,8 +499,14 @@ class Overview:
         return len(self.gz)
 
 
-def render_overview(grid: sp.csr_matrix, metadata: dict, codec: Codec, factor: int) -> Overview:
-    raster = overview_from_composite(grid, factor, codec)
+def render_overview(
+    grid: sp.csr_matrix, metadata: dict, codec: Codec, factor: int,
+    categories: tuple[Category, ...] = (),
+) -> Overview:
+    if categories:
+        raster = overview_from_codes(grid, factor, codec, categories)
+    else:
+        raster = overview_from_composite(grid, factor, codec)
     b = overview_bounds(metadata, factor, raster.shape)
     return Overview(
         gz=gzip.compress(raster.tobytes(), GZIP_LEVEL, mtime=0),

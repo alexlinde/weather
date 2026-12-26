@@ -176,7 +176,8 @@
      "label": "75"
     }
    ],
-   "ramp_source": "apps/mobile/features/radar/colors.ts (NWS reflectivity scale)"
+   "ramp_source": "apps/mobile/features/radar/colors.ts (NWS reflectivity scale)",
+   "categories": null
   },
   {
    "id": "mesh",
@@ -357,7 +358,8 @@
      "label": "3"
     }
    ],
-   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsHail.cmap"
+   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsHail.cmap",
+   "categories": null
   },
   {
    "id": "vil",
@@ -531,7 +533,8 @@
      "label": "70"
     }
    ],
-   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsVIL.cmap"
+   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsVIL.cmap",
+   "categories": null
   },
   {
    "id": "echotop18",
@@ -719,7 +722,8 @@
      "label": "70"
     }
    ],
-   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsEchoTops.cmap"
+   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsEchoTops.cmap",
+   "categories": null
   },
   {
    "id": "rotation60",
@@ -875,7 +879,8 @@
      "label": "25"
     }
    ],
-   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsRotation.cmap"
+   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsRotation.cmap",
+   "categories": null
   },
   {
    "id": "qpe1h",
@@ -1098,7 +1103,67 @@
      "label": "4"
     }
    ],
-   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsQPEDP.cmap"
+   "ramp_source": "Unidata/awips2@unidata_23.4.3 colormaps/mrms/mrmsQPEDP.cmap",
+   "categories": null
+  },
+  {
+   "id": "preciptype",
+   "label": "Rain / snow",
+   "description": "Precipitation type at the ground, from radar and model temperature",
+   "units": "",
+   "display_units": "",
+   "display_scale": 1.0,
+   "display_offset": 0.0,
+   "decimals": 0,
+   "codec": {
+    "offset": 1.0,
+    "scale": 1.0
+   },
+   "interpolate": "none",
+   "ramp": [],
+   "legend": [],
+   "ramp_source": "",
+   "categories": [
+    {
+     "codes": [
+      1,
+      10,
+      91
+     ],
+     "label": "Rain",
+     "r": 28,
+     "g": 112,
+     "b": 52
+    },
+    {
+     "codes": [
+      6,
+      96
+     ],
+     "label": "Convective rain",
+     "r": 249,
+     "g": 160,
+     "b": 6
+    },
+    {
+     "codes": [
+      3
+     ],
+     "label": "Snow",
+     "r": 56,
+     "g": 114,
+     "b": 250
+    },
+    {
+     "codes": [
+      7
+     ],
+     "label": "Rain and hail",
+     "r": 212,
+     "g": 17,
+     "b": 147
+    }
+   ]
   }
  ]
 }

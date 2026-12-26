@@ -76,8 +76,9 @@ describe('SectionLoader', () => {
     l.update({ line: line(-120), dragging: false, frames, index: 1 });
     expect(l.view().status).toBe('loading');
     expect(calls[0].url).toContain('/terrain');
-    expect(slices().map((c) => /T00%3A0(\d)/.exec(c.url)![1])).toEqual(['1', '2', '0']);
+    expect(slices().map((c) => /T00%3A0(\d)/.exec(c.url)![1])).toEqual(['1', '2']); // 4 at once
     await slices()[0].reply();
+    expect(slices()[2].url).toContain('T00%3A00');
     expect(l.view()).toMatchObject({ status: 'ready', echoTopM: 2000 });
     await calls[0].reply();
     expect(l.view().terrain).toEqual([1500, 1600]);
@@ -117,6 +118,7 @@ describe('SectionLoader', () => {
     expect(slices()).toHaveLength(1);
     await calls[0].reply();
     await calls[1].reply();
+    await calls[2].reply();
     expect(l.view().status).toBe('ready');
     expect(slices()).toHaveLength(2);
     expect(slices()[1].url).toContain('lon1=-120.2000');
@@ -155,6 +157,20 @@ describe('SectionLoader', () => {
     await slices()[1].reply();
     expect(l.view().status).toBe('ready');
     l.dispose();
+  });
+
+  it('adds the freezing level when it comes; without it the slice is complete', async () => {
+    const l = new SectionLoader('', () => {});
+    l.update({ line: line(-120), dragging: false, frames: [frame(0)], index: 0 });
+    const freezing = calls.find((c) => c.url.includes('freezing-level'))!;
+    await slices()[0].reply();
+    expect(l.view()).toMatchObject({ status: 'ready', freezing: null });
+    await freezing.reply(false);
+    expect(l.view()).toMatchObject({ status: 'ready', freezing: null });
+    jest.advanceTimersByTime(RETRY_MS);
+    await calls.filter((c) => c.url.includes('freezing-level'))[1].reply();
+    expect(l.view().freezing).toEqual([1500, 1600]);
+    expect(l.exact(frame(0).timestamp)?.freezing).toEqual([1500, 1600]);
   });
 
   it('stops everything when the slice closes', () => {

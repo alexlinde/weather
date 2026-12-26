@@ -3,9 +3,10 @@
  * made of equal-width blocks plus a few labeled ticks, for the active product
  * in the user's units. Also the metric variants of the inch products (QPE and
  * MESH in mm), used by the legend, the full legend and the readout alike.
+ * A categorical product has labeled swatches instead of a scale.
  */
 import { getLegendBands } from './colors';
-import { rampColorAt, REFLECTIVITY, type RadarProduct } from './radarProducts.utils';
+import { isCategorical, productLegendRows, rampColorAt, REFLECTIVITY, type ProductLegendRow, type RadarProduct } from './radarProducts.utils';
 import { imperialMeasures, type Units } from '../weather/weather.utils';
 
 export interface LegendStrip {
@@ -14,6 +15,8 @@ export interface LegendStrip {
   /** Labeled ticks (fraction of the bar width). */
   ticks: { frac: number; label: string }[];
   units: string;
+  /** Categorical product: one per category, replacing the bar and its ticks (both empty). */
+  swatches?: ProductLegendRow[];
 }
 
 /** Sub-blocks sampled per legend interval (a smooth-looking ramp without a gradient lib). */
@@ -68,6 +71,9 @@ function reflectivityStrip(): LegendStrip {
  * left edge. Tick values are in physical units; labels are already display units.
  */
 export function legendStrip(product: RadarProduct | null | undefined): LegendStrip {
+  if (product && isCategorical(product)) {
+    return { blocks: [], ticks: [], units: product.display_units, swatches: productLegendRows(product) };
+  }
   if (!product || product.id === REFLECTIVITY || product.legend.length === 0) return reflectivityStrip();
   const ticks = product.legend;
   const n = ticks.length;

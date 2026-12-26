@@ -60,12 +60,21 @@ describe('HelpScreen', () => {
     for (const id of ['basics', 'reflectivity', 'products', 'warnings', 'locations', 'pin', '3d', 'slice', 'timeline', 'gestures', 'humidity', 'pressure', 'sunmoon', 'share', 'safety']) {
       expect(screen.getByTestId(`radar-help-section-${id}`)).toBeTruthy();
     }
-    for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h']) {
+    for (const id of ['mesh', 'vil', 'echotop18', 'rotation60', 'qpe1h', 'preciptype']) {
       expect(screen.getByTestId(`radar-help-product-${id}`)).toBeTruthy();
       expect(screen.getByTestId(`radar-help-legend-${id}`)).toBeTruthy();
     }
     expect(screen.getByTestId('radar-help-dbz-purple')).toBeTruthy();
     expect(screen.getByTestId('radar-help-warning-table')).toBeTruthy();
+  });
+
+  it('says where the precipitation type comes from and what it leaves out', async () => {
+    useRadarProductStore.setState({ registry: products });
+    await render(<HelpScreen />);
+    const card = screen.getByTestId('radar-help-product-preciptype');
+    expect(card).toHaveTextContent(/NOAA.*radar.*temperatures from a weather model/);
+    expect(card).toHaveTextContent(/Sleet and freezing rain are not shown separately/);
+    expect(screen.getByTestId('radar-help-legend-preciptype')).toHaveTextContent(/Rain.*Convective rain.*Snow.*Rain and hail/);
   });
 
   it('explains the vertical slice after 3D, with the terrain credit', async () => {

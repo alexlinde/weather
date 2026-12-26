@@ -162,14 +162,15 @@ plain wheel scrolls the page (a "⌘/Ctrl + scroll to zoom" hint shows), ctrl/cm
 drag pans; touch uses `touch-action: pan-y` (vertical swipe scrolls, horizontal drag pans).
 
 Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % of the screen, was ~44 %):
-- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all six
-  product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain; "2D" tag in 3D/volume).
+- `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all seven
+  product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain, Type; in 3D/volume a "2D" tag under the
+  label: beside it they would not fit. The widest short label is 31 pt, a chip has 35 pt inside at 320 pt, so an eighth chip needs another layout).
 - `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Slice (`radar-section-button`), "i" help (`radar-help-button`, below Slice; gives way to the share button when the slice panel reaches the column on a small phone → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
   opacity, view (2D / Stacked / Volume), vertical scale (3D only). State: `radarScreenUi.store.ts` (session).
-- Bottom bar: `RadarLegendStrip` (color bar + ticks + units; the screen's only legend, hidden while a pin card shows)
+- Bottom bar: `RadarLegendStrip` (color bar + ticks + units, or a labeled swatch per category for Rain / snow; the screen's only legend, hidden while a pin card shows)
   over `RadarTimeline` (step back / play / step forward, then a responder-based scrubber filling the rest of the row:
   a tick per frame or per 10 min, gap ticks in `danger`, "now" marker; under it the loop start time left-aligned and
   "now" right-aligned; the frame time is only in the top bar). Helpers: `radarTimeline.utils.ts`,
@@ -182,7 +183,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   Data: `SectionLoader` (`radarSection.api.ts`): while dragging one request at a time for the shown frame and newest line; at rest
   the shown frame first, then the loop (4 at once), ground once per line, failures retried 5 s → 60 s; frames without `has_volume`
   say so. Drawing: `RadarSectionPanel` in SVG, one path per color step (2 px cells, `sectionPaths`, ~2–6 ms on a Mac, cached per slice),
-  not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`; scale top 20–60 kft from the loop's
+  not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`, freezing level dashed (`/api/radar/freezing-level`, an extra: without it the slice is still ready; panel only, not on the wall); scale top 20–60 kft from the loop's
   highest echo. Line overlay `RadarSectionLine` inside `mapRef`. The panel's header repeats the frame time (`radar-section-time`).
   `RadarSectionPlot` (plot + axes) is shared with the picture's `footer`.
   In 3D / volume the slice also stands on the map: `SectionWall.ts` (one quad, 256×128 cells from `wallCells`, drawn last), fed by
@@ -192,10 +193,10 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   slider is moved; `resetView` makes it automatic again. The echo filter and opacity don't apply to the slice. With the slice open the
   pin card is one row (`compact`) and, on small phones, the compass sits left of the column. With another product on the map the
   panel gets its own dBZ legend. Layers panel: View (2D / Stacked / Volume), presets never touch the opacity.
-- Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, warnings; Center, Slice, Clear
+- Pin card (`RadarReadout` with `pinActions`): value, coordinates, distance/bearing, at "No echo" the layer radar can't see (`radarCoverage.store.ts`, not on the compact card), warnings; Center, Slice, Clear
   (`onMeasure` is the hook for "Measure from here", hidden until implemented).
 - Wide screens: top and bottom bars max 560 px, anchored left. Web keys (`radarKeys.utils.ts`): Space play/pause,
-  ←/→ step, 1–6 products, L Layers, Esc closes Layers, then the slice, else the screen.
+  ←/→ step, 1–7 products, L Layers, Esc closes Layers, then the slice, else the screen.
 - Gestures: ONE camera gesture controller (`RadarGestureController.ts`, pure; math in `radarGestureMath.ts`) fed by a single
   RNGH `Gesture.Manual()` in `useRadarGestures` (no simultaneous Pan / Pinch / Rotation recognizers: they tracked fingers
   separately, re-based differently when a finger lifted and fought over the camera on iOS). Touches are tracked by id;
