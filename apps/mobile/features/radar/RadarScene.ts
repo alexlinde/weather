@@ -314,14 +314,22 @@ export class TileTextureCache {
   }
 
   /**
-   * Raw byte under a fractional tile position, or null if the tile isn't
-   * loaded. Does not touch LRU order.
+   * Raw byte under a fractional tile position (the strongest of the levels in an
+   * atlas tile), or null if the tile isn't loaded. Does not touch LRU order.
    */
   sampleAt(frame: FrameRef, z: number, x: number, y: number, fx: number, fy: number): number | null {
     const k = this._key(frame, z, x, y);
     const e = k != null ? this._textures.get(k) : undefined;
-    const img = e?.t.image as { data?: ArrayLike<number>; width?: number } | undefined;
+    const img = e?.t.image as { data?: Uint8Array; width?: number; height?: number } | undefined;
     if (!img?.data || !img.width) return null;
+    const bands = this._opts.kind === 'atlas' && e ? bandsOf(e.t) : 0;
+    if (bands > 0) {
+      const { px, py } = tilePixel(fx, fy, ATLAS_WIDTH);
+      const atlas = { data: img.data, width: img.width, height: img.height ?? 0 };
+      let best = 0;
+      for (let b = 0; b < bands; b++) best = Math.max(best, atlasRow(atlas, b * ATLAS_WIDTH + py)[px] ?? 0);
+      return best;
+    }
     const { px, py } = tilePixel(fx, fy, img.width);
     const v = img.data[py * img.width + px];
     return v === undefined ? null : v;
@@ -881,7 +889,7 @@ export class RadarScene {
   /**
    * Raw composite byte at a lon/lat for the frame being shown (frame A). Uses
    * the loaded composite tile at the current visible-tile zoom, else the
-   * overview (composite mode only). Null when nothing is loaded or the point is
+   * overview (composite mode) or the strongest level of the 3D tile. Null when nothing is loaded or the point is
    * outside data coverage. Decode with `decodeReflectivity`.
    */
   sampleAt(
@@ -901,7 +909,15 @@ export class RadarScene {
         if (byte != null) return { byte, source: 'tile', product };
       }
     }
-    if (this._mode !== 'composite') return null;
+    if (this._mode !== 'composite') {
+      for (const { z, x, y } of this._visibleTiles) {
+        const t = lonLatToTileFraction(lng, lat, z);
+        if (t?.x !== x || t.y !== y) continue;
+        const byte = this._atlasCache.sampleAt(frame, z, x, y, t.fx, t.fy);
+        if (byte != null) return { byte, source: 'tile', product };
+      }
+      return null;
+    }
     const byte = this._overviewCache.sampleAt(frame, lng, lat);
     return byte != null ? { byte, source: 'overview', product } : null;
   }

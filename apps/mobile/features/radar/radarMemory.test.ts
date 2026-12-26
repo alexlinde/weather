@@ -278,6 +278,33 @@ describe('TileTextureCache memory', () => {
     expect(c.bytes).toBeLessThanOrEqual(10 * band);
   });
 
+  it('reads the strongest level above a point, in one or two columns', async () => {
+    const band = 256 * 256;
+    const data = new Uint8Array(6 * band);
+    const at = 10 * 256 + 20; // row 10, column 20
+    data[band + at] = 90;
+    data[4 * band + at] = 140;
+    data[5 * band + at] = 60;
+    data[5 * band + at + 1] = 200; // the pixel beside it
+    for (const maxTextureSize of [16384, 1024]) {
+      const c = new TileTextureCache({
+        kind: 'atlas',
+        apiBase: 'http://x',
+        onLoad: () => {},
+        maxTextures: 10,
+        maxTextureSize: () => maxTextureSize,
+        limiter: new RequestLimiter(100),
+      });
+      void c.load(frame(0), 8, 1, 1);
+      mockPendingFetches.splice(0).forEach((f) => f.resolve(data.slice()));
+      await tick();
+      await tick();
+      expect(c.get(frame(0), 8, 1, 1)!.image.width).toBe(maxTextureSize > 2048 ? 256 : 512);
+      expect(c.sampleAt(frame(0), 8, 1, 1, 20 / 255, 10 / 255)).toBe(140);
+      expect(c.sampleAt(frame(0), 8, 1, 1, 0.9, 0.9)).toBe(0);
+    }
+  });
+
   it('asks for no 3D tiles of a frame without its levels', async () => {
     const c = cache(10);
     const bare = { ...frame(0), has_volume: false };

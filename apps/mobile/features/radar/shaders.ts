@@ -191,6 +191,20 @@ export const RADAR_FRAG = `
     return crossfade;
   }
 
+  // Strongest shown echo of the levels under a band (4 of them, spread evenly; no advection: it only sets a weight).
+  float strongestBelow(vec2 uv, int band) {
+    float best = 0.0;
+    int last = -1;
+    for (int i = 0; i < 4; i++) {
+      int b = int(float(band) * (float(i) + 0.5) / 4.0);
+      if (b == last || b >= band) continue;
+      last = b;
+      float e = mix(sampleBand(u_tex0, u_bands0, uv, b), sampleBand(u_tex1, u_bands1, uv, b), u_timeMix);
+      if (e * 127.5 - 30.0 <= u_dbzMax) best = max(best, e);
+    }
+    return best;
+  }
+
   varying vec3 v_rel;
   ${WALL_CUT_GLSL}
 
@@ -233,6 +247,8 @@ export const RADAR_FRAG = `
     } else {
       // 20 planes, but this alpha was tuned for 8: thin each one so the stack stays as see-through.
       col.a = 1.0 - pow(1.0 - min(1.0, col.a * 1.3), 0.32);
+      // Weak echo over strong echo gives way (e-fold per 8 dBZ), or a storm's green top would hide its core.
+      col.a *= exp(-max(0.0, strongestBelow(v_uv, u_tiltIndex) - encoded) * 127.5 / 8.0);
     }
     col.a *= u_opacity;
     gl_FragColor = vec4(col.rgb * col.a, col.a);
@@ -351,7 +367,10 @@ export const VOLUME_FRAG = `
     vec3  pos = v_origin + rayDir * tNear;
     pos += marchStep * hash12(gl_FragCoord.xy);
 
+    // Opacity adds up front to back; the color is weighted towards the strongest echo on the ray (e-fold per 5 dBZ),
+    // or a storm's green top would hide its core.
     vec4 acc = vec4(0.0);
+    float weights = 0.0;
     for (int i = 0; i < 64; i++) {
       if (float(i) >= u_steps) break;
       float val = sampleVolume(pos);
@@ -360,14 +379,17 @@ export const VOLUME_FRAG = `
         col.a = min(1.0, col.a * 1.3);
         col.a = min(1.0, col.a * 12.0 / u_steps);
         float f = col.a * (1.0 - acc.a);
-        acc.rgb = (acc.a * acc.rgb + f * col.rgb) / max(acc.a + f, 0.001);
-        acc.a  += f;
+        float w = f * exp((val - 0.5) * 127.5 / 5.0);
+        acc.rgb += w * col.rgb;
+        acc.a   += f;
+        weights += w;
       }
       pos += marchStep;
       if (acc.a >= 0.99) break;
     }
 
     if (acc.a < 0.01) discard;
+    acc.rgb /= weights;
     acc.a *= u_opacity;
     gl_FragColor = vec4(acc.rgb * acc.a, acc.a);
   }

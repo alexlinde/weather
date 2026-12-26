@@ -293,7 +293,7 @@ Mobile WebGL contexts die at ~250–500 MB of GPU memory, so caches are sized pe
 
 A tap drops a pin and a 350 ms long-press followed by a drag moves it (`RadarGestureController.ts`, fed by one RNGH manual gesture in `useRadarGestures.ts`; on the radar screen a single tap waits 350 ms for a double tap); on web a hover bar follows the pointer. On the radar screen the pin card adds Center and Clear actions. The card shows the value, lat/lon and distance/bearing from the selected location. `RadarCamera.project()` maps lng/lat back to screen for the pin marker.
 
-The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. Outside composite mode there is no overview fallback, so the readout only finds a value where a composite tile is loaded.
+The value is sampled from bytes already on the client, with no extra request and no GPU readback (`RadarScene.sampleAt`): the loaded composite tile of the active product for the frame being shown, at the current tile zoom (nearest pixel); else, in composite mode only, the overview. The byte is decoded with the product's codec and shown in its display units (`formatProductValue`): "42.5 dBZ", "1.25 in"; byte 0 reads "No echo" (reflectivity) or "None"; an em dash means nothing is loaded or the frame lacks the product. In 3D / volume, where no composite tile is loaded, it is the strongest of the 20 levels of the 3D tile there (`TileTextureCache.sampleAt`): the same quantity, though an echo peaking between two of those levels can read lower than in 2D.
 
 ### Tile cache sizing (`tileCacheTarget` in `radar.utils.ts`)
 
@@ -344,6 +344,9 @@ most 475 KB per frame to download.
 with either (its cost is the ray steps).
 Frames without a volume (`has_volume: false`) draw nothing in 3D and don't stall the loop. Each Stacked plane's alpha is thinned
 (`1 - (1 - a)^0.32`, fitted to the 8-level look), which keeps the 20-plane stack as see-through as the 8-plane one it was tuned for.
+Both 3D views let the strongest echo along the line of sight set the color, or a storm's weak top would hide its core and the map
+would not match the slice: Stacked fades a plane by `exp(-(stronger echo below it, dBZ) / 8)` (4 of the levels below are sampled),
+Volume weights each step's color by `exp(dBZ / 5)`; the opacity in Volume is unchanged.
 
 ### Volume mode: R8 DataTexture atlas, half-height on mobile
 
