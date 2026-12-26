@@ -1,21 +1,32 @@
 # GR2Analyst-Inspired Radar Interpretation Features
 
-**Status: partly implemented.** The cursor readout (item 1), distance/bearing (item 5, in the readout) and VIL / Echo Tops / MESH / rotation tracks (item 2, via MRMS's own products) are done; the rest is wishlist. Written when the radar was a MapLibre/DOM
+**Status (2026-12-25): items 1–4 are done, 5 mostly, 6 not.** What is still missing against a pro desktop app is under
+*Gaps* below. Written when the radar was a MapLibre/DOM
 frontend; the file/function names below have been updated to the current stack (custom
 three.js GL radar in `apps/mobile/features/radar/`, no MapLibre). The pipeline now
 fetches all 33 altitude levels (km MSL, not tilt angles), serves the composite as its own tile
 (`composite-raw`) and 20 levels via `levels-raw` for 3D/volume; there is no PNG tile
 pipeline. See `MRMS.md` before designing against any level/atlas assumption here.
 
-## What we already cover
+## Gaps against a pro desktop app (2026-12-25)
 
-The app already handles several GR2Analyst concepts: multi-level reflectivity, composite (max), 3D stacked and volume views, animation, NWS color ramp, dBZ filtering presets, and a legend. The biggest gaps are in **data interrogation** and **situational awareness overlays** — the things that let a user look at the radar and *understand* what the storm is doing.
+Data sources checked live that day (public buckets, no key).
+
+| Gap | Source | Size | Notes |
+|---|---|---|---|
+| **Single-radar data: velocity, storm-relative velocity, dual-pol (CC, ZDR, KDP), lowest tilt at full resolution** | Level III `unidata-nexrad-level3` (`RGX_N0G_…` velocity 33 KB, `RGX_N0B_…` reflectivity 91 KB, ~3 min old); Level II `unidata-nexrad-level2` (~4 MB a volume) | L | The defining gap: rotation, wind, debris. Needs a radar-site picker, a polar renderer and a new decoder. Level III first: small files, already dealiased. |
+| **SPC outlooks, watches, discussions; storm reports; storm cells with tracks and arrival times** | NOAA only | L, in phases | Fully designed, nothing built: `PLAN-storm-features.md`. Little to test against before spring. |
+| **Lightning** | GOES GLM, `noaa-goes19` `GLM-L2-LCFA` (a ~340 KB NetCDF every 20 s); MRMS `LightningProbabilityNext30min` / `60min` | M | GLM locates flashes to ~10 km, not strike points. |
+| **Low-level radar and blind spots** | our `volume.bin` + terrain; MRMS `SeamlessHSR` | S–M | `PLAN-cross-section.md`, items 3 and 4. |
+| **Freezing level on the slice** | MRMS `Model_0degC_Height` | S | -20 °C needs a model sounding. |
+| **Past events** | `noaa-mrms-pds`, NEXRAD buckets | M–L | We keep about an hour. |
+| **Ruler, range rings, county lines, precipitation-type layer** | client; county shapes; `PrecipFlag` (already fetched for the nowcast) | S each | The slice line already shows length and direction. |
 
 ## Recommended features, in priority order
 
 ### 1. Cursor data readout (highest priority) — IMPLEMENTED
 
-**Implemented as a tap readout** (see `MRMS.md` → *Tap readout*): a tap drops a pin, a 350 ms long-press then drag moves it (`useRadarGestures.ts`), and web also has a hover bar. It shows the value of the selected product in its display units, lat/lon, and distance/bearing from the selected location (`RadarReadout.tsx`, `RadarPinMarker.tsx`, `radarReadout.store.ts`; `RadarCamera.project()` for the marker, `RadarScene.sampleAt` for the value from the loaded tile bytes). There is no always-visible bottom bar and no altitude (composite only). The original design notes follow.
+**Implemented as a tap readout** (see `MRMS.md` → *Tap readout*): a tap drops a pin, a 350 ms long-press then drag moves it (`useRadarGestures.ts`), and web also has a hover bar. It shows the value of the selected product in its display units, lat/lon, and distance/bearing from the selected location (`RadarReadout.tsx`, `RadarPinMarker.tsx`, `radarReadout.store.ts`; `RadarCamera.project()` for the marker, `RadarScene.sampleAt` for the value from the loaded tile bytes). There is no always-visible bottom bar and no altitude (in 2D and 3D the value is the strongest echo at any height). The original design notes follow.
 
 GR2Analyst's readout bar is always visible at the bottom of the screen, showing the exact dBZ, lat/lon, and altitude under the mouse. This is the single most useful feature for interpretation — without it, the user is guessing from color alone.
 
@@ -65,11 +76,11 @@ GR2Analyst prominently displays active NWS warnings (tornado, severe thunderstor
 
 GR2Analyst's cross-section lets you draw a line across a storm and see reflectivity in a height-vs-distance plane. This is the primary way to assess storm structure (overhang, bounded weak echo region, etc.).
 
-`GET /api/radar/cross-section/{ts}.bin` serves it from a 33-level volume stored per frame. The original idea here, sampling the stored level grids, doesn't work: only 8 of the 33 levels are stored, with nothing between 4, 7, 10 and 19 km. The app part (drawing the line, the panel) is not built. Design and phases: `docs/PLAN-cross-section.md`; format: `docs/MRMS.md` (Volume and cross-section).
+`GET /api/radar/cross-section/{ts}.bin` serves it from a 33-level volume stored per frame. The original idea here, sampling the stored level grids, doesn't work: only 8 of the 33 levels are stored, with nothing between 4, 7, 10 and 19 km. In the app: a line dragged on the map, a panel with terrain and blind areas, and the slice standing on the map in 3D. Design: `docs/PLAN-cross-section.md`; format: `docs/MRMS.md` (Volume and cross-section).
 
 ### 5. Distance / bearing measurement tool — PARTLY IMPLEMENTED
 
-The readout card shows distance and bearing from the selected location to the pin. A two-point ruler with a drawn line is not implemented.
+The readout card shows distance and bearing from the selected location to the pin, and the vertical slice line shows its length and direction (up to 300 km). There is no separate ruler.
 
 GR2Analyst has a ruler tool for measuring distances. Simple but frequently used (e.g., "how far is that hook echo from town?").
 
@@ -94,7 +105,3 @@ GR2Analyst shows county lines prominently because NWS warnings are issued by cou
 - **Hail size (MESH):** ~~needs a temperature profile~~ — wrong: MRMS publishes MESH directly. Implemented (see *Products* in `MRMS.md`).
 - **Rotation / velocity:** MRMS's 60-minute rotation track is implemented as a proxy for rotation. True radial velocity and storm-relative velocity still need NEXRAD Level II/III.
 - **Storm Relative Motion:** Requires velocity data.
-
-## Suggested implementation order
-
-The cursor readout and the MRMS products (VIL/ET/MESH/rotation/QPE) are done. Warning polygons add the most situational awareness. Cross-section and measurement are power-user tools.
