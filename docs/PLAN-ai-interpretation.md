@@ -1,6 +1,8 @@
 # Plan: AI interpretation (slice suggestions, radar reads, briefing)
 
-**Status (2026-12-25): plan only, nothing built, to be discussed first.** Owner's request: "LLM/AI interpretations of the
+**Status (2026-12-25): phases 1 to 3 (no model) built; what was built differs in places, see `docs/MRMS.md` (Slice facts,
+Suggested slices): facts travel in the slice's `X-Facts` header, no separate line check, stricter rules against clutter.
+The phases with a model are approved but not started: they need the owner's API key (phase 0).** Owner's request: "LLM/AI interpretations of the
 conditions and map layers, including recommending or testing slices and interpreting what is shown."
 
 Assumed to exist when this starts (built in parallel, uncommitted in the working tree on 2026-12-25, names may change):

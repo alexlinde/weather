@@ -569,6 +569,14 @@ def _latest_inputs() -> FrameInputs:
     return FrameInputs(ts, rev, composite, geom, model, key)
 
 
+def built_model() -> MotionModel | None:
+    """The motion model of the newest frame that has one, without waiting for or starting a build."""
+    ready = _ready
+    if ready is not None:
+        return ready.inputs.model
+    return next(iter(list(_model_cache.values())), None)
+
+
 # PrecipFlag: one decoded grid (codes > 0 as sparse int8), refreshed per frame.
 _flag_lock = threading.Lock()
 _flag_state: dict = {"frame": None, "key": None, "grid": None, "checked": 0.0}

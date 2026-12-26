@@ -27,6 +27,7 @@ import {
   useWindowDimensions,
   type LayoutChangeEvent,
 } from 'react-native';
+import type { SliceSuggestion } from '@weather-cloud/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
@@ -44,6 +45,7 @@ import { RadarButtonColumn, BUTTON_SIZE, COLUMN_MAX_HEIGHT } from './components/
 import { RadarLayersPanel } from './components/RadarLayersPanel';
 import { RadarLegendStrip } from './components/RadarLegendStrip';
 import { RadarSectionPanel, SECTION_PANEL_CHROME_H, sectionPlotHeight } from './components/RadarSectionPanel';
+import { SECTION_SUGGESTIONS_H } from './components/RadarSectionSuggestions';
 import { RadarTimeline } from './components/RadarTimeline';
 import { RadarTopBar } from './components/RadarTopBar';
 import { scrimPanel, useThemedStyles } from './components/radarChrome';
@@ -62,8 +64,10 @@ import { productChipLabel, REFLECTIVITY } from './radarProducts.utils';
 import { radarKeyAction } from './radarKeys.utils';
 import type { SectionView } from './radarSection.api';
 import { useRadarSectionStore } from './radarSection.store';
+import { revealMove, shortPlace, suggestionLine, type ScreenRect } from './radarSliceSuggest.utils';
+import { useSliceSuggestions } from './useSliceSuggestions';
 import { useWallScale } from './useWallScale';
-import { defaultLine, sectionScale } from './radarSection.utils';
+import { defaultLine, limitLine, sectionScale } from './radarSection.utils';
 import { isDefaultOrientation } from './radarOrientation.utils';
 import { escapeTarget, toggled3dMode, useRadarScreenUiStore } from './radarScreenUi.store';
 import {
@@ -87,6 +91,8 @@ const LAYERS_W = 340;
 const EDGE = 8;
 /** Px kept free between a slice through the pin and the bottom panel. */
 const HANDLE_ROOM = 60;
+/** Px kept between a suggested line's ends and the edge of the map in view (the end handles are 26 across). */
+const LINE_MARGIN = 20;
 /** About the height of a pin card over the bottom panel. */
 const PIN_CARD_ROOM = 120;
 
@@ -270,10 +276,44 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
     if (radar.viewMode !== mode) actions.setMode(mode);
   };
 
+  /** The map between the top bar and the bottom panel, left of the buttons. */
+  const mapRect = (): ScreenRect => ({
+    left: LINE_MARGIN,
+    top: topBarBottom + LINE_MARGIN,
+    right: winW - (wide ? 0 : sideRight) - LINE_MARGIN,
+    bottom: winH - bottomGap - bottomH - LINE_MARGIN,
+  });
+  const newestVolume = [...radar.timestamps].reverse().find((f) => f.has_volume)?.timestamp ?? null;
+  const keepSuggestions = useSliceSuggestions({
+    apiBase: base,
+    controller,
+    open: sectionOpen,
+    timestamp: newestVolume,
+    pin: pin ?? null,
+    rect: mapRect,
+    place: () => ({ at: pin ?? locationCenter, label: pin ? 'pin' : shortPlace(displayName(location)) }),
+  });
+  const pickSuggestion = (suggestion: SliceSuggestion) => {
+    const line = limitLine(suggestionLine(suggestion));
+    useRadarSectionStore.getState().setLine(line);
+    const move = revealMove(line, mapRect(), {
+      width: controller.camera.width,
+      height: controller.camera.height,
+      zoom: controller.camera.getZoom(),
+      project: (p) => controller.lngLatToScreenUnclipped(p.lng, p.lat),
+      unproject: (x, y) => controller.screenToLngLat(x, y),
+    });
+    if (!move) return;
+    if ('center' in move) controller.jumpTo(move);
+    else controller.fitBounds(move.bounds, { padding: move.padding, maxZoom: move.maxZoom });
+    keepSuggestions();
+  };
+
   /** Slice through `at` (the pin, which makes room for the line), or through the middle of the map left visible. */
   const openSection = (at: LngLat | null) => {
     const top = topBarBottom;
-    const panel = sectionPlotHeight(winH) + SECTION_PANEL_CHROME_H;
+    // With room for the suggestions, which arrive after the line is placed.
+    const panel = sectionPlotHeight(winH) + SECTION_PANEL_CHROME_H + SECTION_SUGGESTIONS_H;
     const bottom = winH - bottomGap - bottomH - panel;
     const middle = { x: winW / 2, y: (top + bottom) / 2 };
     const center = at ?? controller.screenToLngLat(middle.x, middle.y) ?? controller.camera.getCenter();
@@ -378,6 +418,9 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
   // On a small phone the slice panel reaches the column: help makes room for the share button, the compass moves beside it.
   const bottomTop = winH - bottomGap - bottomH;
   const columnFits = !sectionOpen || wide || columnTop + COLUMN_MAX_HEIGHT <= bottomTop;
+  // Still too tall (the panel with suggestions on a small phone): recenter gives way too, so Slice and share stay.
+  const essentialH = (Platform.OS === 'ios' ? 5 : 4) * (BUTTON_SIZE + EDGE) - EDGE;
+  const recenterFits = columnFits || columnTop + essentialH <= bottomTop;
   // The pin card stays clear of the column when they would be side by side.
   const cardBesideColumn = !wide && columnTop + COLUMN_MAX_HEIGHT > bottomTop - PIN_CARD_ROOM;
   const horizontal = wide ? { left: EDGE + 4, width: barWidth } : { left: EDGE, right: EDGE };
@@ -419,7 +462,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         <RadarButtonColumn
           viewMode={radar.viewMode}
           layersOpen={layersOpen}
-          onRecenter={locationCenter ? () => controller.jumpTo({ center: locationCenter }) : undefined}
+          onRecenter={locationCenter && recenterFits ? () => controller.jumpTo({ center: locationCenter }) : undefined}
           onToggleLayers={() => ui().toggleLayers()}
           onToggle3d={toggle3d}
           sectionOpen={sectionOpen}
@@ -438,7 +481,7 @@ function RadarScreenView({ apiBase }: { apiBase?: string }) {
         onLayout={onBottomLayout}
         testID="radar-full-controls"
       >
-        {section && <RadarSectionPanel view={section} frame={radar.frame} plotHeight={sectionPlotHeight(winH)} units={units} ownLegend={!isReflectivity} />}
+        {section && <RadarSectionPanel view={section} frame={radar.frame} plotHeight={sectionPlotHeight(winH)} units={units} ownLegend={!isReflectivity} onPickSuggestion={pickSuggestion} />}
         {!pin && <RadarLegendStrip product={displayProduct} />}
         <RadarTimeline
           frame={radar.frame}

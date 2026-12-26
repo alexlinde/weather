@@ -1,3 +1,4 @@
+import type { SectionFacts } from '@weather-cloud/shared';
 import { describe, expect, it } from '@jest/globals';
 
 import { lngLatToMercator } from './mercator';
@@ -28,6 +29,9 @@ import {
   type SectionTexels,
   levelLabelAt,
   levelPath,
+  factsSpoken,
+  factsTitle,
+  sectionNotes,
 } from './radarSection.utils';
 
 const TRUCKEE = { lng: -120.18, lat: 39.33 };
@@ -178,5 +182,53 @@ describe('freezing level', () => {
     expect(levelLabelAt([2500, 2500, 2500], [1800, 1800, 3000], scale)).toEqual({ t: 0.5, heightM: 2500 });
     expect(levelLabelAt([300, 300, 300], [1800, 1800, 1800], scale)).toBeNull();
     expect(levelLabelAt([null, null, null], null, scale)).toBeNull();
+  });
+});
+
+describe('facts', () => {
+  const none = { overhang: false, bright_band: null, aloft_only: false, terrain_return_suspect: false };
+  const facts = (over: Partial<SectionFacts> = {}): SectionFacts => ({
+    v: 1,
+    max_dbz: 52,
+    max_height_m: 750,
+    max_agl_m: 600,
+    max_dist_km: 42.7,
+    top18_m: 4000,
+    top30_m: null,
+    top50_m: null,
+    echo_fraction: 0.44,
+    beam_min_agl_m: 200,
+    beam_median_agl_m: 500,
+    beam_max_agl_m: 950,
+    blind_fraction: 0,
+    freezing_m: 2015,
+    flags: none,
+    ...over,
+  });
+  const notes = (over: Partial<SectionFacts> = {}) => sectionNotes(facts(over)).map((n) => n.text);
+
+  it('puts the strongest echo and the top in one line', () => {
+    expect(factsTitle(facts())).toBe('Max 52 dBZ at 2.5 kft · top 13 kft');
+    expect(factsTitle(facts({ top18_m: null, max_height_m: null }))).toBe('Max 52 dBZ');
+    expect(factsTitle(facts({ max_dbz: null }))).toBe('No echo on this line');
+    expect(factsTitle(facts({ max_dbz: null }), true)).toBe('No echo on this line · Reflectivity');
+    expect(factsTitle(facts({ max_dbz: null, blind_fraction: 1 }))).toBe('No radar on this line');
+    expect(factsSpoken(facts())).toBe('Maximum 52 dBZ at 2.5 thousand feet above sea level, echo top 13 thousand feet');
+  });
+
+  it('says where radar starts, as one number when the ends are alike', () => {
+    expect(notes()).toEqual(['Radar starts 0.7 to 3.1 kft above ground']);
+    expect(notes({ beam_min_agl_m: 200, beam_median_agl_m: 230, beam_max_agl_m: 270 })).toEqual(['Radar starts 0.8 kft above ground']);
+    expect(notes({ beam_min_agl_m: 0 })).toEqual(['Radar starts 0 to 3.1 kft above ground']);
+    expect(notes({ beam_min_agl_m: null })).toEqual([]);
+    expect(notes({ blind_fraction: 0.05 })).toEqual(['Part of this line has no radar']);
+    expect(notes({ blind_fraction: 1 })).toEqual(['This line has no radar']);
+  });
+
+  it('puts a suspected terrain echo first, the other flags after the beam', () => {
+    const all = { overhang: true, bright_band: true, aloft_only: true, terrain_return_suspect: true };
+    expect(sectionNotes(facts({ flags: all })).map((n) => n.id)).toEqual(['terrain', 'beam', 'overhang', 'melting', 'aloft']);
+    expect(sectionNotes(facts({ flags: all }))[0]).toEqual({ id: 'terrain', text: 'Possible terrain echo, not a storm', warn: true });
+    expect(notes({ flags: { ...none, aloft_only: true }, beam_min_agl_m: null })).toEqual(['Echo aloft only, may not reach the ground']);
   });
 });

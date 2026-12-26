@@ -540,6 +540,21 @@ export function HelpScreen() {
             see either side. The Vertical scale is set to 5x while a slice is open. If you move the slider, it stays where
             you put it.
           </Bullet>
+          <Bullet label="Suggested lines">
+            The buttons above the slice, when there are any, are lines worth a look, such as through the strongest storm.
+            Tap one to move the line there.
+          </Bullet>
+          <Bullet label="Top line">The strongest echo on the line, its height, and how high the echo reaches.</Bullet>
+          <Bullet label="Line underneath">
+            How far above the ground radar starts to see. Lower than that, it cannot tell.
+          </Bullet>
+          <Bullet label="Possible terrain echo">
+            The strongest return may be a mountain or other clutter, not a storm.
+          </Bullet>
+          <Bullet label="Melting layer">
+            A band where snow is melting into rain. It looks stronger than the rain really is.
+          </Bullet>
+          <Bullet label="Aloft only">Echo high up with nothing below it may not be reaching the ground.</Bullet>
           <Bullet label="Tall colors">A strong storm.</Bullet>
           <Bullet label="Overhang">
             Strong echo high up with weak echo underneath is a sign of a strong updraft (fast rising air).

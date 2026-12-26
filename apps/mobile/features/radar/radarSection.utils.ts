@@ -6,6 +6,8 @@
  * (`backend/volume.py` `section_line`), so column fraction `t`, the plot's x
  * and the point on the map are the same place. Heights are above sea level.
  */
+import type { SectionFacts } from '@weather-cloud/shared';
+
 import { createColorRampData } from './colors';
 import { compassLabel, initialBearingDeg } from './radar.utils';
 import { distanceUnit, formatDistance, type Units } from '../weather/weather.utils';
@@ -23,6 +25,8 @@ export interface SectionTexels {
   height: number;
   heightsM: number[];
   lengthKm: number;
+  /** What the server measured on this slice (`X-Facts`); absent from an older server. */
+  facts?: SectionFacts | null;
 }
 
 export const NO_ECHO = 0;
@@ -460,4 +464,73 @@ export function hatchPath(plotW: number, plotH: number, gap = 7): string {
     d += `M${x0} ${x - x0}L${x - y1} ${y1}`;
   }
   return d;
+}
+
+// ── Facts ────────────────────────────────────────────────────────────────
+
+/** "2.5" under 10 kft, "13" from there on, "0" at the ground. */
+function kftText(m: number): string {
+  const kft = m / M_PER_KFT;
+  const tenths = Math.round(kft * 10) / 10;
+  return tenths > 0 && tenths < 10 ? tenths.toFixed(1) : String(Math.round(kft));
+}
+
+/** Radar sees nothing of the line at all. */
+const ALL_BLIND = 0.99;
+/** From this share of the line without coverage the notes say so. */
+const PART_BLIND = 0.05;
+/** Lowest covered heights closer than this (kft) are one number. */
+const SAME_KFT = 0.3;
+
+/** "Max 52 dBZ at 2.5 kft · top 13 kft"; `ownLegend`: without a dBZ value it still says this is reflectivity. */
+export function factsTitle(f: SectionFacts, ownLegend = false): string {
+  if (f.max_dbz == null) {
+    const none = (f.blind_fraction ?? 0) >= ALL_BLIND ? 'No radar on this line' : 'No echo on this line';
+    return ownLegend ? `${none} · Reflectivity` : none;
+  }
+  const at = f.max_height_m == null ? '' : ` at ${kftText(f.max_height_m)} kft`;
+  const top = f.top18_m == null ? '' : ` · top ${kftText(f.top18_m)} kft`;
+  return `Max ${Math.round(f.max_dbz)} dBZ${at}${top}`;
+}
+
+export function factsSpoken(f: SectionFacts): string {
+  if (f.max_dbz == null) return factsTitle(f);
+  const at = f.max_height_m == null ? '' : ` at ${kftText(f.max_height_m)} thousand feet above sea level`;
+  const top = f.top18_m == null ? '' : `, echo top ${kftText(f.top18_m)} thousand feet`;
+  return `Maximum ${Math.round(f.max_dbz)} dBZ${at}${top}`;
+}
+
+export interface SectionNote {
+  id: 'terrain' | 'beam' | 'overhang' | 'melting' | 'aloft';
+  text: string;
+  warn?: boolean;
+}
+
+/** Where radar starts above the ground; `brief` when other notes share the line. */
+function beamNote(f: SectionFacts, brief: boolean): string | null {
+  if ((f.blind_fraction ?? 0) >= PART_BLIND) {
+    if (f.blind_fraction! >= ALL_BLIND) return 'This line has no radar';
+    return 'Part of this line has no radar';
+  }
+  const { beam_min_agl_m: min, beam_max_agl_m: max, beam_median_agl_m: median } = f;
+  if (min == null || max == null) return null;
+  const one = kftText(min) === kftText(max) || (max - min) / M_PER_KFT <= SAME_KFT;
+  const range = one ? kftText(median ?? min) : `${kftText(min)}${brief ? '–' : ' to '}${kftText(max)}`;
+  return brief ? `Radar starts ${range} kft up` : `Radar starts ${range} kft above ground`;
+}
+
+/** The notes line under the slice, most important first: what doesn't fit is left out from the end. */
+export function sectionNotes(f: SectionFacts): SectionNote[] {
+  const { flags } = f;
+  const flagged = !!(flags.terrain_return_suspect || flags.overhang || flags.bright_band || flags.aloft_only);
+  const out: SectionNote[] = [];
+  if (flags.terrain_return_suspect) out.push({ id: 'terrain', text: 'Possible terrain echo, not a storm', warn: true });
+  const beam = beamNote(f, flagged);
+  if (beam) out.push({ id: 'beam', text: beam });
+  if (flags.overhang) out.push({ id: 'overhang', text: 'Overhang' });
+  if (flags.bright_band) out.push({ id: 'melting', text: 'Melting layer' });
+  if (flags.aloft_only) {
+    out.push({ id: 'aloft', text: out.length ? 'Aloft only, may not reach ground' : 'Echo aloft only, may not reach the ground' });
+  }
+  return out;
 }

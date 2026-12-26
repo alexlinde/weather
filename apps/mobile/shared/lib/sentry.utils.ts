@@ -16,7 +16,7 @@ export function isExpectedNetworkError(err: unknown): boolean {
   return err instanceof Error && EXPECTED_ERROR_NAMES.has(err.name);
 }
 
-const COORD_PARAM = /([?&](?:lat|lon|lng|latitude|longitude)\d?=)[^&#\s"']*/gi;
+const COORD_PARAM = /([?&](?:lat|lon|lng|latitude|longitude|north|south|east|west)\d?=)[^&#\s"']*/gi;
 
 /** Replace coordinate query values in a URL or message with `x`. */
 export function scrubCoords(s: string): string {

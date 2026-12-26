@@ -38,6 +38,7 @@ describe('sentry.utils', () => {
     );
     expect(scrubCoords('/radar?z=7&lat=39.3&lon=-120.2')).toBe('/radar?z=7&lat=x&lon=x');
     expect(scrubCoords('/x.bin?lat1=39.3&lon1=-120.2&lat2=39.5&lon2=-119.8&v=1')).toBe('/x.bin?lat1=x&lon1=x&lat2=x&lon2=x&v=1');
+    expect(scrubCoords('/suggest?west=-121.1&south=38.9&east=-119.2&north=39.9')).toBe('/suggest?west=x&south=x&east=x&north=x');
     const ev = await beforeSend(errorEvent('Error', 'https://h/api/radar/nowcast?lat=1.5&lon=2.5'), {});
     expect(ev?.request?.url).toBe('https://h/api/radar/nowcast?lat=x&lon=x');
   });

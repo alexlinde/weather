@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { SectionFacts } from '@weather-cloud/shared';
 
 import { RadarCamera } from '../RadarCamera';
 import type { RadarController } from '../RadarController';
 import { formatTimestamp } from '../RadarEngine';
 import type { SectionView } from '../radarSection.api';
 import { useRadarSectionStore } from '../radarSection.store';
+import { useSliceSuggestStore } from '../radarSliceSuggest.store';
 import { defaultLine } from '../radarSection.utils';
 import { RadarSectionLine } from './RadarSectionLine';
 import { RadarSectionPanel } from './RadarSectionPanel';
@@ -103,6 +105,70 @@ describe('RadarSectionPanel', () => {
   ] as const)('says when it is %s', async (status, text) => {
     await renderPanel(view({ status, texels: null }));
     expect(screen.getByTestId('radar-section-message')).toHaveTextContent(text);
+  });
+});
+
+describe('RadarSectionPanel facts and suggestions', () => {
+  const frame = { timestamp: new Date().toISOString(), isGap: false, gapMinutes: 0 };
+  const facts: SectionFacts = {
+    v: 1,
+    max_dbz: 52,
+    max_height_m: 750,
+    max_agl_m: 600,
+    max_dist_km: 42.7,
+    top18_m: 4000,
+    top30_m: null,
+    top50_m: null,
+    echo_fraction: 0.44,
+    beam_min_agl_m: 200,
+    beam_median_agl_m: 500,
+    beam_max_agl_m: 950,
+    blind_fraction: 0,
+    freezing_m: 2015,
+    flags: { overhang: true, bright_band: null, aloft_only: false, terrain_return_suspect: false },
+  };
+  const withFacts = (over: Partial<SectionFacts> = {}) => view({ texels: { ...view().texels!, facts: { ...facts, ...over } } });
+  afterEach(() => useSliceSuggestStore.getState().reset());
+
+  it('sums up the drawn slice until a point is read', async () => {
+    await render(<RadarSectionPanel view={withFacts()} frame={frame} plotHeight={100} units="m" />);
+    expect(screen.getByTestId('radar-section-facts')).toHaveTextContent('Max 52 dBZ at 2.5 kft · top 13 kft');
+    expect(screen.getByTestId('radar-section-note-beam')).toHaveTextContent('Radar starts 0.7–3.1 kft up');
+    expect(screen.getByTestId('radar-section-note-overhang')).toHaveTextContent('· Overhang');
+    await act(async () => store.getState().setProbe({ t: 0, heightM: 6000 }));
+    expect(screen.queryByTestId('radar-section-facts')).toBeNull();
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent(/^40 dBZ/);
+    expect(screen.getByTestId('radar-section-notes')).toBeTruthy();
+  });
+
+  it('keeps the notes line without facts', async () => {
+    await render(<RadarSectionPanel view={view()} frame={frame} plotHeight={100} units="e" />);
+    expect(screen.getByTestId('radar-section-title')).toHaveTextContent('Vertical slice');
+    expect(screen.getByTestId('radar-section-notes')).toBeEmptyElement();
+  });
+
+  it('offers the suggested lines and marks the one on the map', async () => {
+    const line = store.getState().line!;
+    const suggestion = (id: string, lat: number) => ({
+      id,
+      kind: 'core' as const,
+      lat1: lat,
+      lon1: line.a.lng,
+      lat2: lat,
+      lon2: line.b.lng,
+      length_km: 100,
+      max_dbz: 50,
+      top18_m: null,
+      score: 1,
+    });
+    const onPick = jest.fn();
+    await render(<RadarSectionPanel view={view()} frame={frame} plotHeight={100} units="e" onPickSuggestion={onPick} />);
+    expect(screen.queryByTestId('radar-section-suggestions')).toBeNull();
+    await act(async () => useSliceSuggestStore.setState({ suggestions: [suggestion('here', line.a.lat), suggestion('north', 41)], place: 'pin' }));
+    expect(screen.getByTestId('radar-section-suggest-here').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId('radar-section-suggest-north').props.accessibilityState).toMatchObject({ selected: false });
+    await fireEvent.press(screen.getByTestId('radar-section-suggest-north'));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 'north' }));
   });
 });
 

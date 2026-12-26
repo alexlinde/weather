@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { loadSection, RETRY_MS, SectionLoader, type SectionFrame } from './radarSection.api';
+import { loadSection, parseFacts, RETRY_MS, SectionLoader, type SectionFrame } from './radarSection.api';
 import type { SectionLine } from './radarSection.utils';
 
 const frame = (i: number, over: Partial<SectionFrame> = {}): SectionFrame => ({
@@ -65,6 +65,35 @@ describe('loadSection', () => {
     await calls[0].reply();
     expect(await p).toMatchObject({ width: 2, height: 2, heightsM: [1000, 2000], lengthKm: 86.4 });
   });
+});
+
+describe('parseFacts', () => {
+  const facts = {
+    v: 1,
+    max_dbz: 52,
+    max_height_m: 750,
+    max_agl_m: 600,
+    max_dist_km: 42.7,
+    top18_m: 4000,
+    top30_m: null,
+    top50_m: null,
+    echo_fraction: 0.44,
+    beam_min_agl_m: 200,
+    beam_median_agl_m: 500,
+    beam_max_agl_m: 950,
+    blind_fraction: 0,
+    freezing_m: 2015,
+    flags: { overhang: false, bright_band: null, aloft_only: false, terrain_return_suspect: false },
+  };
+
+  it('reads the header', () => {
+    expect(parseFacts(JSON.stringify(facts))).toEqual(facts);
+  });
+
+  it.each([null, undefined, '', 'nonsense', '{"v":2}', 'null', JSON.stringify({ ...facts, max_dbz: 'high' })])(
+    'is nothing for %p',
+    (header) => expect(parseFacts(header)).toBeNull(),
+  );
 });
 
 describe('SectionLoader', () => {

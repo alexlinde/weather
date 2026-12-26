@@ -397,8 +397,34 @@ export interface paths {
          *
          *     Bytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add
          *     ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+         *
+         *     ``X-Facts``: compact JSON of what the slice shows (maximum, echo tops, lowest beam, feature
+         *     flags; docs/MRMS.md, Slice facts). Left out if it can't be computed.
          */
         get: operations["radar_cross_section_api_radar_cross_section__timestamp__bin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/radar/slices/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar Slice Suggestions
+         * @description Lines worth a cross-section in a map view of one frame, best first (at most 3, may be none).
+         *
+         *     A view wider than 400 km is searched around lat/lon if inside it, else around its centre. Lines are
+         *     30-150 km long, inside the view where it is large enough. 404 when the frame has no volume.
+         */
+        get: operations["radar_slice_suggestions_api_radar_slices_suggest_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1418,6 +1444,58 @@ export interface components {
             /** Locations */
             locations: number;
         };
+        /** SliceSuggestion */
+        SliceSuggestion: {
+            /**
+             * Id
+             * @description Stable from frame to frame for the same kind of line
+             */
+            id: string;
+            /**
+             * Kind
+             * @description core: through the strongest storm; across: across another storm; band: across a wide area of light precipitation; place_terrain / place_flow: through lat/lon along the steepest terrain slope / along the motion
+             * @enum {string}
+             */
+            kind: "core" | "across" | "band" | "place_terrain" | "place_flow";
+            /**
+             * Lat1
+             * @description Western end (southern for a north-south line)
+             */
+            lat1: number;
+            /** Lon1 */
+            lon1: number;
+            /** Lat2 */
+            lat2: number;
+            /** Lon2 */
+            lon2: number;
+            /** Length Km */
+            length_km: number;
+            /**
+             * Max Dbz
+             * @description Strongest echo on the slice; null = none, or it looks like clutter
+             */
+            max_dbz: number | null;
+            /**
+             * Top18 M
+             * @description Height of the highest 18 dBZ echo, metres above sea level
+             */
+            top18_m: number | null;
+            /**
+             * Score
+             * @description 0 to 1, for ordering only
+             */
+            score: number;
+        };
+        /** SliceSuggestions */
+        SliceSuggestions: {
+            /** Timestamp */
+            timestamp: string;
+            /**
+             * Suggestions
+             * @description Best first, at most 3; empty when nothing is worth a slice
+             */
+            suggestions: components["schemas"]["SliceSuggestion"][];
+        };
         /** TestPushResponse */
         TestPushResponse: {
             /** Sent */
@@ -2132,6 +2210,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_slice_suggestions_api_radar_slices_suggest_get: {
+        parameters: {
+            query: {
+                timestamp: string;
+                west: number;
+                south: number;
+                east: number;
+                north: number;
+                /** @description The user's place or pin, for the lines through it */
+                lat?: number | null;
+                lon?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SliceSuggestions"];
                 };
             };
             /** @description Validation Error */

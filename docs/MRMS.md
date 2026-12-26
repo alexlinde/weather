@@ -251,7 +251,8 @@ Tiles are rendered on demand from the sparse grids and served as **raw single-ch
 | `/api/radar/product-raw/{product}/{ts}/{z}/{x}/{y}.bin?v={rev}` | 256×256 (64 KB): any registry product, encoded with its codec (`product=reflectivity` equals `composite-raw`) | composite (2D) mode, non-reflectivity products |
 | `/api/radar/motion-raw/{ts}.bin` | RGB motion field (`X-Width`/`X-Height`) | all modes |
 | `/api/radar/overview-raw/{ts}.bin?factor=4\|8&product=` | low-res full-CONUS raster of a product (default `reflectivity` = the composite; `X-Width`/`X-Height`, edges in `X-North/South/West/East`) | composite-mode fallback |
-| `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | radar screen's vertical slice |
+| `/api/radar/cross-section/{ts}.bin?lat1=&lon1=&lat2=&lon2=` | levels × distance, all 33 levels (see *Volume and cross-section*) | radar screen's vertical slice (`X-Facts`: what it shows) |
+| `/api/radar/slices/suggest?timestamp=&west=&south=&east=&north=[&lat=&lon=]` | JSON: up to 3 lines worth a slice in a map view | slice |
 | `/api/radar/terrain?lat1=&lon1=&lat2=&lon2=` | JSON: ground height along the same line | slice |
 | `/api/radar/freezing-level?lat1=&lon1=&lat2=&lon2=` | JSON: 0 °C height along the same line | slice |
 | `/api/radar/coverage?lat=&lon=` | JSON: the layer above a point no radar sees | pin card (the nowcast carries the same object) |
@@ -298,6 +299,46 @@ Cost (storm complex of 2026-12-08, M-series laptop): 20–50 ms per tile from z3
 **Freezing level** (`freezing.py`). `GET /api/radar/freezing-level`, same line parameters, returns `valid` and `heights_m` (metres MSL, null = unknown) at the slice's columns, from MRMS `Model_0degC_Height_00.50`: hourly, published ~85 min after its valid time (~390 KB). Every 5th cell is kept (~2 MB). It is looked for every 10 min, after a frame and on use, in the background; older than 6 h counts as none (503; the slice is then drawn without it). It can lie below the ground.
 
 **What radar can't see** (`coverage.py`). `GET /api/radar/coverage?lat=&lon=` gives `ground_m`, `lowest_m` (lowest level a radar covers in the newest frame with a volume), `gap_m` between them, `freezing_m` and `may_miss_precip`; the nowcast has the same object as `coverage` (null when unknown). On a winter frame the median gap over land is ~740 m (2,400 ft), ~1,260 m west of 105° W; 2 % of land has no coverage at all. So a gap alone is no reason to doubt a dry forecast. `may_miss_precip` is true when nothing covers the point, when the gap is ≥ 2 km, or when it is ≥ 600 m and the lowest covered level is above the freezing level: radar then sees only snow-cloud air, and shallow snow can stay under it. Thresholds are judgement, not verified against observations. App: the pin card names the gap from 600 m where reflectivity or rain / snow has nothing; the nowcast line says "Radar blind in lowest 3,100 ft, no echo above" when it is dry and `may_miss_precip`. The nowcast's numbers are unchanged.
+
+### Slice facts (`ai/facts_slice.py`, header `X-Facts`)
+
+Each slice carries compact ASCII JSON measured from its own bytes, the terrain and the newest loaded freezing level; no model is involved. If it can't be computed it is logged and the header is left out. SI units; heights are MSL unless `_agl_`; null = unknown or none.
+
+| Field | Meaning |
+|---|---|
+| `max_dbz`, `max_height_m`, `max_agl_m`, `max_dist_km` | strongest echo, its height and its distance from point 1; ties: the lowest, then the nearest |
+| `top18_m`, `top30_m`, `top50_m` | highest level at the threshold, followed up in its column from the lowest one with at most one level missing in a row |
+| `echo_fraction` | share of all columns with ≥ **5 dBZ** at any level |
+| `beam_min/median/max_agl_m` | lowest covered level above the ground, over the columns with any coverage; 0 where the level just under the ground is covered too |
+| `blind_fraction` | share of columns no radar covers at any level |
+| `freezing_m` | median freezing level along the line |
+
+Cells below the ground count as not covered. Echo above 15 km that nowhere reaches 10 dBZ and isn't connected to anything lower is dropped as speckle. Flags are true, false, or null when the deciding cells aren't covered or the line is too short. All thresholds are provisional (no convective season checked yet):
+
+| Flag | Rule |
+|---|---|
+| `overhang` | ≥ 40 dBZ with everything ≥ 1.5 km below it under 20 dBZ, seen without a gap, over 3 km in a row. Null when ≥ 1.5 km below it is unseen |
+| `bright_band` | in ≥ 60 % of some 10 km: a maximum ≥ 20 dBZ within 750 m of the freezing level, ≥ 4 dB above the echo 0.5–1 km over and under it; not in columns with ≥ 35 dBZ more than 1 km above the freezing level (convective). Null without a freezing level |
+| `aloft_only` | ≥ 80 % of the columns with ≥ 20 dBZ (at least 2 km) have < 5 dBZ at the lowest covered level, that level being within 1 km of the ground. Null when it is higher |
+| `terrain_return_suspect` | **the strongest echo on this line looks like a terrain return or clutter**: the connected echo within 20 dB of it is ≤ 2 levels thick and ≤ 5 km wide, touches "no coverage" or lies within 500 m of the highest ground 5 km around, and has no comparable echo that is deeper or widespread beside it. The maximum is still reported |
+
+Checked on 2026-12-26 00:18Z: true for the Mt. Baker and Cheyenne returns, false for the Washington coast shower; of 1,500 lines through separate echo patches 8 were flagged, all but Mt. Baker with ≤ 24 dBZ. **Not caught:** a return inside real precipitation (a ridge near Idaho Falls, 42 dBZ in 20 dBZ snow, the same spot for 2 h).
+
+### Suggested slices (`ai/candidates.py`)
+
+`GET /api/radar/slices/suggest` returns at most 3 lines for a map view, best first, possibly none. `lat`/`lon` = the user's place or pin, used only inside the box. A box over 400 km is searched around the place, else its centre. 400 for a bad box, 404 for an unlisted frame or one without a volume. `Cache-Control` 10 min.
+
+| `kind` | Line |
+|---|---|
+| `core`, `across` | through the strongest storm / other storms: connected composite ≥ 35 dBZ (also ≥ 50), at least 4 cells, ranked by the 4th strongest cell. Along the motion (else across the long axis, else W–E); 45°, 90° and 135° to it are tried too and win only by a clear margin |
+| `band` | the short way across an area ≥ 100 km² at ≥ 20 dBZ (15 where PrecipFlag says snow), at most a quarter of it ≥ 35 dBZ |
+| `place_terrain` | through the place, 100 km, across the slopes within 50 km; offered with or without echo where the ground varies by ≥ 500 m along it |
+| `place_flow` | through the place along the motion, when ≥ 10 % of it has echo |
+
+- **Clutter:** a storm needs ≥ 35 dBZ over an unbroken 1,000 m at its peak, a band ≥ 10 dBZ over 500 m. In 2 h of frames 7 spots kept ≥ 35 dBZ in place (hilltops, Mt. Baker, Cheyenne); this rejects them in 159 of 162 cases, also inside real snow. It also drops shallow showers. A line whose slice says `terrain_return_suspect` is not offered; a terrain line then reports no echo.
+- **Lines** are 30–150 km (echo + 15 km each side), cut to the view if at least 30 km fit, both ends on the grid, west to east. Bearings are rounded to 15° and ids are the kind (`across-2` for a second one), so both are steady from frame to frame.
+- **Score:** strength 0.30 (35–65 dBZ), depth 0.20 (18 dBZ top 3–15 km above ground), overhang or bright band 0.20, within 50 km of the place 0.15, share of the echo seen to within 1 km of the ground 0.15; −0.15 under 10 % echo. Dropped: near-duplicates (middles within 20 km, bearings within 20°), a second line through a storm within 15 km of a chosen one (place lines: a third). One of the three is kept for a place line.
+- **Cost:** cells come from the composite in memory, lines from chunks of `volume.bin`, each decompressed once: 2–60 ms on an M-series Mac (120 ms for a synthetic view full of storms), plus ~80 ms once for the terrain; not measured on the VM. One computation at a time, 300 ms deadline (then the best so far), results cached per frame rev, view and place (0.01°). Motion is the nowcast's model if one is built; this never builds one.
 
 App side: apps/mobile/CLAUDE.md (Vertical slice). Other uses of the volume: `docs/PLAN-cross-section.md`.
 

@@ -7,6 +7,8 @@ Endpoints:
     GET /api/radar/atlas-raw/{timestamp}/{z}/{x}/{y}.bin     — 8 display levels (256×2048 uint8; older app builds)
     GET /api/radar/product-raw/{product}/{timestamp}/{z}/{x}/{y}.bin — 2D product (256×256 uint8)
     GET /api/radar/overview-raw/{timestamp}.bin?factor=4|8&product= — low-res CONUS (max-pooled; categorical: prevailing category)
+    GET /api/radar/cross-section/{timestamp}.bin             — vertical slice along a line (levels × distance uint8, X-Facts)
+    GET /api/radar/slices/suggest                            — slice lines worth looking at in a map view
     GET /api/radar/products                                  — product registry (codec, ramp, legend)
     GET /api/radar/motion-raw/{timestamp}.bin                — motion field (raw RGB)
     GET /api/radar/motion/{timestamp}.png                    — motion vector field (RGB PNG)
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import json
 import logging
 import os
 import re
@@ -208,13 +211,15 @@ app.add_middleware(
     # Raw-byte endpoints describe their payload in headers; cross-origin
     # clients (Expo web dev server) can only read them if exposed.
     expose_headers=["X-Width", "X-Height", "X-North", "X-South", "X-West", "X-East",
-                    "X-Heights-M", "X-Length-Km", "X-Bands"],
+                    "X-Heights-M", "X-Length-Km", "X-Bands", "X-Facts"],
 )
 
 # Weather Company proxy: /api/weather/{current,forecast,history}
 from .weather import weather_router  # noqa: E402
 
 app.include_router(weather_router)
+from .ai.candidates import SliceSuggestions  # noqa: E402
+from .ai.facts_slice import line_facts  # noqa: E402
 from .coverage import RadarCoverage  # noqa: E402
 from .nowcast import router as nowcast_router  # noqa: E402  GET /api/radar/nowcast
 
@@ -512,6 +517,9 @@ def radar_cross_section(timestamp: str, line: tuple = Depends(_section_line)):
 
     Bytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add
     ``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).
+
+    ``X-Facts``: compact JSON of what the slice shows (maximum, echo tops, lowest beam, feature
+    flags; docs/MRMS.md, Slice facts). Left out if it can't be computed.
     """
     from . import disk_cache
     from .volume import VolumeReader
@@ -528,17 +536,54 @@ def radar_cross_section(timestamp: str, line: tuple = Depends(_section_line)):
             data, heights = vol.sample(lats, lons), vol.heights_m
     except FileNotFoundError:  # pruned meanwhile
         raise HTTPException(status_code=404, detail="Cross-section not available for this frame")
-    return Response(
-        content=data.tobytes(),
-        media_type="application/octet-stream",
-        headers={
-            **_TILE_HEADERS,
-            "X-Width": str(data.shape[1]),
-            "X-Height": str(data.shape[0]),
-            "X-Heights-M": ",".join(map(str, heights)),
-            "X-Length-Km": f"{length_km:.3f}",
-        },
-    )
+    headers = {
+        **_TILE_HEADERS,
+        "X-Width": str(data.shape[1]),
+        "X-Height": str(data.shape[0]),
+        "X-Heights-M": ",".join(map(str, heights)),
+        "X-Length-Km": f"{length_km:.3f}",
+    }
+    try:
+        facts, _ = line_facts(data, heights, lats, lons, length_km)
+        headers["X-Facts"] = json.dumps(facts, separators=(",", ":"), allow_nan=False)
+    except Exception:  # an extra: never fails the slice
+        logger.exception("Slice facts failed")
+    return Response(content=data.tobytes(), media_type="application/octet-stream", headers=headers)
+
+
+@app.get("/api/radar/slices/suggest", response_model=SliceSuggestions)
+def radar_slice_suggestions(
+    response: Response,
+    timestamp: str,
+    west: float = Query(ge=-180, le=180),
+    south: float = Query(ge=-90, le=90),
+    east: float = Query(ge=-180, le=180),
+    north: float = Query(ge=-90, le=90),
+    lat: float | None = Query(None, ge=-90, le=90, description="The user's place or pin, for the lines through it"),
+    lon: float | None = Query(None, ge=-180, le=180),
+):
+    """Lines worth a cross-section in a map view of one frame, best first (at most 3, may be none).
+
+    A view wider than 400 km is searched around lat/lon if inside it, else around its centre. Lines are
+    30-150 km long, inside the view where it is large enough. 404 when the frame has no volume.
+    """
+    from .ai.candidates import Box, suggestions_for
+
+    if west >= east or south >= north:
+        raise HTTPException(status_code=400, detail="The box needs west < east and south < north")
+    if (lat is None) != (lon is None):
+        raise HTTPException(status_code=400, detail="lat and lon go together")
+    # Only a listed timestamp ever becomes a path.
+    published = _published_entry(timestamp)
+    if published is None:
+        raise HTTPException(status_code=404, detail="Timestamp not found")
+    try:
+        found = suggestions_for(timestamp, int(published.get("rev") or 0), Box(west, south, east, north),
+                                None if lat is None else (lat, lon))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Slices not available for this frame")
+    response.headers["Cache-Control"] = "public, max-age=600"
+    return {"timestamp": timestamp, "suggestions": found}
 
 
 class RadarTerrainResponse(BaseModel):

@@ -165,7 +165,7 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
 - `RadarTopBar` (scrim, below the safe area): location, product · mode, frame time + age, close (44 pt); then all seven
   product chips in one row (short labels below 520 px: Refl, Hail, VIL, Tops, Rot, Rain, Type; in 3D/volume a "2D" tag under the
   label: beside it they would not fit. The widest short label is 31 pt, a chip has 35 pt inside at 320 pt, so an eighth chip needs another layout).
-- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Slice (`radar-section-button`), "i" help (`radar-help-button`, below Slice; gives way to the share button when the slice panel reaches the column on a small phone → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
+- `RadarButtonColumn` (right, 44 pt): recenter, Layers, 2D/3D (composite ↔ the 3D style chosen in Layers), Slice (`radar-section-button`), "i" help (`radar-help-button`, below Slice; gives way to the share button when the slice panel reaches the column on a small phone, and recenter too if that is not enough → `/help?section=map`), share (iOS), and a compass that resets north/tilt, shown only off the mode's default
   (`radarOrientation.utils.ts`).
 - `RadarLayersPanel`: bottom sheet on a phone, popover beside the column from 768 px (`WIDE_LAYOUT_PX`); backdrop tap,
   close button or Esc dismiss. Warnings + count, echo filter presets (reflectivity only; Custom = dBZ sliders),
@@ -186,6 +186,13 @@ Radar screen (`RadarScreen.tsx`, map first; chrome measured at 390×844: ~22 % o
   not in GL; `seen` painted over hatching (radar can't see), ground from `/api/radar/terrain`, freezing level dashed (`/api/radar/freezing-level`, an extra: without it the slice is still ready; panel only, not on the wall); scale top 20–60 kft from the loop's
   highest echo. Line overlay `RadarSectionLine` inside `mapRef`. The panel's header repeats the frame time (`radar-section-time`).
   `RadarSectionPlot` (plot + axes) is shared with the picture's `footer`.
+  Facts: the cross-section response's `X-Facts` (parsed once per response into `SectionTexels.facts`; missing = as before)
+  give the header its summary ("Max 52 dBZ at 2.5 kft · top 13 kft"; a point being read replaces it) and the always
+  reserved notes line under the axis (`RadarSectionNotes`: notes that don't fit wrap out of sight whole, least important
+  last; not in the shared picture). Suggested lines: chips on top of the panel (`RadarSectionSuggestions`,
+  `radarSliceSuggest.store.ts`, `/api/radar/slices/suggest` for the visible map), asked by `useSliceSuggestions` when the
+  slice opens, after the camera rests 600 ms somewhere new, for a new pin and for a newer frame; never per played frame or during a
+  drag. A tap sets the line and moves the camera only as far as needed (`revealMove`).
   In 3D / volume the slice also stands on the map: `SectionWall.ts` (one quad, 256×128 cells from `wallCells`, drawn last), fed by
   `RadarScreen` → `controller.setSection`. No depth buffer: the radar shaders drop the echo between the camera and the wall
   (`WALL_CUT_GLSL`, uniforms shared by all 3D materials). While a frame's slice loads the wall stands empty.

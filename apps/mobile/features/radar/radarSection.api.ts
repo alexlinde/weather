@@ -1,4 +1,6 @@
 /** Slice requests: one frame's reflectivity above a line, and the ground along it (`backend/volume.py`, `terrain.py`). */
+import { SectionFactsSchema, type SectionFacts } from '@weather-cloud/shared';
+
 import { frameKey, type FrameRef } from './radar.utils';
 import { RequestLimiter } from './requestLimiter';
 import { echoTopM, lineQuery, type SectionLine, type SectionTexels } from './radarSection.utils';
@@ -6,6 +8,16 @@ import { echoTopM, lineQuery, type SectionLine, type SectionTexels } from './rad
 export interface SectionFrame extends FrameRef {
   /** The server stores all levels of this frame (frames built before the feature don't have them). */
   has_volume?: boolean;
+}
+
+/** The `X-Facts` header; null when missing or not understood (the slice then does without). */
+export function parseFacts(header: string | null | undefined): SectionFacts | null {
+  if (!header) return null;
+  try {
+    return SectionFactsSchema.safeParse(JSON.parse(header)).data ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function loadSection(
@@ -24,7 +36,7 @@ export async function loadSection(
   const data = new Uint8Array(await res.arrayBuffer());
   const valid =
     width > 0 && height > 0 && data.length === width * height && heightsM.length === height && heightsM.every((h) => h > 0);
-  return valid ? { data, width, height, heightsM, lengthKm } : null;
+  return valid ? { data, width, height, heightsM, lengthKm, facts: parseFacts(res.headers.get('X-Facts')) } : null;
 }
 
 export async function loadTerrain(apiBase: string, query: string, signal?: AbortSignal): Promise<number[] | null> {

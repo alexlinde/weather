@@ -130,6 +130,8 @@ one (`fallbackFrom`, red icon on the hero station line). The station line and Se
   product in 3D/volume switches to composite, entering 3D/volume resets to reflectivity.
 - Vertical slice (radar screen, Slice button or pin card): line A–B on the map, panel over the bottom bar; `radarSection*.ts`,
   `components/RadarSectionPanel.tsx` / `RadarSectionLine.tsx`; in 3D it also stands on the map (`SectionWall.ts`). Always reflectivity. See apps/mobile/CLAUDE.md.
+  Its facts (`X-Facts` header of the cross-section) head the panel, and suggested lines (`/api/radar/slices/suggest`) are chips
+  above it; schemas in `packages/shared/schemas/slices.schema.ts`. No model involved.
 - Readout: tap drops a pin, long-press then drag moves it, web has a hover bar; value is sampled
   from loaded tile bytes (`RadarScene.sampleAt`), plus lat/lon and distance/bearing from the
   selected location.

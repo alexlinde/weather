@@ -1113,7 +1113,7 @@
     "/api/radar/cross-section/{timestamp}.bin": {
       "get": {
         "summary": "Radar Cross Section",
-        "description": "Serve reflectivity on the vertical plane above a line, as raw uint8.\n\nThe line is straight on the Web-Mercator map, from point 1 to point 2, at most\n300 km; equal points give a vertical profile. Rows are MRMS levels, lowest\nfirst (``X-Height`` of them, at ``X-Heights-M``: metres MSL, comma separated;\na level NOAA didn't publish is left out, so use the header, not a fixed list).\nColumns (``X-Width``) are evenly spaced over ``X-Length-Km``, both ends included.\n\nBytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add\n``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).",
+        "description": "Serve reflectivity on the vertical plane above a line, as raw uint8.\n\nThe line is straight on the Web-Mercator map, from point 1 to point 2, at most\n300 km; equal points give a vertical profile. Rows are MRMS levels, lowest\nfirst (``X-Height`` of them, at ``X-Heights-M``: metres MSL, comma separated;\na level NOAA didn't publish is left out, so use the header, not a fixed list).\nColumns (``X-Width``) are evenly spaced over ``X-Length-Km``, both ends included.\n\nBytes: 0 = no echo, 1 = no radar coverage, else dBZ = byte / 2 - 30. Clients add\n``?v={rev}`` (the frame rev). 404 when the frame has no volume (``has_volume``).\n\n``X-Facts``: compact JSON of what the slice shows (maximum, echo tops, lowest beam, feature\nflags; docs/MRMS.md, Slice facts). Left out if it can't be computed.",
         "operationId": "radar_cross_section_api_radar_cross_section__timestamp__bin_get",
         "parameters": [
           {
@@ -1176,6 +1176,128 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/radar/slices/suggest": {
+      "get": {
+        "summary": "Radar Slice Suggestions",
+        "description": "Lines worth a cross-section in a map view of one frame, best first (at most 3, may be none).\n\nA view wider than 400 km is searched around lat/lon if inside it, else around its centre. Lines are\n30-150 km long, inside the view where it is large enough. 404 when the frame has no volume.",
+        "operationId": "radar_slice_suggestions_api_radar_slices_suggest_get",
+        "parameters": [
+          {
+            "name": "timestamp",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Timestamp"
+            }
+          },
+          {
+            "name": "west",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "West"
+            }
+          },
+          {
+            "name": "south",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "South"
+            }
+          },
+          {
+            "name": "east",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 180,
+              "minimum": -180,
+              "title": "East"
+            }
+          },
+          {
+            "name": "north",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 90,
+              "minimum": -90,
+              "title": "North"
+            }
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 90,
+                  "minimum": -90
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The user's place or pin, for the lines through it",
+              "title": "Lat"
+            },
+            "description": "The user's place or pin, for the lines through it"
+          },
+          {
+            "name": "lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 180,
+                  "minimum": -180
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lon"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SliceSuggestions"
+                }
               }
             }
           },
@@ -4016,6 +4138,113 @@
           "locations"
         ],
         "title": "RegisterResponse"
+      },
+      "SliceSuggestion": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Stable from frame to frame for the same kind of line"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "core",
+              "across",
+              "band",
+              "place_terrain",
+              "place_flow"
+            ],
+            "title": "Kind",
+            "description": "core: through the strongest storm; across: across another storm; band: across a wide area of light precipitation; place_terrain / place_flow: through lat/lon along the steepest terrain slope / along the motion"
+          },
+          "lat1": {
+            "type": "number",
+            "title": "Lat1",
+            "description": "Western end (southern for a north-south line)"
+          },
+          "lon1": {
+            "type": "number",
+            "title": "Lon1"
+          },
+          "lat2": {
+            "type": "number",
+            "title": "Lat2"
+          },
+          "lon2": {
+            "type": "number",
+            "title": "Lon2"
+          },
+          "length_km": {
+            "type": "number",
+            "title": "Length Km"
+          },
+          "max_dbz": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Dbz",
+            "description": "Strongest echo on the slice; null = none, or it looks like clutter"
+          },
+          "top18_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top18 M",
+            "description": "Height of the highest 18 dBZ echo, metres above sea level"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "0 to 1, for ordering only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "lat1",
+          "lon1",
+          "lat2",
+          "lon2",
+          "length_km",
+          "max_dbz",
+          "top18_m",
+          "score"
+        ],
+        "title": "SliceSuggestion"
+      },
+      "SliceSuggestions": {
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SliceSuggestion"
+            },
+            "type": "array",
+            "title": "Suggestions",
+            "description": "Best first, at most 3; empty when nothing is worth a slice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "suggestions"
+        ],
+        "title": "SliceSuggestions"
       },
       "TestPushResponse": {
         "properties": {
